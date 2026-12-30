@@ -1,0 +1,169 @@
+package fr.dartist.supergallery;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Préférences persistées de l'application : favoris, albums épinglés,
+ * couvertures d'album choisies, thème, colonnes de la grille,
+ * positions de reprise vidéo. Tout reste sur l'appareil.
+ */
+public final class Store {
+    private static final String PREFS = "super_gallery";
+
+    private final SharedPreferences prefs;
+
+    public Store(Context context) {
+        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ---- Favoris -------------------------------------------------------
+    public Set<String> favorites() {
+        return new HashSet<>(prefs.getStringSet("favorites", new HashSet<String>()));
+    }
+
+    public boolean isFavorite(String uri) {
+        return favorites().contains(uri);
+    }
+
+    /** Bascule le favori, retourne le nouvel état. */
+    public boolean toggleFavorite(String uri) {
+        Set<String> favs = favorites();
+        boolean now;
+        if (favs.contains(uri)) {
+            favs.remove(uri);
+            now = false;
+        } else {
+            favs.add(uri);
+            now = true;
+        }
+        prefs.edit().putStringSet("favorites", favs).apply();
+        return now;
+    }
+
+    public void setFavorites(Set<String> uris, boolean favorite) {
+        Set<String> favs = favorites();
+        if (favorite) favs.addAll(uris);
+        else favs.removeAll(uris);
+        prefs.edit().putStringSet("favorites", favs).apply();
+    }
+
+    // ---- Albums épinglés ----------------------------------------------
+    public Set<String> pinnedAlbums() {
+        return new HashSet<>(prefs.getStringSet("pinned_albums", new HashSet<String>()));
+    }
+
+    public boolean isPinned(String bucketId) {
+        return pinnedAlbums().contains(bucketId);
+    }
+
+    public boolean togglePinned(String bucketId) {
+        Set<String> pinned = pinnedAlbums();
+        boolean now;
+        if (pinned.contains(bucketId)) {
+            pinned.remove(bucketId);
+            now = false;
+        } else {
+            pinned.add(bucketId);
+            now = true;
+        }
+        prefs.edit().putStringSet("pinned_albums", pinned).apply();
+        return now;
+    }
+
+    // ---- Couvertures d'album choisies (bucketId -> uri) ----------------
+    public Map<String, String> albumCovers() {
+        Map<String, String> map = new HashMap<>();
+        String raw = prefs.getString("album_covers", "");
+        if (raw != null && !raw.isEmpty()) {
+            for (String line : raw.split("\n")) {
+                int tab = line.indexOf('\t');
+                if (tab > 0) map.put(line.substring(0, tab), line.substring(tab + 1));
+            }
+        }
+        return map;
+    }
+
+    public void setAlbumCover(String bucketId, String uri) {
+        Map<String, String> map = albumCovers();
+        if (uri == null) map.remove(bucketId);
+        else map.put(bucketId, uri);
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.getKey()).append('\t').append(e.getValue());
+        }
+        prefs.edit().putString("album_covers", sb.toString()).apply();
+    }
+
+    // ---- Apparence ------------------------------------------------------
+    /** 0 = système, 1 = clair, 2 = sombre. */
+    public int themeMode() {
+        return prefs.getInt("theme_mode", 0);
+    }
+
+    public void setThemeMode(int mode) {
+        prefs.edit().putInt("theme_mode", mode).apply();
+    }
+
+    public int accentIndex() {
+        return prefs.getInt("accent_index", 0);
+    }
+
+    public void setAccentIndex(int index) {
+        prefs.edit().putInt("accent_index", index).apply();
+    }
+
+    public int gridColumns() {
+        int cols = prefs.getInt("grid_columns", 3);
+        return Math.max(2, Math.min(6, cols));
+    }
+
+    public void setGridColumns(int cols) {
+        prefs.edit().putInt("grid_columns", Math.max(2, Math.min(6, cols))).apply();
+    }
+
+    public int sortMode() {
+        return prefs.getInt("sort_mode", MediaLogic.SORT_DATE);
+    }
+
+    public void setSortMode(int mode) {
+        prefs.edit().putInt("sort_mode", mode).apply();
+    }
+
+    /** Luminosité maximale pendant le visionnage. */
+    public boolean maxBrightness() {
+        return prefs.getBoolean("max_brightness", false);
+    }
+
+    public void setMaxBrightness(boolean enabled) {
+        prefs.edit().putBoolean("max_brightness", enabled).apply();
+    }
+
+    /** Motif SimpleDateFormat pour les dates affichées. */
+    public String datePattern() {
+        return prefs.getString("date_pattern", "d MMM yyyy");
+    }
+
+    public void setDatePattern(String pattern) {
+        prefs.edit().putString("date_pattern", pattern).apply();
+    }
+
+    // ---- Reprise de position vidéo --------------------------------------
+    public long videoPosition(String uri) {
+        return prefs.getLong("vpos_" + uri.hashCode(), 0L);
+    }
+
+    public void setVideoPosition(String uri, long positionMs) {
+        if (positionMs <= 0) {
+            prefs.edit().remove("vpos_" + uri.hashCode()).apply();
+        } else {
+            prefs.edit().putLong("vpos_" + uri.hashCode(), positionMs).apply();
+        }
+    }
+}
