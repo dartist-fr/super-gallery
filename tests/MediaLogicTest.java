@@ -1,4 +1,5 @@
 import fr.dartist.supergallery.CleanLogic;
+import fr.dartist.supergallery.FavoritesLogic;
 import fr.dartist.supergallery.CrashLogic;
 import fr.dartist.supergallery.LightCraftLogic;
 import fr.dartist.supergallery.VideoEditLogic;
@@ -32,7 +33,8 @@ import java.util.Set;
  *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -652,6 +654,39 @@ public class MediaLogicTest {
         SelectionLogic.applyRange(drag, range, 2, 2, false);
         check(drag.size() == 4 && !drag.contains(range.get(2).uri),
                 "plage d'une cellule");
+
+        // Favoris (régression 0.4.4) : retirer doit vider la liste,
+        // ajouter doit la remplir, sans doublon ni résurrection.
+        Set<String> favs = new LinkedHashSet<>();
+        check(FavoritesLogic.toggle(favs, "content://media/a.jpg")
+                && favs.size() == 1, "favori ajouté");
+        check(!FavoritesLogic.toggle(favs, "content://media/a.jpg")
+                && favs.isEmpty(), "favori retiré = liste vide");
+        FavoritesLogic.apply(favs, new LinkedHashSet<>(java.util.Arrays.asList(
+                "content://media/a.jpg", "content://media/b.jpg")), true);
+        FavoritesLogic.apply(favs, new LinkedHashSet<>(java.util.Arrays.asList(
+                "content://media/a.jpg")), true);
+        check(favs.size() == 2, "favori en lot sans doublon");
+        FavoritesLogic.apply(favs, new LinkedHashSet<>(java.util.Arrays.asList(
+                "content://media/a.jpg", "content://media/b.jpg")), false);
+        check(favs.isEmpty(), "favoris en lot retirés");
+        Set<String> favCopy = FavoritesLogic.copy(favs);
+        favCopy.add("content://media/x.jpg");
+        check(favs.isEmpty(), "copie favoris indépendante");
+        check(FavoritesLogic.copy(null).isEmpty(), "copie favoris null = vide");
+
+        // Retours importants jamais silencieux (0.4.4).
+        check(FeedbackLogic.isImportant("Trop d'essais : réessayez dans 15 s"),
+                "verrouillage PIN visible");
+        check(FeedbackLogic.isImportant(
+                "Restaurez d'abord ce média pour le modifier"),
+                "restaurez d'abord visible");
+        check(FeedbackLogic.isImportant("Échec de la copie…"),
+                "échec avec points de suspension visible");
+        check(!FeedbackLogic.isImportant("Copie en cours…"),
+                "progression silencieuse");
+        check(PerfLogic.decodedBytes(8193, 100, 2) == 4097L * 50L * 4L,
+                "décodage dimensions impaires en plafond");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
