@@ -104,7 +104,7 @@ public final class Store {
     // ---- Apparence ------------------------------------------------------
     /** 0 = système, 1 = clair, 2 = sombre. */
     public int themeMode() {
-        return prefs.getInt("theme_mode", 0);
+        return prefs.getInt("theme_mode", 2); // sombre par défaut (0.2.0)
     }
 
     public void setThemeMode(int mode) {
@@ -152,6 +152,75 @@ public final class Store {
 
     public void setDatePattern(String pattern) {
         prefs.edit().putString("date_pattern", pattern).apply();
+    }
+
+    // ---- Lecture vidéo ---------------------------------------------------
+    public boolean resumeVideo() {
+        return prefs.getBoolean("resume_video", true);
+    }
+
+    public void setResumeVideo(boolean enabled) {
+        prefs.edit().putBoolean("resume_video", enabled).apply();
+    }
+
+    public boolean autoplayVideo() {
+        return prefs.getBoolean("autoplay_video", true);
+    }
+
+    public void setAutoplayVideo(boolean enabled) {
+        prefs.edit().putBoolean("autoplay_video", enabled).apply();
+    }
+
+    public boolean repeatVideo() {
+        return prefs.getBoolean("repeat_video", false);
+    }
+
+    public void setRepeatVideo(boolean enabled) {
+        prefs.edit().putBoolean("repeat_video", enabled).apply();
+    }
+
+    // ---- Albums et filtre --------------------------------------------------
+    /** 0 = nom, 1 = nombre d'éléments, 2 = récents d'abord. */
+    public int albumSort() {
+        return prefs.getInt("album_sort", 2);
+    }
+
+    public void setAlbumSort(int mode) {
+        prefs.edit().putInt("album_sort", mode).apply();
+    }
+
+    public int albumColumns() {
+        int cols = prefs.getInt("album_columns", 3);
+        return Math.max(2, Math.min(4, cols));
+    }
+
+    public void setAlbumColumns(int cols) {
+        prefs.edit().putInt("album_columns", Math.max(2, Math.min(4, cols))).apply();
+    }
+
+    /** 0 = tout, 1 = photos seulement, 2 = vidéos seulement. */
+    public int mediaFilter() {
+        return prefs.getInt("media_filter", 0);
+    }
+
+    public void setMediaFilter(int filter) {
+        prefs.edit().putInt("media_filter", filter).apply();
+    }
+
+    // ---- Super Delete : médias déjà triés ----------------------------------
+    public Set<String> cleanDone() {
+        return new HashSet<>(prefs.getStringSet("clean_done", new HashSet<String>()));
+    }
+
+    public void setCleanDone(Set<String> uris, boolean done) {
+        Set<String> all = cleanDone();
+        if (done) all.addAll(uris);
+        else all.removeAll(uris);
+        prefs.edit().putStringSet("clean_done", all).apply();
+    }
+
+    public void clearCleanDone() {
+        prefs.edit().remove("clean_done").apply();
     }
 
     // ---- Reprise de position vidéo --------------------------------------

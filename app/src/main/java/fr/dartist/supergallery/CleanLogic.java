@@ -1,0 +1,305 @@
+package fr.dartist.supergallery;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Logique pure de la refonte 0.2.0 : regroupement par jour, mois,
+ * sélections rapides du Super Delete, candidats doublons et similaires.
+ * Aucune dépendance Android : testée dans tests/.
+ */
+public final class CleanLogic {
+
+    private CleanLogic() {
+    }
+
+    public static final String[] WEEKDAYS_FR = {
+            "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"
+    };
+    public static final String[] MONTHS_FR = {
+            "janvier", "février", "mars", "avril", "mai", "juin",
+            "juillet", "août", "septembre", "octobre", "novembre", "décembre"
+    };
+
+    // Seuils des sélections rapides (affichés tels quels, compteurs réels).
+    public static final long BIG_VIDEO_BYTES = 50L * 1024 * 1024;
+    public static final long BIG_PHOTO_BYTES = 8L * 1024 * 1024;
+
+    // ---- Regroupement par jour -------------------------------------------
+    public static final class DayGroup {
+        public final String title;    // « Aujourd'hui », « Hier », « 28 décembre 2026 »
+        public final String weekday;  // « mercredi »
+        public final List<MediaItem> items = new ArrayList<>();
+
+        DayGroup(String title, String weekday) {
+            this.title = title;
+            this.weekday = weekday;
+        }
+    }
+
+    private static Calendar calOf(long millis) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(millis);
+        return cal;
+    }
+
+    private static long dayStart(long millis) {
+        Calendar cal = calOf(millis);
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    /** Titre d'en-tête de jour, comme « Aujourd'hui mercredi ». */
+    public static DayGroup headerFor(long dateMillis, long nowMillis) {
+        Calendar cal = calOf(dateMillis);
+        String weekday = WEEKDAYS_FR[cal.get(Calendar.DAY_OF_WEEK) - 1];
+        long day = dayStart(dateMillis);
+        long today = dayStart(nowMillis);
+        String title;
+        if (day == today) {
+            title = "Aujourd'hui";
+        } else if (day == dayStart(today - 12L * 3600 * 1000)) {
+            title = "Hier";
+        } else {
+            title = cal.get(Calendar.DAY_OF_MONTH) + " "
+                    + MONTHS_FR[cal.get(Calendar.MONTH)] + " "
+                    + cal.get(Calendar.YEAR);
+        }
+        return new DayGroup(title, weekday);
+    }
+
+    /** Regroupe une liste déjà triée par date décroissante, par jour. */
+    public static List<DayGroup> groupByDay(List<MediaItem> items, long nowMillis) {
+        List<DayGroup> groups = new ArrayList<>();
+        DayGroup current = null;
+        long currentDay = Long.MIN_VALUE;
+        for (MediaItem item : items) {
+            long day = dayStart(item.dateMillis);
+            if (current == null || day != currentDay) {
+                current = headerFor(item.dateMillis, nowMillis);
+                currentDay = day;
+                groups.add(current);
+            }
+            current.items.add(item);
+        }
+        return groups;
+    }
+
+    // ---- Mois (Super Delete) ----------------------------------------------
+    public static final class MonthGroup {
+        public final int year;
+        public final int month; // 0-11
+        public final String label; // « décembre » ou « décembre 2025 »
+        public int count;
+        public long totalBytes;
+        public String coverUri;
+
+        MonthGroup(int year, int month, String label) {
+            this.year = year;
+            this.month = month;
+            this.label = label;
+        }
+    }
+
+    /** Mois présents dans la galerie, du plus récent au plus ancien. */
+    public static List<MonthGroup> monthsOf(List<MediaItem> items, long nowMillis) {
+        int currentYear = calOf(nowMillis).get(Calendar.YEAR);
+        Map<String, MonthGroup> map = new LinkedHashMap<>();
+        List<MediaItem> sorted = new ArrayList<>(items);
+        Collections.sort(sorted, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
+        for (MediaItem item : sorted) {
+            Calendar cal = calOf(item.dateMillis);
+            int year = cal.get(Calendar.YEAR);
+            int month = cal.get(Calendar.MONTH);
+            String key = year + "-" + month;
+            MonthGroup group = map.get(key);
+            if (group == null) {
+                String label = MONTHS_FR[month]
+                        + (year == currentYear ? "" : " " + year);
+                group = new MonthGroup(year, month, label);
+                group.coverUri = item.uri;
+                map.put(key, group);
+            }
+            group.count++;
+            group.totalBytes += Math.max(0, item.sizeBytes);
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    public static List<MediaItem> itemsOfMonth(List<MediaItem> items, int year, int month) {
+        List<MediaItem> out = new ArrayList<>();
+        for (MediaItem item : items) {
+            Calendar cal = calOf(item.dateMillis);
+            if (cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month) {
+                out.add(item);
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
+        return out;
+    }
+
+    // ---- Sélections rapides -------------------------------------------------
+    public static final int PICK_LAST7 = 0;
+    public static final int PICK_SCREENSHOTS = 1;
+    public static final int PICK_BIG_VIDEOS = 2;
+    public static final int PICK_WHATSAPP = 3;
+    public static final int PICK_BIG_PHOTOS = 4;
+
+    public static boolean isScreenshot(MediaItem item) {
+        String hay = MediaLogic.normalize(item.bucketName + " " + item.name + " "
+                + (item.relativePath == null ? "" : item.relativePath));
+        return hay.contains("screenshot") || hay.contains("capture");
+    }
+
+    public static boolean isWhatsApp(MediaItem item) {
+        String hay = MediaLogic.normalize(item.bucketName + " "
+                + (item.relativePath == null ? "" : item.relativePath));
+        return hay.contains("whatsapp");
+    }
+
+    public static List<MediaItem> quickPick(List<MediaItem> items, int pick, long nowMillis) {
+        List<MediaItem> out = new ArrayList<>();
+        long weekAgo = nowMillis - 7L * 24 * 3600 * 1000;
+        for (MediaItem item : items) {
+            boolean match;
+            switch (pick) {
+                case PICK_LAST7:
+                    match = item.dateMillis >= weekAgo;
+                    break;
+                case PICK_SCREENSHOTS:
+                    match = !item.isVideo && isScreenshot(item);
+                    break;
+                case PICK_BIG_VIDEOS:
+                    match = item.isVideo && item.sizeBytes >= BIG_VIDEO_BYTES;
+                    break;
+                case PICK_WHATSAPP:
+                    match = isWhatsApp(item);
+                    break;
+                case PICK_BIG_PHOTOS:
+                    match = !item.isVideo && item.sizeBytes >= BIG_PHOTO_BYTES;
+                    break;
+                default:
+                    match = false;
+            }
+            if (match) out.add(item);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
+        return out;
+    }
+
+    public static long totalBytes(List<MediaItem> items) {
+        long total = 0;
+        for (MediaItem item : items) total += Math.max(0, item.sizeBytes);
+        return total;
+    }
+
+    /** « 11 048 » avec espaces fines, comme sur les captures. */
+    public static String formatCount(long count) {
+        return String.format(Locale.FRENCH, "%,d", count)
+                .replace('\u202f', ' ').replace('\u00a0', ' ');
+    }
+
+    // ---- Doublons exacts -----------------------------------------------------
+    /**
+     * Candidats doublons : même taille exacte (et taille > 0). L'empreinte
+     * est ensuite calculée seulement sur ces candidats, jamais sur toute
+     * la galerie.
+     */
+    public static List<List<MediaItem>> duplicateCandidates(List<MediaItem> items) {
+        Map<Long, List<MediaItem>> bySize = new LinkedHashMap<>();
+        for (MediaItem item : items) {
+            if (item.sizeBytes <= 0) continue;
+            List<MediaItem> group = bySize.get(item.sizeBytes);
+            if (group == null) {
+                group = new ArrayList<>();
+                bySize.put(item.sizeBytes, group);
+            }
+            group.add(item);
+        }
+        List<List<MediaItem>> out = new ArrayList<>();
+        for (List<MediaItem> group : bySize.values()) {
+            if (group.size() > 1) out.add(group);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(
+                b.get(0).sizeBytes * (b.size() - 1),
+                a.get(0).sizeBytes * (a.size() - 1)));
+        return out;
+    }
+
+    public interface HashFunction {
+        /** Empreinte du média, ou null si illisible. */
+        String hashOf(MediaItem item);
+    }
+
+    /** Regroupe par empreinte ; ne garde que les groupes de 2 et plus. */
+    public static List<List<MediaItem>> groupByHash(List<MediaItem> candidates,
+                                                    HashFunction hashFunction) {
+        Map<String, List<MediaItem>> byHash = new LinkedHashMap<>();
+        for (MediaItem item : candidates) {
+            String hash = hashFunction.hashOf(item);
+            if (hash == null) continue;
+            List<MediaItem> group = byHash.get(hash);
+            if (group == null) {
+                group = new ArrayList<>();
+                byHash.put(hash, group);
+            }
+            group.add(item);
+        }
+        List<List<MediaItem>> out = new ArrayList<>();
+        for (List<MediaItem> group : byHash.values()) {
+            if (group.size() > 1) {
+                Collections.sort(group,
+                        (a, b) -> Long.compare(a.dateMillis, b.dateMillis));
+                out.add(group);
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(
+                b.get(0).sizeBytes * (b.size() - 1),
+                a.get(0).sizeBytes * (a.size() - 1)));
+        return out;
+    }
+
+    // ---- Similaires (rafales) --------------------------------------------------
+    /**
+     * Photos similaires au sens simple et honnête : mêmes dimensions,
+     * prises à moins d'une minute d'écart (rafales), tailles proches.
+     * Aucune analyse d'image : c'est dit dans l'interface.
+     */
+    public static List<List<MediaItem>> similarGroups(List<MediaItem> items) {
+        List<MediaItem> photos = new ArrayList<>();
+        for (MediaItem item : items) {
+            if (!item.isVideo && item.width > 0 && item.height > 0) photos.add(item);
+        }
+        Collections.sort(photos, Comparator.comparingLong(a -> a.dateMillis));
+        List<List<MediaItem>> out = new ArrayList<>();
+        List<MediaItem> chain = new ArrayList<>();
+        for (MediaItem item : photos) {
+            if (!chain.isEmpty()) {
+                MediaItem prev = chain.get(chain.size() - 1);
+                boolean sameDims = prev.width == item.width && prev.height == item.height;
+                boolean closeTime = item.dateMillis - prev.dateMillis <= 60_000L;
+                boolean closeSize = prev.sizeBytes > 0 && item.sizeBytes > 0
+                        && Math.max(prev.sizeBytes, item.sizeBytes)
+                        <= Math.min(prev.sizeBytes, item.sizeBytes) * 8 / 5;
+                if (!(sameDims && closeTime && closeSize)) {
+                    if (chain.size() > 1) out.add(chain);
+                    chain = new ArrayList<>();
+                }
+            }
+            chain.add(item);
+        }
+        if (chain.size() > 1) out.add(chain);
+        Collections.sort(out, (a, b) -> Long.compare(
+                b.get(b.size() - 1).dateMillis, a.get(a.size() - 1).dateMillis));
+        return out;
+    }
+}

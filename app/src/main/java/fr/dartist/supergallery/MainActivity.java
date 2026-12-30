@@ -7,10 +7,16 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -19,8 +25,8 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
+import android.view.ViewOutlineProvider;
+import android.view.animation.OvershootInterpolator;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -31,78 +37,148 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
-import android.widget.Spinner;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 
 /**
- * Écran principal : galerie, albums, favoris, corbeille, recherche,
- * tri, sélection multiple et réglages (thème, accent, luminosité).
+ * Écran principal 0.2.0 : Photos groupées par jour, Albums en cartes,
+ * Recherche, Réglages en sections et Super Delete (swipe-and-clean),
+ * navigation basse flottante. Interface sombre par défaut, accent violet,
+ * tout débloqué, aucun bouton « Pro ».
  */
 public class MainActivity extends Activity {
 
     private static final int REQ_PERMISSIONS = 1;
     private static final int REQ_TRASH = 2;
     private static final int REQ_DELETE = 3;
+    private static final int REQ_CLEAN_TRASH = 4;
 
-    private static final int TAB_ALL = 0;
-    private static final int TAB_ALBUMS = 1;
-    private static final int TAB_FAVORITES = 2;
-    private static final int TAB_TRASH = 3;
+    private static final int SCR_PHOTOS = 0;
+    private static final int SCR_ALBUMS = 1;
+    private static final int SCR_SEARCH = 2;
+    private static final int SCR_SETTINGS = 3;
+    private static final int SCR_LIST = 4;
+    private static final int SCR_CLEAN = 5;
+    private static final int SCR_SESSION = 6;
+    private static final int SCR_REVIEW = 7;
+    private static final int SCR_GROUPS = 8;
+
+    private static final int LIST_FAVORITES = 0;
+    private static final int LIST_VIDEOS = 1;
+    private static final int LIST_TRASH = 2;
+    private static final int LIST_ALBUM = 3;
+
+    private static final int RED = 0xFFFF4040;
+    private static final int GREEN = 0xFF00A651;
+    private static final int PINK = 0xFFFF4D8D;
 
     private Store store;
     private Theme theme;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private List<MediaItem> allMedia = new ArrayList<>();
     private List<MediaItem> trashedMedia = new ArrayList<>();
-    private List<MediaItem> displayed = new ArrayList<>();
     private List<MediaStoreHelper.Album> albums = new ArrayList<>();
-    private List<MediaStoreHelper.Album> displayedAlbums = new ArrayList<>();
+    private boolean dataLoaded = false;
 
-    private int currentTab = TAB_ALL;
+    private int screen = SCR_PHOTOS;
+    private int listMode = LIST_FAVORITES;
     private String currentAlbumId = null;
     private String currentAlbumName = null;
     private String pickingCoverForAlbumId = null;
-    private String query = "";
+    private String pendingNewAlbum = null;
+    private String albumQuery = "";
+    private String searchQuery = "";
     private final Set<String> selection = new LinkedHashSet<>();
     private List<MediaItem> pendingMoveOriginals = null;
     private boolean permissionAsked = false;
 
-    // Mise à jour directe : proposition une seule fois par session (un
-    // « Plus tard » ne repropose pas avant la prochaine ouverture).
+    // Listes affichées (adaptateurs).
+    private List<Object> photoRows = new ArrayList<>(); // DayGroup ou List<MediaItem>
+    private List<MediaItem> displayedPhotos = new ArrayList<>();
+    private List<MediaStoreHelper.Album> displayedAlbums = new ArrayList<>();
+    private List<MediaItem> displayedList = new ArrayList<>();
+    private List<MediaItem> displayedSearch = new ArrayList<>();
+
+    // Super Delete.
+    private SwipeSession session = null;
+    private String sessionTitle = "";
+    private final Map<String, Boolean> sessionPrevFavorite = new HashMap<>();
+    private final Map<String, Boolean> sessionPrevDone = new HashMap<>();
+    private List<MediaItem> reviewItems = new ArrayList<>();
+    private final Set<String> reviewKept = new HashSet<>();
+    private boolean reviewFromSession = false;
+    private List<List<MediaItem>> groups = new ArrayList<>();
+    private String groupsTitle = "";
+    private boolean groupsAreDuplicates = true;
+    private volatile boolean scanCancelled = false;
+
+    // Mise à jour directe : une proposition par session.
     private static boolean updatePromptHandledThisSession = false;
     private File pendingInstallFile = null;
 
+    // Vues.
+    private FrameLayout screensBox;
+    private final Map<Integer, View> screenViews = new HashMap<>();
+    private LinearLayout navPill;
+    private FrameLayout trashFab;
+    private final IconView[] navIcons = new IconView[4];
+    private final FrameLayout[] navSlots = new FrameLayout[4];
     private LinearLayout selectionBar;
-    private TextView selectionCount;
-    private TextView statusView;
-    private TextView albumHeader;
-    private GridView gridView;
-    private ListView albumList;
     private LinearLayout emptyState;
     private TextView emptyTitle;
     private TextView emptyText;
     private Button emptyButton;
-    private Button[] tabButtons = new Button[4];
-    private MediaAdapter mediaAdapter;
-    private AlbumAdapter albumAdapter;
+    private ListView photosList;
+    private GridView albumsGrid;
+    private GridView listGrid;
+    private TextView listTitle;
+    private TextView listSubtitle;
+    private PhotosAdapter photosAdapter;
+    private AlbumsAdapter albumsAdapter;
+    private CellsAdapter listAdapter;
+    private CellsAdapter searchAdapter;
+    private int topInset = 0;
+    private int bottomInset = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
         theme = Theme.from(this, store);
+        if (savedInstanceState != null) {
+            screen = savedInstanceState.getInt("screen", SCR_PHOTOS);
+            listMode = savedInstanceState.getInt("listMode", LIST_FAVORITES);
+            currentAlbumId = savedInstanceState.getString("albumId");
+            currentAlbumName = savedInstanceState.getString("albumName");
+            if (screen == SCR_SESSION || screen == SCR_REVIEW || screen == SCR_GROUPS) {
+                screen = SCR_CLEAN;
+            }
+        }
         buildUi();
         checkForUpdateOnOpen();
         if (hasAnyMediaPermission()) {
@@ -114,18 +190,26 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("screen", screen);
+        outState.putInt("listMode", listMode);
+        outState.putString("albumId", currentAlbumId);
+        outState.putString("albumName", currentAlbumName);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
-        // Retour de l'écran « installer des applis inconnues » : si
-        // l'autorisation vient d'être accordée, lancer l'installation.
         if (pendingInstallFile != null && canInstallPackages()) {
             File apk = pendingInstallFile;
             pendingInstallFile = null;
             launchInstaller(apk);
         }
-        // Recharger au retour de la visionneuse ou des réglages système :
-        // corbeille, favoris et permissions ont pu changer.
-        if (hasAnyMediaPermission()) loadMedia();
+        if (hasAnyMediaPermission()
+                && screen != SCR_SESSION && screen != SCR_REVIEW && screen != SCR_GROUPS) {
+            loadMedia();
+        }
     }
 
     // ---- Permissions ------------------------------------------------------
@@ -139,9 +223,8 @@ public class MainActivity extends Activity {
             return new String[]{
                     Manifest.permission.READ_MEDIA_IMAGES,
                     Manifest.permission.READ_MEDIA_VIDEO};
-        } else {
-            return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
         }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
     }
 
     private boolean granted(String permission) {
@@ -181,276 +264,401 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---- Interface ----------------------------------------------------------
+    // ---- Petits helpers d'interface -----------------------------------------
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private Button makeButton(String label, boolean accent) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(13);
-        button.setAllCaps(false);
+    private GradientDrawable rounded(int color, int radiusDp) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setColor(accent ? theme.accent : theme.surface);
-        button.setBackground(bg);
-        button.setTextColor(accent ? theme.onAccent : theme.text);
-        button.setPadding(dp(14), dp(6), dp(14), dp(6));
-        return button;
+        bg.setCornerRadius(dp(radiusDp));
+        bg.setColor(color);
+        return bg;
     }
 
-    private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(theme.background);
+    private TextView text(String value, int sizeSp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        return view;
+    }
 
-        // Barre de sélection multiple (cachée hors sélection).
-        selectionBar = new LinearLayout(this);
-        selectionBar.setOrientation(LinearLayout.HORIZONTAL);
-        selectionBar.setGravity(Gravity.CENTER_VERTICAL);
-        selectionBar.setBackgroundColor(theme.accent);
-        selectionBar.setPadding(dp(8), dp(6), dp(8), dp(6));
-        selectionBar.setVisibility(View.GONE);
-        selectionCount = new TextView(this);
-        selectionCount.setTextColor(theme.onAccent);
-        selectionCount.setTextSize(15);
-        selectionBar.addView(selectionCount);
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.addView(selectionAction("Partager", v -> shareSelection()));
-        actions.addView(selectionAction("★ Favori", v -> favoriteSelection()));
-        actions.addView(selectionAction("Copier…", v -> chooseAlbumForSelection(false)));
-        actions.addView(selectionAction("Déplacer…", v -> chooseAlbumForSelection(true)));
-        actions.addView(selectionAction(
-                Build.VERSION.SDK_INT >= 30 ? "Corbeille" : "Supprimer",
-                v -> trashSelection()));
-        if (Build.VERSION.SDK_INT >= 30) {
-            actions.addView(selectionAction("Restaurer", v -> restoreSelection()));
-            actions.addView(selectionAction("Supprimer définitivement",
-                    v -> deleteSelectionPermanently()));
-        }
-        scroll.addView(actions);
-        selectionBar.addView(scroll);
-        Button closeSelection = new Button(this);
-        closeSelection.setText("✕");
-        closeSelection.setTextColor(theme.onAccent);
-        closeSelection.setBackgroundColor(Color.TRANSPARENT);
-        closeSelection.setOnClickListener(v -> clearSelection());
-        selectionBar.addView(closeSelection);
-        root.addView(selectionBar);
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
 
-        // En-tête.
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(14), dp(8), dp(4));
-        TextView title = new TextView(this);
-        title.setText("Super Gallery");
-        title.setTextSize(24);
-        title.setTextColor(theme.text);
-        title.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(title);
-        TextView version = new TextView(this);
-        version.setText("v" + installedVersionName());
-        version.setTextColor(theme.muted);
-        version.setTextSize(12);
-        header.addView(version);
-        Button settings = new Button(this);
-        settings.setText("⚙");
-        settings.setTextSize(20);
-        settings.setTextColor(theme.text);
-        settings.setBackgroundColor(Color.TRANSPARENT);
-        settings.setOnClickListener(v -> showSettings());
-        header.addView(settings);
-        root.addView(header);
+    private LinearLayout row() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        return layout;
+    }
 
-        // Recherche.
-        EditText search = new EditText(this);
-        search.setHint("Rechercher : nom, album, mois (ex. juin)…");
-        search.setTextColor(theme.text);
-        search.setHintTextColor(theme.muted);
-        search.setSingleLine(true);
-        GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setCornerRadius(dp(20));
-        searchBg.setColor(theme.surface);
-        search.setBackground(searchBg);
-        search.setPadding(dp(16), dp(10), dp(16), dp(10));
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        searchParams.setMargins(dp(16), dp(8), dp(16), dp(8));
-        search.setLayoutParams(searchParams);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                query = s.toString();
-                refresh();
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-            }
-        });
-        root.addView(search);
-
-        // Onglets.
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding(dp(16), dp(2), dp(16), dp(6));
-        String[] labels = {"Tout", "Albums", "Favoris", "Corbeille"};
-        for (int i = 0; i < labels.length; i++) {
-            final int tab = i;
-            Button button = makeButton(labels[i], false);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            params.setMargins(dp(2), 0, dp(2), 0);
-            button.setLayoutParams(params);
-            button.setOnClickListener(v -> {
-                currentTab = tab;
-                currentAlbumId = null;
-                pickingCoverForAlbumId = null;
-                clearSelectionQuietly();
-                refresh();
-            });
-            tabButtons[i] = button;
-            tabs.addView(button);
-        }
-        root.addView(tabs);
-
-        // Tri + état.
-        LinearLayout sortRow = new LinearLayout(this);
-        sortRow.setOrientation(LinearLayout.HORIZONTAL);
-        sortRow.setGravity(Gravity.CENTER_VERTICAL);
-        sortRow.setPadding(dp(16), 0, dp(16), dp(6));
-        TextView sortLabel = new TextView(this);
-        sortLabel.setText("Trier : ");
-        sortLabel.setTextColor(theme.muted);
-        sortRow.addView(sortLabel);
-        Spinner sortSpinner = new Spinner(this);
-        ArrayAdapter<String> sortAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item,
-                new String[]{"Date", "Nom", "Taille"});
-        sortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        sortSpinner.setAdapter(sortAdapter);
-        sortSpinner.setSelection(store.sortMode());
-        sortSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                store.setSortMode(position);
-                refresh();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        sortRow.addView(sortSpinner);
-        statusView = new TextView(this);
-        statusView.setTextColor(theme.muted);
-        statusView.setTextSize(12);
-        statusView.setGravity(Gravity.END);
-        statusView.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        sortRow.addView(statusView);
-        root.addView(sortRow);
-
-        // En-tête d'album ouvert / choix de couverture.
-        albumHeader = new TextView(this);
-        albumHeader.setTextColor(theme.text);
-        albumHeader.setTextSize(16);
-        albumHeader.setPadding(dp(16), dp(4), dp(16), dp(8));
-        albumHeader.setVisibility(View.GONE);
-        albumHeader.setOnClickListener(v -> {
-            currentAlbumId = null;
-            pickingCoverForAlbumId = null;
-            refresh();
-        });
-        root.addView(albumHeader);
-
-        // Contenu.
-        FrameLayout content = new FrameLayout(this);
-        content.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        gridView = new GridView(this);
-        gridView.setNumColumns(store.gridColumns());
-        gridView.setHorizontalSpacing(dp(2));
-        gridView.setVerticalSpacing(dp(2));
-        gridView.setPadding(dp(2), 0, dp(2), dp(2));
-        mediaAdapter = new MediaAdapter();
-        gridView.setAdapter(mediaAdapter);
-        gridView.setOnItemClickListener((parent, view, position, id) ->
-                onMediaClicked(position));
-        gridView.setOnItemLongClickListener((parent, view, position, id) -> {
-            toggleSelection(displayed.get(position));
-            return true;
-        });
-        installPinchToChangeColumns();
-        content.addView(gridView);
-
-        albumList = new ListView(this);
-        albumList.setDivider(null);
-        albumAdapter = new AlbumAdapter();
-        albumList.setAdapter(albumAdapter);
-        albumList.setVisibility(View.GONE);
-        albumList.setOnItemClickListener((parent, view, position, id) -> {
-            MediaStoreHelper.Album album = displayedAlbums.get(position);
-            currentAlbumId = album.bucketId;
-            currentAlbumName = album.name;
-            refresh();
-        });
-        albumList.setOnItemLongClickListener((parent, view, position, id) -> {
-            showAlbumMenu(displayedAlbums.get(position));
-            return true;
-        });
-        content.addView(albumList);
-
-        emptyState = new LinearLayout(this);
-        emptyState.setOrientation(LinearLayout.VERTICAL);
-        emptyState.setGravity(Gravity.CENTER);
-        emptyState.setPadding(dp(32), dp(32), dp(32), dp(32));
-        emptyState.setVisibility(View.GONE);
-        emptyTitle = new TextView(this);
-        emptyTitle.setTextSize(19);
-        emptyTitle.setTextColor(theme.text);
-        emptyTitle.setGravity(Gravity.CENTER);
-        emptyState.addView(emptyTitle);
-        emptyText = new TextView(this);
-        emptyText.setTextSize(14);
-        emptyText.setTextColor(theme.muted);
-        emptyText.setGravity(Gravity.CENTER);
-        emptyText.setPadding(0, dp(10), 0, dp(18));
-        emptyState.addView(emptyText);
-        emptyButton = makeButton("Autoriser l'accès", true);
-        emptyState.addView(emptyButton);
-        content.addView(emptyState);
-
-        root.addView(content);
-        setContentView(root);
     }
 
-    private Button selectionAction(String label, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(13);
-        button.setAllCaps(false);
-        button.setTextColor(theme.onAccent);
-        button.setBackgroundColor(Color.TRANSPARENT);
+    private LinearLayout.LayoutParams weight(float w) {
+        return new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, w);
+    }
+
+    /** Coins arrondis découpés (cartes albums, cartes de tri). */
+    private void clipRounded(View view, int radiusDp) {
+        final int radius = dp(radiusDp);
+        view.setClipToOutline(true);
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+            }
+        });
+    }
+
+    /** Bouton rond avec icône dessinée. */
+    private FrameLayout circleButton(int icon, int iconColor, int bgColor, int sizeDp,
+                                     View.OnClickListener listener) {
+        FrameLayout button = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(bgColor);
+        button.setBackground(bg);
+        IconView iconView = new IconView(this, icon, iconColor);
+        int iconSize = dp(Math.round(sizeDp * 0.52f));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(iconSize, iconSize);
+        params.gravity = Gravity.CENTER;
+        button.addView(iconView, params);
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         button.setOnClickListener(listener);
         return button;
     }
 
-    /** Pincement sur la grille : change le nombre de colonnes (2 à 6). */
-    private void installPinchToChangeColumns() {
+    private Button pillButton(String label, int bgColor, int textColor,
+                              View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(16);
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setTextColor(textColor);
+        button.setBackground(rounded(bgColor, 30));
+        button.setPadding(dp(18), dp(12), dp(18), dp(12));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    /** En-tête d'écran : grand titre à gauche, actions à droite. */
+    private LinearLayout screenHeader(String title) {
+        LinearLayout header = row();
+        header.setPadding(dp(20), dp(14), dp(16), dp(10));
+        TextView titleView = text(title, 30, theme.text, true);
+        titleView.setLayoutParams(weight(1f));
+        header.addView(titleView);
+        return header;
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    // ---- Construction générale ---------------------------------------------
+    private void buildUi() {
+        // Barre de statut assortie au fond, icônes lisibles dans les 2 thèmes.
+        getWindow().setStatusBarColor(theme.background);
+        getWindow().setNavigationBarColor(theme.background);
+        int flags = getWindow().getDecorView().getSystemUiVisibility();
+        if (!theme.dark) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(theme.background);
+
+        screensBox = new FrameLayout(this);
+        root.addView(screensBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        screenViews.put(SCR_PHOTOS, buildPhotosScreen());
+        screenViews.put(SCR_ALBUMS, buildAlbumsScreen());
+        screenViews.put(SCR_LIST, buildListScreen());
+        for (View view : screenViews.values()) {
+            view.setVisibility(View.GONE);
+            screensBox.addView(view, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        // État vide / permissions, par-dessus le contenu.
+        emptyState = column();
+        emptyState.setGravity(Gravity.CENTER);
+        emptyState.setPadding(dp(36), dp(36), dp(36), dp(110));
+        emptyState.setBackgroundColor(theme.background);
+        emptyState.setVisibility(View.GONE);
+        emptyTitle = text("", 20, theme.text, true);
+        emptyTitle.setGravity(Gravity.CENTER);
+        emptyState.addView(emptyTitle);
+        emptyText = text("", 14, theme.muted, false);
+        emptyText.setGravity(Gravity.CENTER);
+        emptyText.setPadding(0, dp(10), 0, dp(20));
+        emptyState.addView(emptyText);
+        emptyButton = pillButton("Autoriser l'accès", theme.accent, theme.onAccent, null);
+        LinearLayout.LayoutParams emptyBtnParams = matchWrap();
+        emptyState.addView(emptyButton, emptyBtnParams);
+        root.addView(emptyState, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        buildSelectionBar(root);
+        buildBottomNav(root);
+
+        // Insets système : aucun texte sous l'heure ni sous la barre gestuelle.
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            topInset = insets.getSystemWindowInsetTop();
+            bottomInset = insets.getSystemWindowInsetBottom();
+            screensBox.setPadding(0, topInset, 0, 0);
+            emptyState.setPadding(dp(36), topInset + dp(36), dp(36), dp(110));
+            FrameLayout.LayoutParams navParams =
+                    (FrameLayout.LayoutParams) navPill.getLayoutParams();
+            navParams.bottomMargin = bottomInset + dp(14);
+            navPill.setLayoutParams(navParams);
+            FrameLayout.LayoutParams fabParams =
+                    (FrameLayout.LayoutParams) trashFab.getLayoutParams();
+            fabParams.bottomMargin = bottomInset + dp(12);
+            trashFab.setLayoutParams(fabParams);
+            FrameLayout.LayoutParams selParams =
+                    (FrameLayout.LayoutParams) selectionBar.getLayoutParams();
+            selParams.topMargin = topInset + dp(8);
+            selectionBar.setLayoutParams(selParams);
+            return insets;
+        });
+
+        setContentView(root);
+        showScreen(screen, false);
+    }
+
+    private void buildBottomNav(FrameLayout root) {
+        navPill = row();
+        navPill.setBackground(rounded(theme.nav, 36));
+        navPill.setPadding(dp(8), dp(8), dp(8), dp(8));
+        int[] icons = {IconView.PHOTO, IconView.ALBUMS, IconView.SEARCH, IconView.SETTINGS};
+        String[] labels = {"Photos", "Albums", "Recherche", "Réglages"};
+        for (int i = 0; i < 4; i++) {
+            final int target = i;
+            FrameLayout slot = new FrameLayout(this);
+            slot.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
+            slot.setContentDescription(labels[i]);
+            IconView icon = new IconView(this, icons[i], theme.muted);
+            FrameLayout.LayoutParams iconParams =
+                    new FrameLayout.LayoutParams(dp(27), dp(27));
+            iconParams.gravity = Gravity.CENTER;
+            slot.addView(icon, iconParams);
+            slot.setOnClickListener(v -> {
+                clearSelectionQuietly();
+                showScreen(target, true);
+            });
+            navIcons[i] = icon;
+            navSlots[i] = slot;
+            navPill.addView(slot);
+        }
+        FrameLayout.LayoutParams navParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        navParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        navParams.bottomMargin = dp(14);
+        navParams.rightMargin = dp(76); // laisse la place au bouton corbeille
+        root.addView(navPill, navParams);
+
+        trashFab = circleButton(IconView.TRASH, 0xFFB388FF,
+                theme.dark ? 0xE61C1C22 : 0xFFFFFFFF, 62,
+                v -> showScreen(SCR_CLEAN, true));
+        trashFab.setContentDescription("Super Delete");
+        FrameLayout.LayoutParams fabParams = new FrameLayout.LayoutParams(dp(62), dp(62));
+        fabParams.gravity = Gravity.BOTTOM | Gravity.END;
+        fabParams.rightMargin = dp(16);
+        fabParams.bottomMargin = dp(12);
+        root.addView(trashFab, fabParams);
+    }
+
+    private void updateNav() {
+        boolean showNav = screen == SCR_PHOTOS || screen == SCR_ALBUMS
+                || screen == SCR_SEARCH || screen == SCR_SETTINGS || screen == SCR_LIST;
+        navPill.setVisibility(showNav ? View.VISIBLE : View.GONE);
+        trashFab.setVisibility(showNav ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < 4; i++) {
+            boolean active = i == screen;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(active ? theme.accent : Color.TRANSPARENT);
+            navSlots[i].setBackground(bg);
+            navIcons[i].setIconColor(active ? theme.onAccent : theme.muted);
+        }
+    }
+
+    /** Affiche un écran ; les écrans dynamiques sont reconstruits. */
+    private void showScreen(int target, boolean refreshData) {
+        screen = target;
+        if (target == SCR_SEARCH || target == SCR_SETTINGS || target == SCR_CLEAN
+                || target == SCR_SESSION || target == SCR_REVIEW || target == SCR_GROUPS) {
+            View old = screenViews.remove(target);
+            if (old != null) screensBox.removeView(old);
+            View built;
+            switch (target) {
+                case SCR_SEARCH: built = buildSearchScreen(); break;
+                case SCR_SETTINGS: built = buildSettingsScreen(); break;
+                case SCR_CLEAN: built = buildCleanScreen(); break;
+                case SCR_SESSION: built = buildSessionScreen(); break;
+                case SCR_REVIEW: built = buildReviewScreen(); break;
+                default: built = buildGroupsScreen(); break;
+            }
+            screenViews.put(target, built);
+            screensBox.addView(built, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+        for (Map.Entry<Integer, View> entry : screenViews.entrySet()) {
+            entry.getValue().setVisibility(
+                    entry.getKey() == target ? View.VISIBLE : View.GONE);
+        }
+        updateNav();
+        if (refreshData) refresh();
+        else updateEmptyState();
+    }
+
+    // ---- Écran Photos --------------------------------------------------------
+    private View buildPhotosScreen() {
+        LinearLayout layout = column();
+        LinearLayout header = screenHeader("Photos");
+        FrameLayout expand = circleButton(IconView.EXPAND, theme.text,
+                theme.card, 44, v -> cycleGridColumns());
+        expand.setContentDescription("Taille de la grille");
+        header.addView(expand);
+        TextView menu = text("⋮", 24, theme.text, true);
+        menu.setPadding(dp(12), dp(4), dp(6), dp(4));
+        menu.setOnClickListener(v -> showPhotosMenu());
+        header.addView(menu);
+        layout.addView(header);
+
+        photosList = new ListView(this);
+        photosList.setDivider(null);
+        photosList.setPadding(dp(3), 0, dp(3), dp(112));
+        photosList.setClipToPadding(false);
+        photosAdapter = new PhotosAdapter();
+        photosList.setAdapter(photosAdapter);
+        installPinch(photosList, true);
+        layout.addView(photosList, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return layout;
+    }
+
+    private void cycleGridColumns() {
+        int cols = store.gridColumns();
+        int next = cols >= 6 ? 2 : cols + 1;
+        store.setGridColumns(next);
+        toast(next + " colonnes");
+        refresh();
+    }
+
+    private void showPhotosMenu() {
+        String[] options = {
+                "Trier par… (" + sortLabel(store.sortMode()) + ")",
+                "Filtrer les médias… (" + filterLabel(store.mediaFilter()) + ")",
+                "Taille de la grille… (" + store.gridColumns() + " colonnes)",
+                "Super Delete",
+                "Récemment supprimés",
+                "Ouvrir l'appareil photo",
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Photos")
+                .setItems(options, (dialog, which) -> {
+                    switch (which) {
+                        case 0: chooseSort(); break;
+                        case 1: chooseFilter(); break;
+                        case 2: chooseGridSize(); break;
+                        case 3: showScreen(SCR_CLEAN, true); break;
+                        case 4: openList(LIST_TRASH, null, null); break;
+                        default: openCamera(); break;
+                    }
+                })
+                .show();
+    }
+
+    private String sortLabel(int mode) {
+        return mode == MediaLogic.SORT_NAME ? "nom"
+                : mode == MediaLogic.SORT_SIZE ? "taille" : "date";
+    }
+
+    private String filterLabel(int filter) {
+        return filter == 1 ? "photos" : filter == 2 ? "vidéos" : "tout";
+    }
+
+    private void chooseSort() {
+        String[] labels = {"Date (récentes d'abord)", "Nom", "Taille (grosses d'abord)"};
+        new AlertDialog.Builder(this)
+                .setTitle("Trier par")
+                .setSingleChoiceItems(labels, store.sortMode(), (dialog, which) -> {
+                    store.setSortMode(which);
+                    dialog.dismiss();
+                    refresh();
+                })
+                .show();
+    }
+
+    private void chooseFilter() {
+        String[] labels = {"Photos et vidéos", "Photos seulement", "Vidéos seulement"};
+        new AlertDialog.Builder(this)
+                .setTitle("Filtrer les médias")
+                .setSingleChoiceItems(labels, store.mediaFilter(), (dialog, which) -> {
+                    store.setMediaFilter(which);
+                    dialog.dismiss();
+                    refresh();
+                })
+                .show();
+    }
+
+    private void chooseGridSize() {
+        String[] labels = {"2 colonnes", "3 colonnes", "4 colonnes",
+                "5 colonnes", "6 colonnes"};
+        new AlertDialog.Builder(this)
+                .setTitle("Taille de la grille")
+                .setSingleChoiceItems(labels, store.gridColumns() - 2, (dialog, which) -> {
+                    store.setGridColumns(which + 2);
+                    dialog.dismiss();
+                    refresh();
+                })
+                .show();
+    }
+
+    private void openCamera() {
+        String[] labels = {"Prendre une photo", "Filmer une vidéo"};
+        new AlertDialog.Builder(this)
+                .setTitle("Appareil photo")
+                .setItems(labels, (dialog, which) -> {
+                    Intent intent = new Intent(which == 0
+                            ? MediaStore.ACTION_IMAGE_CAPTURE
+                            : MediaStore.ACTION_VIDEO_CAPTURE);
+                    try {
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        toast("Aucune application appareil photo trouvée");
+                    }
+                })
+                .show();
+    }
+
+    /** Pincement : change le nombre de colonnes (photos ou albums). */
+    private void installPinch(View view, boolean photos) {
         final ScaleGestureDetector detector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     private float accumulated = 1f;
@@ -464,22 +672,20 @@ public class MainActivity extends Activity {
                     @Override
                     public boolean onScale(ScaleGestureDetector d) {
                         accumulated *= d.getScaleFactor();
-                        int columns = store.gridColumns();
-                        if (accumulated > 1.35f && columns > 2) {
-                            store.setGridColumns(columns - 1);
-                            gridView.setNumColumns(columns - 1);
+                        int cols = photos ? store.gridColumns() : store.albumColumns();
+                        int min = 2;
+                        int max = photos ? 6 : 4;
+                        if (accumulated > 1.35f && cols > min) {
+                            setColumns(photos, cols - 1);
                             accumulated = 1f;
-                            toast((columns - 1) + " colonnes");
-                        } else if (accumulated < 0.72f && columns < 6) {
-                            store.setGridColumns(columns + 1);
-                            gridView.setNumColumns(columns + 1);
+                        } else if (accumulated < 0.72f && cols < max) {
+                            setColumns(photos, cols + 1);
                             accumulated = 1f;
-                            toast((columns + 1) + " colonnes");
                         }
                         return true;
                     }
                 });
-        gridView.setOnTouchListener((view, event) -> {
+        view.setOnTouchListener((v, event) -> {
             if (event.getPointerCount() > 1) {
                 detector.onTouchEvent(event);
                 return true;
@@ -488,7 +694,596 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ---- Données ------------------------------------------------------------
+    private void setColumns(boolean photos, int cols) {
+        if (photos) store.setGridColumns(cols);
+        else store.setAlbumColumns(cols);
+        toast(cols + " colonnes");
+        refresh();
+    }
+
+    // ---- Cellules média -------------------------------------------------------
+    private FrameLayout makeCell() {
+        FrameLayout cell = new FrameLayout(this);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackgroundColor(theme.card);
+        cell.addView(image, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        TextView badge = text("", 11, Color.WHITE, false);
+        badge.setBackground(rounded(0x88000000, 8));
+        badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        badgeParams.gravity = Gravity.BOTTOM | Gravity.END;
+        badgeParams.setMargins(0, 0, dp(4), dp(4));
+        cell.addView(badge, badgeParams);
+        View overlay = new View(this);
+        cell.addView(overlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        TextView check = text("✓", 15, Color.WHITE, true);
+        check.setGravity(Gravity.CENTER);
+        GradientDrawable checkBg = new GradientDrawable();
+        checkBg.setShape(GradientDrawable.OVAL);
+        checkBg.setColor(theme.accent);
+        check.setBackground(checkBg);
+        FrameLayout.LayoutParams checkParams =
+                new FrameLayout.LayoutParams(dp(26), dp(26));
+        checkParams.gravity = Gravity.TOP | Gravity.END;
+        checkParams.setMargins(0, dp(5), dp(5), 0);
+        cell.addView(check, checkParams);
+        return cell;
+    }
+
+    private void bindCell(FrameLayout cell, MediaItem item, List<MediaItem> context,
+                          int indexInContext, boolean trashedContext) {
+        ImageView image = (ImageView) cell.getChildAt(0);
+        TextView badge = (TextView) cell.getChildAt(1);
+        View overlay = cell.getChildAt(2);
+        View check = cell.getChildAt(3);
+        ThumbLoader.get(this).load(item.uri, image, 360);
+        if (item.isVideo) {
+            badge.setVisibility(View.VISIBLE);
+            badge.setText("▶ " + MediaLogic.formatDuration(item.durationMs));
+        } else if (store.isFavorite(item.uri)) {
+            badge.setVisibility(View.VISIBLE);
+            badge.setText("★");
+        } else {
+            badge.setVisibility(View.GONE);
+        }
+        boolean selected = selection.contains(item.uri);
+        overlay.setBackgroundColor(selected
+                ? (theme.accent & 0x00FFFFFF) | 0x55000000 : Color.TRANSPARENT);
+        check.setVisibility(selected ? View.VISIBLE : View.GONE);
+        cell.setOnClickListener(v -> onMediaClicked(item, context, indexInContext,
+                trashedContext));
+        cell.setOnLongClickListener(v -> {
+            toggleSelection(item);
+            return true;
+        });
+    }
+
+    private void onMediaClicked(MediaItem item, List<MediaItem> context,
+                                int indexInContext, boolean trashedContext) {
+        if (pickingCoverForAlbumId != null) {
+            store.setAlbumCover(pickingCoverForAlbumId, item.uri);
+            toast("Couverture de « " + currentAlbumName + " » mise à jour");
+            pickingCoverForAlbumId = null;
+            showScreen(SCR_ALBUMS, true);
+            return;
+        }
+        if (!selection.isEmpty()) {
+            toggleSelection(item);
+            return;
+        }
+        MediaHolder.items = new ArrayList<>(context);
+        MediaHolder.index = Math.max(0, indexInContext);
+        MediaHolder.trashed = trashedContext;
+        startActivity(new Intent(this, ViewerActivity.class));
+    }
+
+    /** Photos : en-têtes de jour + rangées de cellules. */
+    private class PhotosAdapter extends BaseAdapter {
+        @Override
+        public int getCount() {
+            return photoRows.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return photoRows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return photoRows.get(position) instanceof CleanLogic.DayGroup ? 0 : 1;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public View getView(int position, View convertView, ViewGroup parent) {
+            Object rowData = photoRows.get(position);
+            if (rowData instanceof CleanLogic.DayGroup) {
+                CleanLogic.DayGroup group = (CleanLogic.DayGroup) rowData;
+                LinearLayout header;
+                TextView title;
+                TextView weekday;
+                TextView count;
+                if (convertView instanceof LinearLayout) {
+                    header = (LinearLayout) convertView;
+                    title = (TextView) header.getChildAt(0);
+                    weekday = (TextView) header.getChildAt(1);
+                    count = (TextView) header.getChildAt(2);
+                } else {
+                    header = row();
+                    header.setPadding(dp(16), dp(20), dp(16), dp(10));
+                    title = text("", 19, theme.text, true);
+                    weekday = text("", 14, theme.muted, false);
+                    weekday.setPadding(dp(8), dp(3), 0, 0);
+                    weekday.setLayoutParams(weight(1f));
+                    count = text("", 14, theme.muted, false);
+                    header.addView(title);
+                    header.addView(weekday);
+                    header.addView(count);
+                }
+                title.setText(group.title);
+                weekday.setText(group.weekday);
+                count.setText(String.valueOf(group.items.size()));
+                return header;
+            }
+            Object[] chunkData = (Object[]) rowData;
+            int chunkStart = (Integer) chunkData[0];
+            List<MediaItem> chunk = (List<MediaItem>) chunkData[1];
+            int columns = store.gridColumns();
+            LinearLayout rowLayout;
+            if (convertView instanceof LinearLayout
+                    && ((LinearLayout) convertView).getChildCount() == columns) {
+                rowLayout = (LinearLayout) convertView;
+            } else {
+                rowLayout = row();
+                rowLayout.setGravity(Gravity.TOP);
+                for (int i = 0; i < columns; i++) {
+                    FrameLayout cell = makeCell();
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            0, dp(100), 1f);
+                    params.setMargins(dp(1), dp(1), dp(1), dp(1));
+                    cell.setLayoutParams(params);
+                    rowLayout.addView(cell);
+                }
+            }
+            int width = parent.getWidth() > 0 ? parent.getWidth() : dp(360);
+            int cellSize = width / columns;
+            for (int i = 0; i < columns; i++) {
+                FrameLayout cell = (FrameLayout) rowLayout.getChildAt(i);
+                LinearLayout.LayoutParams params =
+                        (LinearLayout.LayoutParams) cell.getLayoutParams();
+                params.height = cellSize;
+                cell.setLayoutParams(params);
+                if (i < chunk.size()) {
+                    cell.setVisibility(View.VISIBLE);
+                    MediaItem item = chunk.get(i);
+                    bindCell(cell, item, displayedPhotos,
+                            chunkStart + i, false);
+                } else {
+                    cell.setVisibility(View.INVISIBLE);
+                }
+            }
+            return rowLayout;
+        }
+    }
+
+    /** Grille simple de cellules (listes, recherche). */
+    private class CellsAdapter extends BaseAdapter {
+        private final boolean search;
+
+        CellsAdapter(boolean search) {
+            this.search = search;
+        }
+
+        private List<MediaItem> items() {
+            return search ? displayedSearch : displayedList;
+        }
+
+        @Override
+        public int getCount() {
+            return items().size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return items().get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            FrameLayout cell = convertView instanceof FrameLayout
+                    ? (FrameLayout) convertView : makeCell();
+            int columns = store.gridColumns();
+            int width = parent.getWidth() > 0 ? parent.getWidth() : dp(360);
+            cell.setLayoutParams(new GridView.LayoutParams(
+                    GridView.LayoutParams.MATCH_PARENT, width / columns));
+            boolean trashedContext = !search && listMode == LIST_TRASH;
+            bindCell(cell, items().get(position), items(), position, trashedContext);
+            return cell;
+        }
+    }
+
+    // ---- Écran Albums ----------------------------------------------------------
+    private View buildAlbumsScreen() {
+        LinearLayout layout = column();
+        layout.addView(screenHeader("Albums"));
+
+        LinearLayout tools = row();
+        tools.setPadding(dp(16), dp(2), dp(16), dp(10));
+        EditText search = new EditText(this);
+        search.setHint("Rechercher");
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.muted);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setBackground(rounded(theme.card, 26));
+        search.setPadding(dp(18), dp(12), dp(18), dp(12));
+        LinearLayout.LayoutParams searchParams = weight(1f);
+        searchParams.setMargins(0, 0, dp(10), 0);
+        search.setLayoutParams(searchParams);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                albumQuery = s.toString();
+                refresh();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+        tools.addView(search);
+        FrameLayout add = circleButton(IconView.PLUS, theme.text, theme.card, 50,
+                v -> createAlbumFlow());
+        add.setContentDescription("Créer un album");
+        tools.addView(add);
+        FrameLayout grid = circleButton(IconView.GRID, theme.text, theme.card, 50,
+                v -> {
+                    int cols = store.albumColumns();
+                    setColumns(false, cols >= 4 ? 2 : cols + 1);
+                });
+        grid.setContentDescription("Colonnes des albums");
+        LinearLayout.LayoutParams gridParams =
+                new LinearLayout.LayoutParams(dp(50), dp(50));
+        gridParams.setMargins(dp(8), 0, 0, 0);
+        grid.setLayoutParams(gridParams);
+        tools.addView(grid);
+        FrameLayout sort = circleButton(IconView.SORT, theme.text, theme.card, 50,
+                v -> chooseAlbumSort());
+        sort.setContentDescription("Trier les albums");
+        LinearLayout.LayoutParams sortParams =
+                new LinearLayout.LayoutParams(dp(50), dp(50));
+        sortParams.setMargins(dp(8), 0, 0, 0);
+        sort.setLayoutParams(sortParams);
+        tools.addView(sort);
+        layout.addView(tools);
+
+        albumsGrid = new GridView(this);
+        albumsGrid.setNumColumns(store.albumColumns());
+        albumsGrid.setHorizontalSpacing(dp(10));
+        albumsGrid.setVerticalSpacing(dp(10));
+        albumsGrid.setPadding(dp(16), dp(4), dp(16), dp(112));
+        albumsGrid.setClipToPadding(false);
+        albumsAdapter = new AlbumsAdapter();
+        albumsGrid.setAdapter(albumsAdapter);
+        installPinch(albumsGrid, false);
+        layout.addView(albumsGrid, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return layout;
+    }
+
+    private void chooseAlbumSort() {
+        String[] labels = {"Nom", "Nombre d'éléments", "Récents d'abord"};
+        new AlertDialog.Builder(this)
+                .setTitle("Trier les albums")
+                .setSingleChoiceItems(labels, store.albumSort(), (dialog, which) -> {
+                    store.setAlbumSort(which);
+                    dialog.dismiss();
+                    refresh();
+                })
+                .show();
+    }
+
+    /**
+     * Créer un album : MediaStore ne connaît un album que par ses médias,
+     * donc on nomme l'album puis on choisit les photos à y copier.
+     */
+    private void createAlbumFlow() {
+        EditText input = new EditText(this);
+        input.setHint("Nom du nouvel album");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Créer un album")
+                .setMessage("Nommez l'album, puis choisissez les photos à y mettre "
+                        + "(appui long pour sélectionner).")
+                .setView(input)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Continuer", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        toast("Nom d'album vide");
+                        return;
+                    }
+                    pendingNewAlbum = name;
+                    clearSelectionQuietly();
+                    showScreen(SCR_PHOTOS, true);
+                    toast("Sélectionnez les photos pour « " + name
+                            + " » (appui long), puis touchez Créer");
+                })
+                .show();
+    }
+
+    private class AlbumsAdapter extends BaseAdapter {
+        @Override
+        public int getCount() {
+            return displayedAlbums.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return displayedAlbums.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            FrameLayout card;
+            ImageView cover;
+            TextView name;
+            TextView count;
+            TextView pin;
+            if (convertView instanceof FrameLayout) {
+                card = (FrameLayout) convertView;
+                cover = (ImageView) card.getChildAt(0);
+                LinearLayout texts = (LinearLayout) ((FrameLayout) card.getChildAt(2))
+                        .getChildAt(0);
+                name = (TextView) texts.getChildAt(0);
+                count = (TextView) texts.getChildAt(1);
+                pin = (TextView) card.getChildAt(3);
+            } else {
+                card = new FrameLayout(MainActivity.this);
+                card.setBackgroundColor(theme.card);
+                clipRounded(card, 20);
+                cover = new ImageView(MainActivity.this);
+                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                card.addView(cover, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
+                View gradient = new View(MainActivity.this);
+                GradientDrawable grad = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Color.TRANSPARENT, 0x99000000});
+                gradient.setBackground(grad);
+                FrameLayout.LayoutParams gradParams = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, dp(76));
+                gradParams.gravity = Gravity.BOTTOM;
+                card.addView(gradient, gradParams);
+                FrameLayout textBox = new FrameLayout(MainActivity.this);
+                LinearLayout texts = column();
+                texts.setGravity(Gravity.CENTER_HORIZONTAL);
+                name = text("", 15, Color.WHITE, true);
+                name.setGravity(Gravity.CENTER);
+                name.setSingleLine(true);
+                count = text("", 12, 0xFFD8D8DE, false);
+                count.setGravity(Gravity.CENTER);
+                texts.addView(name);
+                texts.addView(count);
+                FrameLayout.LayoutParams textsParams = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                textsParams.gravity = Gravity.BOTTOM;
+                textsParams.setMargins(dp(6), 0, dp(6), dp(10));
+                textBox.addView(texts, textsParams);
+                card.addView(textBox, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
+                pin = text("📌", 13, Color.WHITE, false);
+                FrameLayout.LayoutParams pinParams = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                pinParams.gravity = Gravity.TOP | Gravity.END;
+                pinParams.setMargins(0, dp(6), dp(8), 0);
+                card.addView(pin, pinParams);
+            }
+            int columns = Math.max(1, albumsGrid.getNumColumns());
+            int width = parent.getWidth() > 0 ? parent.getWidth() : dp(360);
+            int cardSize = (width - dp(32) - dp(10) * (columns - 1)) / columns;
+            card.setLayoutParams(new GridView.LayoutParams(
+                    GridView.LayoutParams.MATCH_PARENT, cardSize));
+
+            MediaStoreHelper.Album album = displayedAlbums.get(position);
+            Map<String, String> covers = store.albumCovers();
+            String coverUri = covers.get(album.bucketId);
+            if (coverUri == null) coverUri = album.coverUri;
+            if (coverUri != null) {
+                ThumbLoader.get(MainActivity.this).load(coverUri, cover, 420);
+            } else {
+                cover.setImageBitmap(null);
+            }
+            name.setText(album.name);
+            count.setText(CleanLogic.formatCount(album.count));
+            pin.setVisibility(store.isPinned(album.bucketId)
+                    ? View.VISIBLE : View.GONE);
+            card.setOnClickListener(v -> {
+                if (album.bucketId.isEmpty()) {
+                    showScreen(SCR_PHOTOS, true); // « Récents »
+                } else {
+                    openList(LIST_ALBUM, album.bucketId, album.name);
+                }
+            });
+            card.setOnLongClickListener(v -> {
+                if (!album.bucketId.isEmpty()) showAlbumMenu(album);
+                return true;
+            });
+            return card;
+        }
+    }
+
+    private void showAlbumMenu(MediaStoreHelper.Album album) {
+        boolean pinned = store.isPinned(album.bucketId);
+        String[] options = {
+                pinned ? "Désépingler l'album" : "Épingler l'album",
+                "Choisir la couverture…",
+                "Couverture automatique"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(album.name)
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        boolean now = store.togglePinned(album.bucketId);
+                        toast(now ? "Album épinglé" : "Album désépinglé");
+                        refresh();
+                    } else if (which == 1) {
+                        pickingCoverForAlbumId = album.bucketId;
+                        currentAlbumName = album.name;
+                        openList(LIST_ALBUM, album.bucketId, album.name);
+                        toast("Touchez la photo de couverture");
+                    } else {
+                        store.setAlbumCover(album.bucketId, null);
+                        toast("Couverture automatique rétablie");
+                        refresh();
+                    }
+                })
+                .show();
+    }
+
+    // ---- Écran liste (favoris, vidéos, corbeille, album) -----------------------
+    private View buildListScreen() {
+        LinearLayout layout = column();
+        LinearLayout header = row();
+        header.setPadding(dp(12), dp(12), dp(16), dp(8));
+        FrameLayout back = circleButton(IconView.CHEVRON, theme.text, theme.card, 44,
+                v -> goBackFromList());
+        back.setRotation(180f);
+        header.addView(back);
+        LinearLayout titles = column();
+        titles.setPadding(dp(14), 0, 0, 0);
+        titles.setLayoutParams(weight(1f));
+        listTitle = text("", 24, theme.text, true);
+        listSubtitle = text("", 13, theme.muted, false);
+        titles.addView(listTitle);
+        titles.addView(listSubtitle);
+        header.addView(titles);
+        TextView menu = text("⋮", 24, theme.text, true);
+        menu.setPadding(dp(12), dp(4), dp(6), dp(4));
+        menu.setOnClickListener(v -> showListMenu());
+        header.addView(menu);
+        layout.addView(header);
+
+        listGrid = new GridView(this);
+        listGrid.setNumColumns(store.gridColumns());
+        listGrid.setHorizontalSpacing(dp(2));
+        listGrid.setVerticalSpacing(dp(2));
+        listGrid.setPadding(dp(2), 0, dp(2), dp(112));
+        listGrid.setClipToPadding(false);
+        listAdapter = new CellsAdapter(false);
+        listGrid.setAdapter(listAdapter);
+        installPinch(listGrid, true);
+        layout.addView(listGrid, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return layout;
+    }
+
+    private void openList(int mode, String albumId, String albumName) {
+        listMode = mode;
+        currentAlbumId = albumId;
+        currentAlbumName = albumName;
+        clearSelectionQuietly();
+        showScreen(SCR_LIST, true);
+    }
+
+    private void goBackFromList() {
+        clearSelectionQuietly();
+        pickingCoverForAlbumId = null;
+        if (listMode == LIST_ALBUM) showScreen(SCR_ALBUMS, true);
+        else showScreen(SCR_SEARCH, true);
+    }
+
+    private void showListMenu() {
+        List<String> options = new ArrayList<>();
+        options.add("Trier par… (" + sortLabel(store.sortMode()) + ")");
+        options.add("Taille de la grille… (" + store.gridColumns() + " colonnes)");
+        if (listMode == LIST_ALBUM && currentAlbumId != null) {
+            options.add(store.isPinned(currentAlbumId)
+                    ? "Désépingler l'album" : "Épingler l'album");
+            options.add("Choisir la couverture…");
+        }
+        if (listMode == LIST_TRASH && !displayedList.isEmpty()) {
+            options.add("Tout restaurer");
+            options.add("Tout supprimer définitivement");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(listTitle.getText())
+                .setItems(options.toArray(new String[0]), (dialog, which) -> {
+                    String choice = options.get(which);
+                    if (choice.startsWith("Trier")) chooseSort();
+                    else if (choice.startsWith("Taille")) chooseGridSize();
+                    else if (choice.contains("épingler")) {
+                        store.togglePinned(currentAlbumId);
+                        refresh();
+                    } else if (choice.startsWith("Choisir")) {
+                        pickingCoverForAlbumId = currentAlbumId;
+                        toast("Touchez la photo de couverture");
+                    } else if (choice.equals("Tout restaurer")) {
+                        if (!MediaOps.requestTrash(this,
+                                new ArrayList<>(displayedList), false, REQ_TRASH)) {
+                            toast("Restauration indisponible");
+                        }
+                    } else if (choice.equals("Tout supprimer définitivement")) {
+                        confirmDeleteAllTrash();
+                    }
+                })
+                .show();
+    }
+
+    private void confirmDeleteAllTrash() {
+        new AlertDialog.Builder(this)
+                .setTitle("Vider la corbeille ?")
+                .setMessage(displayedList.size()
+                        + " élément(s) seront effacés définitivement.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Tout supprimer", (dialog, which) -> {
+                    if (!MediaOps.requestDelete(this,
+                            new ArrayList<>(displayedList), REQ_DELETE)) {
+                        int deleted = MediaOps.deleteDirect(this, displayedList);
+                        toast(deleted + " supprimé(s)");
+                        loadMedia();
+                    }
+                })
+                .show();
+    }
+
+    // ---- Données ---------------------------------------------------------------
     private void loadMedia() {
         new Thread(() -> {
             List<MediaItem> all = MediaStoreHelper.queryAll(this, false);
@@ -499,146 +1294,233 @@ public class MainActivity extends Activity {
                 allMedia = all;
                 trashedMedia = trashed;
                 albums = MediaStoreHelper.albumsOf(allMedia);
-                sortAlbums();
+                dataLoaded = true;
                 refresh();
             });
         }).start();
     }
 
-    private void sortAlbums() {
-        Set<String> pinned = store.pinnedAlbums();
-        Collections.sort(albums, (a, b) -> {
-            boolean pa = pinned.contains(a.bucketId);
-            boolean pb = pinned.contains(b.bucketId);
-            if (pa != pb) return pa ? -1 : 1;
-            return MediaLogic.normalize(a.name).compareTo(MediaLogic.normalize(b.name));
-        });
-    }
-
-    private List<MediaItem> baseListForTab() {
-        switch (currentTab) {
-            case TAB_FAVORITES: {
-                Set<String> favs = store.favorites();
-                List<MediaItem> out = new ArrayList<>();
-                for (MediaItem item : allMedia) {
-                    if (favs.contains(item.uri)) out.add(item);
-                }
-                return out;
-            }
-            case TAB_TRASH:
-                return new ArrayList<>(trashedMedia);
-            case TAB_ALBUMS:
-                if (currentAlbumId == null) return new ArrayList<>();
-                return albumItems(currentAlbumId);
-            case TAB_ALL:
-            default:
-                return new ArrayList<>(allMedia);
-        }
-    }
-
-    private List<MediaItem> albumItems(String bucketId) {
+    private List<MediaItem> applyFilter(List<MediaItem> items) {
+        int filter = store.mediaFilter();
+        if (filter == 0) return new ArrayList<>(items);
         List<MediaItem> out = new ArrayList<>();
-        for (MediaItem item : allMedia) {
-            if (item.bucketId.equals(bucketId)) out.add(item);
+        for (MediaItem item : items) {
+            if (filter == 1 && !item.isVideo) out.add(item);
+            if (filter == 2 && item.isVideo) out.add(item);
         }
         return out;
     }
 
     private void refresh() {
-        for (int i = 0; i < tabButtons.length; i++) {
-            boolean active = i == currentTab;
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(18));
-            bg.setColor(active ? theme.accent : theme.surface);
-            tabButtons[i].setBackground(bg);
-            tabButtons[i].setTextColor(active ? theme.onAccent : theme.text);
-        }
-
-        boolean showAlbums = currentTab == TAB_ALBUMS && currentAlbumId == null;
-        albumList.setVisibility(showAlbums ? View.VISIBLE : View.GONE);
-        gridView.setVisibility(showAlbums ? View.GONE : View.VISIBLE);
-
-        if (pickingCoverForAlbumId != null) {
-            albumHeader.setVisibility(View.VISIBLE);
-            albumHeader.setText("← Touchez la photo de couverture de « "
-                    + currentAlbumName + " »");
-        } else if (currentTab == TAB_ALBUMS && currentAlbumId != null) {
-            albumHeader.setVisibility(View.VISIBLE);
-            albumHeader.setText("← " + currentAlbumName);
+        // Photos.
+        displayedPhotos = applyFilter(allMedia);
+        MediaLogic.sort(displayedPhotos, store.sortMode());
+        photoRows = new ArrayList<>();
+        int columns = store.gridColumns();
+        if (store.sortMode() == MediaLogic.SORT_DATE) {
+            int offset = 0;
+            for (CleanLogic.DayGroup group
+                    : CleanLogic.groupByDay(displayedPhotos, System.currentTimeMillis())) {
+                photoRows.add(group);
+                for (int i = 0; i < group.items.size(); i += columns) {
+                    photoRows.add(new Object[]{offset + i,
+                            new ArrayList<>(group.items.subList(
+                                    i, Math.min(i + columns, group.items.size())))});
+                }
+                offset += group.items.size();
+            }
         } else {
-            albumHeader.setVisibility(View.GONE);
+            for (int i = 0; i < displayedPhotos.size(); i += columns) {
+                photoRows.add(new Object[]{i,
+                        new ArrayList<>(displayedPhotos.subList(
+                                i, Math.min(i + columns, displayedPhotos.size())))});
+            }
         }
+        if (photosAdapter != null) photosAdapter.notifyDataSetChanged();
 
+        // Albums : « Récents » d'abord, épinglés ensuite, puis tri choisi.
         displayedAlbums = new ArrayList<>();
-        for (MediaStoreHelper.Album album : albums) {
-            if (query.trim().isEmpty()
+        if (!allMedia.isEmpty() && (albumQuery.trim().isEmpty()
+                || MediaLogic.normalize("Récents")
+                        .contains(MediaLogic.normalize(albumQuery.trim())))) {
+            MediaStoreHelper.Album recents =
+                    new MediaStoreHelper.Album("", "Récents", null);
+            recents.count = allMedia.size();
+            recents.coverUri = allMedia.get(0).uri;
+            displayedAlbums.add(recents);
+        }
+        List<MediaStoreHelper.Album> sortedAlbums = new ArrayList<>(albums);
+        Set<String> pinned = store.pinnedAlbums();
+        Collections.sort(sortedAlbums, (a, b) -> {
+            boolean pa = pinned.contains(a.bucketId);
+            boolean pb = pinned.contains(b.bucketId);
+            if (pa != pb) return pa ? -1 : 1;
+            switch (store.albumSort()) {
+                case 0:
+                    return MediaLogic.normalize(a.name)
+                            .compareTo(MediaLogic.normalize(b.name));
+                case 1:
+                    return Integer.compare(b.count, a.count);
+                default:
+                    return 0; // ordre MediaStore : récents d'abord
+            }
+        });
+        for (MediaStoreHelper.Album album : sortedAlbums) {
+            if (albumQuery.trim().isEmpty()
                     || MediaLogic.normalize(album.name)
-                            .contains(MediaLogic.normalize(query.trim()))) {
+                            .contains(MediaLogic.normalize(albumQuery.trim()))) {
                 displayedAlbums.add(album);
             }
         }
-        displayed = MediaLogic.filter(baseListForTab(), query);
-        MediaLogic.sort(displayed, store.sortMode());
-        mediaAdapter.notifyDataSetChanged();
-        albumAdapter.notifyDataSetChanged();
+        if (albumsGrid != null) {
+            albumsGrid.setNumColumns(store.albumColumns());
+            albumsAdapter.notifyDataSetChanged();
+        }
 
-        // État vide / permissions.
+        // Liste courante.
+        displayedList = computeListItems();
+        MediaLogic.sort(displayedList, store.sortMode());
+        if (listGrid != null) {
+            listGrid.setNumColumns(store.gridColumns());
+            listAdapter.notifyDataSetChanged();
+        }
+        updateListHeader();
+
+        // Recherche.
+        displayedSearch = searchQuery.trim().isEmpty()
+                ? new ArrayList<>()
+                : MediaLogic.filter(applyFilter(allMedia), searchQuery);
+        MediaLogic.sort(displayedSearch, store.sortMode());
+        if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
+
+        updateSelectionBar();
+        updateEmptyState();
+    }
+
+    private List<MediaItem> computeListItems() {
+        switch (listMode) {
+            case LIST_FAVORITES: {
+                Set<String> favs = store.favorites();
+                List<MediaItem> out = new ArrayList<>();
+                for (MediaItem item : applyFilter(allMedia)) {
+                    if (favs.contains(item.uri)) out.add(item);
+                }
+                return out;
+            }
+            case LIST_VIDEOS: {
+                List<MediaItem> out = new ArrayList<>();
+                for (MediaItem item : allMedia) if (item.isVideo) out.add(item);
+                return out;
+            }
+            case LIST_TRASH:
+                return new ArrayList<>(trashedMedia);
+            case LIST_ALBUM:
+            default: {
+                List<MediaItem> out = new ArrayList<>();
+                if (currentAlbumId != null) {
+                    for (MediaItem item : applyFilter(allMedia)) {
+                        if (item.bucketId.equals(currentAlbumId)) out.add(item);
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    private void updateListHeader() {
+        if (listTitle == null) return;
+        String title;
+        switch (listMode) {
+            case LIST_FAVORITES: title = "Favoris"; break;
+            case LIST_VIDEOS: title = "Vidéos"; break;
+            case LIST_TRASH: title = "Corbeille"; break;
+            default: title = currentAlbumName == null ? "Album" : currentAlbumName;
+        }
+        if (pickingCoverForAlbumId != null) title = "Couverture de « " + title + " »";
+        listTitle.setText(title);
+        String subtitle = CleanLogic.formatCount(displayedList.size())
+                + " élément" + (displayedList.size() > 1 ? "s" : "");
+        if (listMode == LIST_TRASH) {
+            subtitle += " · " + MediaLogic.formatSize(
+                    CleanLogic.totalBytes(displayedList));
+        }
+        listSubtitle.setText(subtitle);
+    }
+
+    private void updateEmptyState() {
+        if (emptyState == null) return;
         if (!hasAnyMediaPermission()) {
             showEmpty("Accès aux photos nécessaire",
                     "Super Gallery affiche les photos et vidéos de votre téléphone. "
                             + "Autorisez l'accès pour les voir ici. Rien ne quitte l'appareil.",
                     "Autoriser l'accès", v -> requestMediaPermissions());
-        } else if (showAlbums && displayedAlbums.isEmpty()) {
-            if (!query.trim().isEmpty() && !albums.isEmpty()) {
-                showEmpty("Aucun album trouvé",
-                        "Aucun album ne correspond à « " + query.trim() + " ».", null, null);
-            } else {
-                showEmpty("Aucun album", "Aucune photo ni vidéo trouvée sur cet appareil.",
-                        null, null);
-            }
-        } else if (!showAlbums && displayed.isEmpty()) {
-            if (!query.trim().isEmpty()) {
-                showEmpty("Aucun résultat",
-                        "Rien ne correspond à « " + query.trim() + " ».", null, null);
-            } else if (currentTab == TAB_FAVORITES) {
-                showEmpty("Aucun favori",
-                        "Touchez l'étoile ☆ dans la visionneuse pour ajouter un favori.",
-                        null, null);
-            } else if (currentTab == TAB_TRASH) {
-                showEmpty("Corbeille vide",
-                        Build.VERSION.SDK_INT >= 30
-                                ? "Les médias mis à la corbeille apparaîtront ici. "
-                                + "Android les efface définitivement après 30 jours."
-                                : "Cette version d'Android n'a pas de corbeille MediaStore.",
-                        null, null);
-            } else if (hasPartialPermission()) {
-                showEmpty("Accès limité",
-                        "Vous avez autorisé seulement certaines photos. "
-                                + "Vous pouvez en ajouter ou tout autoriser.",
-                        "Choisir les photos", v -> requestMediaPermissions());
-            } else {
-                showEmpty("Aucun média",
-                        "Aucune photo ni vidéo trouvée sur cet appareil.", null, null);
-            }
-        } else {
+            return;
+        }
+        if (!dataLoaded) {
             emptyState.setVisibility(View.GONE);
+            return;
         }
-
-        String status;
-        if (showAlbums) {
-            status = displayedAlbums.size() + " album" + (displayedAlbums.size() > 1 ? "s" : "");
-        } else {
-            status = displayed.size() + " élément" + (displayed.size() > 1 ? "s" : "");
+        switch (screen) {
+            case SCR_PHOTOS:
+                if (displayedPhotos.isEmpty()) {
+                    if (hasPartialPermission()) {
+                        showEmpty("Accès limité",
+                                "Vous avez autorisé seulement certaines photos. "
+                                        + "Vous pouvez en ajouter ou tout autoriser.",
+                                "Choisir les photos", v -> requestMediaPermissions());
+                    } else {
+                        showEmpty("Aucun média",
+                                "Aucune photo ni vidéo trouvée sur cet appareil.",
+                                null, null);
+                    }
+                    return;
+                }
+                break;
+            case SCR_ALBUMS:
+                if (displayedAlbums.isEmpty()) {
+                    showEmpty("Aucun album",
+                            albumQuery.trim().isEmpty()
+                                    ? "Aucune photo ni vidéo trouvée sur cet appareil."
+                                    : "Aucun album ne correspond à « "
+                                            + albumQuery.trim() + " ».",
+                            null, null);
+                    return;
+                }
+                break;
+            case SCR_LIST:
+                if (displayedList.isEmpty()) {
+                    if (listMode == LIST_FAVORITES) {
+                        showEmpty("Aucun favori",
+                                "Touchez l'étoile ☆ dans la visionneuse, ou glissez "
+                                        + "une carte vers le haut dans Super Delete.",
+                                null, null);
+                    } else if (listMode == LIST_TRASH) {
+                        showEmpty("Corbeille vide",
+                                Build.VERSION.SDK_INT >= 30
+                                        ? "Les médias mis à la corbeille apparaîtront ici. "
+                                        + "Android les efface définitivement après 30 jours."
+                                        : "Cette version d'Android n'a pas de corbeille MediaStore.",
+                                null, null);
+                    } else if (listMode == LIST_VIDEOS) {
+                        showEmpty("Aucune vidéo",
+                                "Aucune vidéo trouvée sur cet appareil.", null, null);
+                    } else {
+                        showEmpty("Album vide", "Cet album ne contient aucun média.",
+                                null, null);
+                    }
+                    return;
+                }
+                break;
+            default:
+                break;
         }
-        if (hasPartialPermission()) status += " · accès limité";
-        statusView.setText(status);
-        updateSelectionBar();
+        emptyState.setVisibility(View.GONE);
     }
 
-    private void showEmpty(String title, String text, String buttonLabel,
+    private void showEmpty(String title, String body, String buttonLabel,
                            View.OnClickListener listener) {
         emptyTitle.setText(title);
-        emptyText.setText(text);
+        emptyText.setText(body);
         if (buttonLabel != null) {
             emptyButton.setVisibility(View.VISIBLE);
             emptyButton.setText(buttonLabel);
@@ -649,38 +1531,80 @@ public class MainActivity extends Activity {
         emptyState.setVisibility(View.VISIBLE);
     }
 
-    // ---- Interactions médias --------------------------------------------------
-    private void onMediaClicked(int position) {
-        if (position < 0 || position >= displayed.size()) return;
-        MediaItem item = displayed.get(position);
-        if (pickingCoverForAlbumId != null) {
-            store.setAlbumCover(pickingCoverForAlbumId, item.uri);
-            toast("Couverture de « " + currentAlbumName + " » mise à jour");
-            pickingCoverForAlbumId = null;
-            currentAlbumId = null;
-            refresh();
-            return;
+    // ---- Sélection multiple -----------------------------------------------------
+    private void buildSelectionBar(FrameLayout root) {
+        selectionBar = row();
+        selectionBar.setBackground(rounded(theme.accent, 26));
+        selectionBar.setPadding(dp(14), dp(6), dp(6), dp(6));
+        selectionBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.TOP;
+        params.setMargins(dp(12), dp(8), dp(12), 0);
+        root.addView(selectionBar, params);
+    }
+
+    private Button selectionAction(String label, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setTextColor(theme.onAccent);
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void updateSelectionBar() {
+        if (selectionBar == null) return;
+        boolean visible = !selection.isEmpty()
+                && (screen == SCR_PHOTOS || screen == SCR_LIST || screen == SCR_SEARCH);
+        selectionBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        selectionBar.removeAllViews();
+        TextView count = text(selection.size() + " sélectionné"
+                + (selection.size() > 1 ? "s" : ""), 14, theme.onAccent, true);
+        selectionBar.addView(count);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setLayoutParams(weight(1f));
+        LinearLayout actions = row();
+        if (pendingNewAlbum != null) {
+            actions.addView(selectionAction("Créer « " + pendingNewAlbum + " »",
+                    v -> finishCreateAlbum()));
         }
-        if (!selection.isEmpty()) {
-            toggleSelection(item);
-            return;
+        actions.addView(selectionAction("Partager", v -> shareSelection()));
+        actions.addView(selectionAction("★ Favori", v -> favoriteSelection()));
+        actions.addView(selectionAction("Copier…", v -> chooseAlbumForSelection(false)));
+        actions.addView(selectionAction("Déplacer…", v -> chooseAlbumForSelection(true)));
+        if (screen == SCR_LIST && listMode == LIST_TRASH) {
+            actions.addView(selectionAction("Restaurer", v -> restoreSelection()));
+            actions.addView(selectionAction("Supprimer définitivement",
+                    v -> deleteSelectionPermanently()));
+        } else {
+            actions.addView(selectionAction(
+                    Build.VERSION.SDK_INT >= 30 ? "Corbeille" : "Supprimer",
+                    v -> trashSelection()));
         }
-        MediaHolder.items = new ArrayList<>(displayed);
-        MediaHolder.index = position;
-        MediaHolder.trashed = currentTab == TAB_TRASH;
-        startActivity(new Intent(this, ViewerActivity.class));
+        scroll.addView(actions);
+        selectionBar.addView(scroll);
+        Button close = selectionAction("✕", v -> {
+            pendingNewAlbum = null;
+            clearSelection();
+        });
+        selectionBar.addView(close);
     }
 
     private void toggleSelection(MediaItem item) {
         if (selection.contains(item.uri)) selection.remove(item.uri);
         else selection.add(item.uri);
         updateSelectionBar();
-        mediaAdapter.notifyDataSetChanged();
+        notifyCellAdapters();
     }
 
     private void clearSelection() {
         clearSelectionQuietly();
-        refresh();
+        notifyCellAdapters();
     }
 
     private void clearSelectionQuietly() {
@@ -688,26 +1612,19 @@ public class MainActivity extends Activity {
         updateSelectionBar();
     }
 
-    private void updateSelectionBar() {
-        if (selectionBar == null) return;
-        selectionBar.setVisibility(selection.isEmpty() ? View.GONE : View.VISIBLE);
-        selectionCount.setText(selection.size() + " sélectionné"
-                + (selection.size() > 1 ? "s" : ""));
+    private void notifyCellAdapters() {
+        if (photosAdapter != null) photosAdapter.notifyDataSetChanged();
+        if (listAdapter != null) listAdapter.notifyDataSetChanged();
+        if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
     }
 
     private List<MediaItem> selectedItems() {
         List<MediaItem> out = new ArrayList<>();
-        for (MediaItem item : displayed) {
+        for (MediaItem item : allMedia) {
             if (selection.contains(item.uri)) out.add(item);
         }
-        // Médias sélectionnés puis filtrés par la recherche : les retrouver.
-        if (out.size() < selection.size()) {
-            for (MediaItem item : allMedia) {
-                if (selection.contains(item.uri) && !out.contains(item)) out.add(item);
-            }
-            for (MediaItem item : trashedMedia) {
-                if (selection.contains(item.uri) && !out.contains(item)) out.add(item);
-            }
+        for (MediaItem item : trashedMedia) {
+            if (selection.contains(item.uri) && !out.contains(item)) out.add(item);
         }
         return out;
     }
@@ -719,20 +1636,16 @@ public class MainActivity extends Activity {
 
     private void favoriteSelection() {
         if (selection.isEmpty()) return;
-        Set<String> favs = store.favorites();
-        boolean allFav = favs.containsAll(selection);
+        boolean allFav = store.favorites().containsAll(selection);
         store.setFavorites(new HashSet<>(selection), !allFav);
         toast(allFav ? "Retirés des favoris" : "Ajoutés aux favoris");
         clearSelection();
+        refresh();
     }
 
     private void trashSelection() {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
-        if (currentTab == TAB_TRASH) {
-            toast("Déjà dans la corbeille — utilisez Restaurer ou Supprimer définitivement");
-            return;
-        }
         if (Build.VERSION.SDK_INT >= 30) {
             if (!MediaOps.requestTrash(this, items, true, REQ_TRASH)) {
                 toast("Corbeille indisponible");
@@ -753,10 +1666,6 @@ public class MainActivity extends Activity {
     }
 
     private void restoreSelection() {
-        if (currentTab != TAB_TRASH) {
-            toast("Ouvrez l'onglet Corbeille pour restaurer");
-            return;
-        }
         List<MediaItem> items = selectedItems();
         if (!items.isEmpty()
                 && !MediaOps.requestTrash(this, items, false, REQ_TRASH)) {
@@ -765,10 +1674,6 @@ public class MainActivity extends Activity {
     }
 
     private void deleteSelectionPermanently() {
-        if (currentTab != TAB_TRASH) {
-            toast("La suppression définitive se fait depuis la corbeille");
-            return;
-        }
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
         new AlertDialog.Builder(this)
@@ -786,62 +1691,130 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void finishCreateAlbum() {
+        List<MediaItem> items = selectedItems();
+        if (items.isEmpty() || pendingNewAlbum == null) return;
+        MediaStoreHelper.Album target = new MediaStoreHelper.Album(
+                "", pendingNewAlbum, "Pictures/" + pendingNewAlbum + "/");
+        String name = pendingNewAlbum;
+        toast("Création de l'album…");
+        MediaOps.copyToAlbum(this, items, target, (copied, error) -> {
+            if (copied == 0) {
+                toast("Échec de la création"
+                        + (error != null ? " : " + error : ""));
+                return;
+            }
+            pendingNewAlbum = null;
+            clearSelectionQuietly();
+            toast("Album « " + name + " » créé (" + copied + " élément(s))");
+            loadMedia();
+            showScreen(SCR_ALBUMS, false);
+        });
+    }
+
     private void chooseAlbumForSelection(boolean move) {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
-        if (albums.isEmpty()) {
-            toast("Aucun album de destination");
-            return;
-        }
-        String[] names = new String[albums.size()];
-        for (int i = 0; i < albums.size(); i++) names[i] = albums.get(i).name;
+        List<String> names = new ArrayList<>();
+        names.add("Nouvel album…");
+        for (MediaStoreHelper.Album album : albums) names.add(album.name);
         new AlertDialog.Builder(this)
                 .setTitle(move ? "Déplacer vers…" : "Copier vers…")
-                .setItems(names, (dialog, which) -> {
-                    MediaStoreHelper.Album target = albums.get(which);
-                    toast("Copie en cours…");
-                    MediaOps.copyToAlbum(this, items, target, (copied, error) -> {
-                        if (copied == 0) {
-                            toast("Échec de la copie" + (error != null ? " : " + error : ""));
-                            return;
-                        }
-                        if (!move) {
-                            toast(copied + " copié(s) dans " + target.name);
-                            clearSelectionQuietly();
-                            loadMedia();
-                            return;
-                        }
-                        // Déplacement : retirer les originaux après copie réussie.
-                        List<MediaItem> originals = new ArrayList<>();
-                        for (MediaItem item : items) {
-                            if (!item.bucketId.equals(target.bucketId)) originals.add(item);
-                        }
-                        if (originals.isEmpty()) {
-                            toast("Copié dans " + target.name);
-                            clearSelectionQuietly();
-                            loadMedia();
-                            return;
-                        }
-                        pendingMoveOriginals = originals;
-                        boolean requested = MediaOps.requestTrash(
-                                this, originals, true, REQ_TRASH);
-                        if (!requested) {
-                            int deleted = MediaOps.deleteDirect(this, originals);
-                            pendingMoveOriginals = null;
-                            toast(deleted > 0
-                                    ? "Déplacé dans " + target.name
-                                    : "Copié, mais les originaux n'ont pas pu être retirés");
-                            clearSelectionQuietly();
-                            loadMedia();
-                        }
-                    });
+                .setItems(names.toArray(new String[0]), (dialog, which) -> {
+                    if (which == 0) {
+                        EditText input = new EditText(this);
+                        input.setHint("Nom du nouvel album");
+                        input.setSingleLine(true);
+                        new AlertDialog.Builder(this)
+                                .setTitle("Nouvel album")
+                                .setView(input)
+                                .setNegativeButton("Annuler", null)
+                                .setPositiveButton("Créer", (d, w) -> {
+                                    String name = input.getText().toString().trim();
+                                    if (name.isEmpty()) {
+                                        toast("Nom d'album vide");
+                                        return;
+                                    }
+                                    MediaStoreHelper.Album target =
+                                            new MediaStoreHelper.Album("", name,
+                                                    "Pictures/" + name + "/");
+                                    copyOrMove(items, target, move);
+                                })
+                                .show();
+                        return;
+                    }
+                    copyOrMove(items, albums.get(which - 1), move);
                 })
                 .show();
+    }
+
+    private void copyOrMove(List<MediaItem> items, MediaStoreHelper.Album target,
+                            boolean move) {
+        toast("Copie en cours…");
+        MediaOps.copyToAlbum(this, items, target, (copied, error) -> {
+            if (copied == 0) {
+                toast("Échec de la copie" + (error != null ? " : " + error : ""));
+                return;
+            }
+            if (!move) {
+                toast(copied + " copié(s) dans " + target.name);
+                clearSelectionQuietly();
+                loadMedia();
+                return;
+            }
+            List<MediaItem> originals = new ArrayList<>();
+            for (MediaItem item : items) {
+                if (!item.bucketId.equals(target.bucketId)) originals.add(item);
+            }
+            if (originals.isEmpty()) {
+                toast("Copié dans " + target.name);
+                clearSelectionQuietly();
+                loadMedia();
+                return;
+            }
+            pendingMoveOriginals = originals;
+            if (!MediaOps.requestTrash(this, originals, true, REQ_TRASH)) {
+                int deleted = MediaOps.deleteDirect(this, originals);
+                pendingMoveOriginals = null;
+                toast(deleted > 0
+                        ? "Déplacé dans " + target.name
+                        : "Copié, mais les originaux n'ont pas pu être retirés");
+                clearSelectionQuietly();
+                loadMedia();
+            }
+        });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CLEAN_TRASH) {
+            if (resultCode == RESULT_OK) {
+                // Suppressions confirmées : marquer triés, vider la vérification.
+                Set<String> done = new HashSet<>();
+                for (MediaItem item : reviewItems) {
+                    if (!reviewKept.contains(item.uri)) done.add(item.uri);
+                }
+                store.setCleanDone(done, true);
+                long freed = 0;
+                for (MediaItem item : reviewItems) {
+                    if (!reviewKept.contains(item.uri)) {
+                        freed += Math.max(0, item.sizeBytes);
+                    }
+                }
+                toast(done.size() + " élément(s) à la corbeille · "
+                        + MediaLogic.formatSize(freed)
+                        + " libérables (récupérables 30 jours)");
+                reviewItems = new ArrayList<>();
+                reviewKept.clear();
+                session = null;
+                loadMedia();
+                showScreen(SCR_CLEAN, false);
+            } else {
+                toast("Suppression annulée, rien n'a été effacé");
+            }
+            return;
+        }
         if (requestCode == REQ_TRASH || requestCode == REQ_DELETE) {
             if (resultCode == RESULT_OK) {
                 toast(pendingMoveOriginals != null ? "Déplacé" : "Fait");
@@ -856,36 +1829,1632 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---- Albums ----------------------------------------------------------------
-    private void showAlbumMenu(MediaStoreHelper.Album album) {
-        boolean pinned = store.isPinned(album.bucketId);
-        String[] options = {
-                pinned ? "Désépingler l'album" : "Épingler l'album",
-                "Choisir la couverture…",
-                "Couverture automatique"
-        };
+    // ---- Écran Recherche ---------------------------------------------------------
+    private View buildSearchScreen() {
+        LinearLayout layout = column();
+        layout.addView(screenHeader("Recherche"));
+
+        EditText search = new EditText(this);
+        search.setHint("Rechercher ici : nom, album, mois…");
+        search.setText(searchQuery);
+        search.setSelection(searchQuery.length());
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.muted);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setBackground(rounded(theme.card, 26));
+        search.setPadding(dp(18), dp(13), dp(18), dp(13));
+        LinearLayout.LayoutParams searchParams = matchWrap();
+        searchParams.setMargins(dp(16), dp(2), dp(16), dp(14));
+        search.setLayoutParams(searchParams);
+        layout.addView(search);
+
+        FrameLayout content = new FrameLayout(this);
+        content.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        layout.addView(content);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(dp(16), 0, dp(16), dp(112));
+        scroll.addView(body);
+        content.addView(scroll);
+
+        GridView results = new GridView(this);
+        results.setNumColumns(store.gridColumns());
+        results.setHorizontalSpacing(dp(2));
+        results.setVerticalSpacing(dp(2));
+        results.setPadding(dp(2), 0, dp(2), dp(112));
+        results.setClipToPadding(false);
+        searchAdapter = new CellsAdapter(true);
+        results.setAdapter(searchAdapter);
+        results.setVisibility(searchQuery.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        scroll.setVisibility(searchQuery.trim().isEmpty() ? View.VISIBLE : View.GONE);
+        content.addView(results);
+
+        final Runnable[] pending = new Runnable[1];
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchQuery = s.toString();
+                if (pending[0] != null) handler.removeCallbacks(pending[0]);
+                pending[0] = () -> {
+                    boolean searching = !searchQuery.trim().isEmpty();
+                    results.setVisibility(searching ? View.VISIBLE : View.GONE);
+                    scroll.setVisibility(searching ? View.GONE : View.VISIBLE);
+                    results.setNumColumns(store.gridColumns());
+                    refresh();
+                };
+                handler.postDelayed(pending[0], 250);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        // Boutons d'accès rapide, comme la capture.
+        int favCount = 0;
+        Set<String> favs = store.favorites();
+        int videoCount = 0;
+        for (MediaItem item : allMedia) {
+            if (favs.contains(item.uri)) favCount++;
+            if (item.isVideo) videoCount++;
+        }
+        body.addView(searchButtonRow(
+                searchButton(IconView.HEART, "Favoris", favCount + "", true,
+                        v -> openList(LIST_FAVORITES, null, null)),
+                searchButton(IconView.PLAY, "Vidéos", videoCount + "", true,
+                        v -> openList(LIST_VIDEOS, null, null))));
+        body.addView(searchButtonRow(
+                searchButton(IconView.SIMILAR, "Similaires", null, true,
+                        v -> openGroups(false)),
+                searchButton(IconView.LOCK, "Coffre", "Bientôt", false, null)));
+        body.addView(searchButtonRow(
+                searchButton(IconView.TRASH, "Corbeille", trashedMedia.size() + "", true,
+                        v -> openList(LIST_TRASH, null, null)),
+                searchButton(IconView.SPARKLES, "IA", "Bientôt", false, null)));
+
+        TextView quickTitle = text("Recherches rapides", 18, theme.text, true);
+        quickTitle.setPadding(dp(2), dp(22), 0, dp(10));
+        body.addView(quickTitle);
+        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = row();
+        String[] quick = {"captures", "whatsapp", "camera", "2026", "décembre",
+                "novembre", "octobre"};
+        for (String word : quick) {
+            TextView chip = text(word, 14, theme.accent, false);
+            chip.setBackground(rounded(theme.card, 22));
+            chip.setPadding(dp(16), dp(9), dp(16), dp(9));
+            LinearLayout.LayoutParams chipParams =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+            chipParams.setMargins(0, 0, dp(8), 0);
+            chip.setLayoutParams(chipParams);
+            chip.setOnClickListener(v -> search.setText(word));
+            chips.addView(chip);
+        }
+        chipsScroll.addView(chips);
+        body.addView(chipsScroll);
+
+        TextView catTitle = text("Catégories", 18, theme.text, true);
+        catTitle.setPadding(dp(2), dp(22), 0, dp(10));
+        body.addView(catTitle);
+        LinearLayout aiCard = column();
+        aiCard.setBackground(rounded(theme.card, 22));
+        aiCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+        aiCard.setAlpha(0.55f);
+        LinearLayout aiTitleRow = row();
+        aiTitleRow.addView(new IconView(this, IconView.SPARKLES, theme.accent),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView aiTitle = text("  Albums automatiques IA", 16, theme.text, true);
+        aiTitle.setLayoutParams(weight(1f));
+        aiTitleRow.addView(aiTitle);
+        aiTitleRow.addView(bientotPill());
+        aiCard.addView(aiTitleRow);
+        TextView aiText = text("Personnes, animaux, nature, nourriture, documents… "
+                + "L'analyse locale arrive dans une prochaine vague. "
+                + "Aucune fausse analyse en attendant.", 13, theme.muted, false);
+        aiText.setPadding(0, dp(8), 0, 0);
+        aiCard.addView(aiText);
+        body.addView(aiCard);
+        return layout;
+    }
+
+    private TextView bientotPill() {
+        TextView pill = text("Bientôt", 11, theme.onAccent, true);
+        pill.setBackground(rounded(theme.accent, 12));
+        pill.setPadding(dp(9), dp(3), dp(9), dp(3));
+        return pill;
+    }
+
+    private LinearLayout searchButtonRow(View left, View right) {
+        LinearLayout rowLayout = row();
+        LinearLayout.LayoutParams leftParams = weight(1f);
+        leftParams.setMargins(0, 0, dp(6), dp(10));
+        left.setLayoutParams(leftParams);
+        LinearLayout.LayoutParams rightParams = weight(1f);
+        rightParams.setMargins(dp(6), 0, 0, dp(10));
+        right.setLayoutParams(rightParams);
+        rowLayout.addView(left);
+        rowLayout.addView(right);
+        return rowLayout;
+    }
+
+    private View searchButton(int icon, String label, String badge, boolean enabled,
+                              View.OnClickListener listener) {
+        LinearLayout button = row();
+        button.setBackground(rounded(theme.card, 22));
+        button.setPadding(dp(18), dp(18), dp(14), dp(18));
+        IconView iconView = new IconView(this, icon, theme.accent);
+        button.addView(iconView, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView labelView = text("  " + label, 16, theme.text, false);
+        labelView.setLayoutParams(weight(1f));
+        button.addView(labelView);
+        if (badge != null) {
+            if (!enabled) {
+                button.addView(bientotPill());
+            } else {
+                button.addView(text(badge, 13, theme.muted, false));
+            }
+        }
+        if (enabled) {
+            button.setOnClickListener(listener);
+        } else {
+            button.setAlpha(0.55f);
+            button.setOnClickListener(v ->
+                    toast(label + " : bientôt, dans une prochaine vague"));
+        }
+        return button;
+    }
+
+    // ---- Écran Réglages ------------------------------------------------------------
+    private LinearLayout settingsSection(String title) {
+        TextView label = text(title, 15, theme.muted, true);
+        label.setPadding(dp(4), dp(22), 0, dp(8));
+        LinearLayout wrapper = column();
+        wrapper.addView(label);
+        LinearLayout card = column();
+        card.setBackground(rounded(theme.card, 22));
+        card.setPadding(dp(16), dp(6), dp(16), dp(6));
+        wrapper.addView(card);
+        wrapper.setTag(card);
+        return wrapper;
+    }
+
+    private LinearLayout sectionCard(LinearLayout section) {
+        return (LinearLayout) section.getTag();
+    }
+
+    private View settingRow(int icon, String title, String subtitle, String value,
+                            boolean enabled, View.OnClickListener listener) {
+        LinearLayout rowLayout = row();
+        rowLayout.setPadding(0, dp(12), 0, dp(12));
+        IconView iconView = new IconView(this, icon, theme.text);
+        rowLayout.addView(iconView, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout texts = column();
+        texts.setPadding(dp(14), 0, dp(8), 0);
+        texts.setLayoutParams(weight(1f));
+        texts.addView(text(title, 15, theme.text, false));
+        if (subtitle != null) {
+            texts.addView(text(subtitle, 12, theme.muted, false));
+        }
+        rowLayout.addView(texts);
+        if (value != null) {
+            if (!enabled) rowLayout.addView(bientotPill());
+            else rowLayout.addView(text(value, 13, theme.muted, false));
+        }
+        if (enabled && listener != null) {
+            IconView chevron = new IconView(this, IconView.CHEVRON, theme.muted);
+            LinearLayout.LayoutParams chevParams =
+                    new LinearLayout.LayoutParams(dp(18), dp(18));
+            chevParams.setMargins(dp(6), 0, 0, 0);
+            rowLayout.addView(chevron, chevParams);
+            rowLayout.setOnClickListener(listener);
+        }
+        if (!enabled) {
+            rowLayout.setAlpha(0.55f);
+            rowLayout.setOnClickListener(v ->
+                    toast(title + " : bientôt, dans une prochaine vague"));
+        }
+        return rowLayout;
+    }
+
+    private View switchRow(int icon, String title, String subtitle, boolean checked,
+                           Switch.OnCheckedChangeListener listener) {
+        LinearLayout rowLayout = row();
+        rowLayout.setPadding(0, dp(10), 0, dp(10));
+        IconView iconView = new IconView(this, icon, theme.text);
+        rowLayout.addView(iconView, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout texts = column();
+        texts.setPadding(dp(14), 0, dp(8), 0);
+        texts.setLayoutParams(weight(1f));
+        texts.addView(text(title, 15, theme.text, false));
+        if (subtitle != null) {
+            texts.addView(text(subtitle, 12, theme.muted, false));
+        }
+        rowLayout.addView(texts);
+        Switch toggle = new Switch(this);
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener(listener);
+        rowLayout.addView(toggle);
+        rowLayout.setOnClickListener(v -> toggle.toggle());
+        return rowLayout;
+    }
+
+    private View divider() {
+        View view = new View(this);
+        view.setBackgroundColor(theme.divider);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        return view;
+    }
+
+    private View buildSettingsScreen() {
+        LinearLayout layout = column();
+        layout.addView(screenHeader("Réglages"));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(dp(16), 0, dp(16), dp(112));
+        scroll.addView(body);
+        layout.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Nouveautés.
+        LinearLayout news = row();
+        news.setBackground(rounded(theme.card, 22));
+        news.setPadding(dp(16), dp(14), dp(16), dp(14));
+        news.addView(new IconView(this, IconView.SPARKLES, theme.accent),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout newsTexts = column();
+        newsTexts.setPadding(dp(14), 0, 0, 0);
+        newsTexts.setLayoutParams(weight(1f));
+        newsTexts.addView(text("Nouveautés", 15, theme.text, true));
+        newsTexts.addView(text("Tout ce qui change dans la 0.2.0", 12, theme.muted, false));
+        news.addView(newsTexts);
+        news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
+                new LinearLayout.LayoutParams(dp(18), dp(18)));
+        news.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Nouveautés 0.2.0")
+                .setMessage("• Nouvelle interface : navigation flottante, "
+                        + "photos groupées par jour, albums en cartes.\n"
+                        + "• Super Delete : tri par swipe (gauche supprimer, "
+                        + "droite garder, haut favori), doublons, similaires, "
+                        + "sélections rapides et mois.\n"
+                        + "• Nouvelle icône.\n"
+                        + "• Tout reste débloqué, sans publicité.")
+                .setPositiveButton("OK", null)
+                .show());
+        body.addView(news);
+
+        // Apparence.
+        LinearLayout appearance = settingsSection("Apparence");
+        LinearLayout appCard = sectionCard(appearance);
+        appCard.addView(switchRow(IconView.MOON, "Mode sombre",
+                theme.dark ? "Thème sombre activé" : "Thème clair activé",
+                theme.dark,
+                (button, isChecked) -> {
+                    store.setThemeMode(isChecked ? 2 : 1);
+                    recreate();
+                }));
+        appCard.addView(divider());
+        appCard.addView(settingRow(IconView.SUN, "Suivre le système",
+                "Clair ou sombre selon Android",
+                store.themeMode() == 0 ? "Activé" : null, true,
+                v -> {
+                    store.setThemeMode(0);
+                    recreate();
+                }));
+        appCard.addView(divider());
+        LinearLayout accentRow = row();
+        accentRow.setPadding(0, dp(12), 0, dp(4));
+        accentRow.addView(new IconView(this, IconView.PALETTE, theme.text),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView accentLabel = text("  Couleur du thème", 15, theme.text, false);
+        accentLabel.setLayoutParams(weight(1f));
+        accentRow.addView(accentLabel);
+        TextView accentName = text(Theme.ACCENT_NAMES[store.accentIndex()],
+                13, theme.onAccent, true);
+        accentName.setBackground(rounded(theme.accent, 14));
+        accentName.setPadding(dp(11), dp(4), dp(11), dp(4));
+        accentRow.addView(accentName);
+        appCard.addView(accentRow);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout swatches = row();
+            swatches.setPadding(dp(36), dp(4), 0, r == 1 ? dp(12) : dp(2));
+            for (int c = 0; c < 6; c++) {
+                final int index = r * 6 + c;
+                FrameLayout swatch = new FrameLayout(this);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.OVAL);
+                bg.setColor(Theme.ACCENTS[index]);
+                swatch.setBackground(bg);
+                if (store.accentIndex() == index) {
+                    TextView check = text("✓", 15, Color.WHITE, true);
+                    check.setGravity(Gravity.CENTER);
+                    swatch.addView(check, new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+                }
+                LinearLayout.LayoutParams params =
+                        new LinearLayout.LayoutParams(dp(38), dp(38));
+                params.setMargins(0, 0, dp(9), 0);
+                swatch.setLayoutParams(params);
+                swatch.setContentDescription(Theme.ACCENT_NAMES[index]);
+                swatch.setOnClickListener(v -> {
+                    store.setAccentIndex(index);
+                    toast("Thème : " + Theme.ACCENT_NAMES[index]);
+                    recreate();
+                });
+                swatches.addView(swatch);
+            }
+            appCard.addView(swatches);
+        }
+        appCard.addView(divider());
+        appCard.addView(settingRow(IconView.CALENDAR, "Format de date", null,
+                datePatternLabel(), true, v -> chooseDatePattern()));
+        appCard.addView(divider());
+        appCard.addView(switchRow(IconView.SUN, "Luminosité maximale",
+                "Pendant le visionnage", store.maxBrightness(),
+                (button, isChecked) -> store.setMaxBrightness(isChecked)));
+        appCard.addView(divider());
+        appCard.addView(switchRow(IconView.PLAY, "Reprendre les vidéos",
+                "Repartir de la dernière position", store.resumeVideo(),
+                (button, isChecked) -> store.setResumeVideo(isChecked)));
+        appCard.addView(divider());
+        appCard.addView(switchRow(IconView.PLAY, "Lecture automatique",
+                "Les vidéos démarrent à l'ouverture", store.autoplayVideo(),
+                (button, isChecked) -> store.setAutoplayVideo(isChecked)));
+        appCard.addView(divider());
+        appCard.addView(switchRow(IconView.PLAY, "Répéter les vidéos",
+                "Reboucler à la fin au lieu de s'arrêter", store.repeatVideo(),
+                (button, isChecked) -> store.setRepeatVideo(isChecked)));
+        body.addView(appearance);
+
+        // Confidentialité et sécurité.
+        LinearLayout privacy = settingsSection("Confidentialité et sécurité");
+        LinearLayout privCard = sectionCard(privacy);
+        privCard.addView(settingRow(IconView.FILTER, "Analyse IA des photos",
+                "Analyse locale, sur l'appareil uniquement",
+                "Bientôt", false, null));
+        privCard.addView(divider());
+        privCard.addView(settingRow(IconView.LOCK, "Coffre privé",
+                "Cacher photos et vidéos derrière une empreinte",
+                "Bientôt", false, null));
+        privCard.addView(divider());
+        privCard.addView(settingRow(IconView.SHIELD, "Verrouillage par empreinte",
+                "Protéger toute la galerie", "Bientôt", false, null));
+        body.addView(privacy);
+
+        // Fonctions.
+        LinearLayout features = settingsSection("Fonctions");
+        LinearLayout featCard = sectionCard(features);
+        featCard.addView(settingRow(IconView.TRASH, "Super Delete",
+                "Glisser pour nettoyer photos et vidéos", null, true,
+                v -> showScreen(SCR_CLEAN, true)));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.FILTER, "Filtrer les médias", null,
+                filterLabel(store.mediaFilter()), true, v -> chooseFilter()));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.GRID, "Taille de la grille", null,
+                store.gridColumns() + " × " + store.gridColumns(), true,
+                v -> chooseGridSize()));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.SORT, "Trier par", null,
+                sortLabel(store.sortMode()), true, v -> chooseSort()));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.HEART, "Favoris",
+                "Voir vos photos et vidéos favorites", null, true,
+                v -> openList(LIST_FAVORITES, null, null)));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.TRASH, "Récemment supprimés",
+                "Récupérer les éléments de la corbeille", null, true,
+                v -> openList(LIST_TRASH, null, null)));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.CAMERA, "Ouvrir l'appareil photo",
+                "Prendre des photos et vidéos", null, true, v -> openCamera()));
+        body.addView(features);
+
+        // À propos.
+        LinearLayout about = settingsSection("À propos");
+        LinearLayout aboutCard = sectionCard(about);
+        aboutCard.addView(settingRow(IconView.INFO, "Version",
+                "Super Gallery " + installedVersionName(),
+                installedVersionName(), true,
+                v -> toast("Super Gallery " + installedVersionName()
+                        + " — tout débloqué, sans publicité")));
+        aboutCard.addView(divider());
+        aboutCard.addView(settingRow(IconView.SPARKLES, "Rechercher une mise à jour",
+                "Vérifier sur GitHub maintenant", null, true,
+                v -> checkForUpdate(true)));
+        aboutCard.addView(divider());
+        long cacheBytes = ThumbLoader.get(this).cacheBytes() + dirSize(getCacheDir());
+        aboutCard.addView(settingRow(IconView.TRASH, "Vider le cache",
+                "Actuellement " + MediaLogic.formatSize(cacheBytes)
+                        + " — les photos ne sont pas touchées",
+                null, true, v -> clearCaches()));
+        aboutCard.addView(divider());
+        aboutCard.addView(settingRow(IconView.SHIELD, "Confidentialité",
+                "Hors ligne ; Internet sert uniquement aux mises à jour GitHub",
+                null, true, v -> new AlertDialog.Builder(this)
+                        .setTitle("Confidentialité")
+                        .setMessage("Super Gallery fonctionne hors ligne : aucune "
+                                + "photo n'est envoyée nulle part. Internet sert "
+                                + "uniquement à vérifier et télécharger les mises "
+                                + "à jour depuis GitHub, avec empreinte SHA-256 "
+                                + "vérifiée avant installation.")
+                        .setPositiveButton("OK", null)
+                        .show()));
+        if (hasPartialPermission()) {
+            aboutCard.addView(divider());
+            aboutCard.addView(settingRow(IconView.PHOTO, "Accès limité aux photos",
+                    "Choisir d'autres photos autorisées", null, true,
+                    v -> requestMediaPermissions()));
+        }
+        if (!hasAnyMediaPermission() && permissionAsked) {
+            aboutCard.addView(divider());
+            aboutCard.addView(settingRow(IconView.SETTINGS,
+                    "Réglages de l'application",
+                    "Autoriser l'accès aux photos", null, true, v -> {
+                        Intent intent = new Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    }));
+        }
+        body.addView(about);
+
+        TextView footer = text("Super Gallery " + installedVersionName()
+                + " — tout est débloqué, sans publicité ni compte.",
+                12, theme.muted, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(dp(8), dp(24), dp(8), 0);
+        body.addView(footer);
+        return layout;
+    }
+
+    private String datePatternLabel() {
+        String pattern = store.datePattern();
+        if ("dd/MM/yyyy".equals(pattern)) return "30/12/2026";
+        if ("yyyy-MM-dd".equals(pattern)) return "2026-12-30";
+        if ("d MMMM yyyy".equals(pattern)) return "30 décembre 2026";
+        return "30 déc. 2026";
+    }
+
+    private void chooseDatePattern() {
+        String[] patterns = {"d MMM yyyy", "d MMMM yyyy", "dd/MM/yyyy", "yyyy-MM-dd"};
+        String[] labels = {"30 déc. 2026", "30 décembre 2026", "30/12/2026", "2026-12-30"};
+        int selected = 0;
+        for (int i = 0; i < patterns.length; i++) {
+            if (patterns[i].equals(store.datePattern())) selected = i;
+        }
         new AlertDialog.Builder(this)
-                .setTitle(album.name)
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        boolean now = store.togglePinned(album.bucketId);
-                        toast(now ? "Album épinglé" : "Album désépinglé");
-                        sortAlbums();
-                        refresh();
-                    } else if (which == 1) {
-                        pickingCoverForAlbumId = album.bucketId;
-                        currentAlbumId = album.bucketId;
-                        currentAlbumName = album.name;
-                        refresh();
-                    } else {
-                        store.setAlbumCover(album.bucketId, null);
-                        toast("Couverture automatique rétablie");
-                        refresh();
-                    }
+                .setTitle("Format de date")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    store.setDatePattern(patterns[which]);
+                    dialog.dismiss();
+                    showScreen(SCR_SETTINGS, false);
                 })
                 .show();
     }
 
+    private long dirSize(File dir) {
+        long total = 0;
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                total += file.isDirectory() ? dirSize(file) : file.length();
+            }
+        }
+        return total;
+    }
+
+    private void clearCaches() {
+        ThumbLoader.get(this).clearCache();
+        deleteRecursive(getCacheDir());
+        toast("Cache vidé — les photos n'ont pas été touchées");
+        showScreen(SCR_SETTINGS, false);
+    }
+
+    private void deleteRecursive(File file) {
+        if (file == null) return;
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteRecursive(child);
+        }
+        if (!file.equals(getCacheDir())) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    // ---- Super Delete : accueil ---------------------------------------------------
+    private View buildCleanScreen() {
+        LinearLayout layout = column();
+        LinearLayout header = row();
+        header.setPadding(dp(12), dp(12), dp(16), dp(6));
+        FrameLayout back = circleButton(IconView.CHEVRON, theme.text, theme.card, 44,
+                v -> showScreen(SCR_PHOTOS, true));
+        back.setRotation(180f);
+        header.addView(back);
+        TextView title = text("Super Delete", 26, theme.text, true);
+        title.setPadding(dp(14), 0, 0, 0);
+        header.addView(title);
+        layout.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(6), dp(16), dp(28));
+        scroll.addView(body);
+        layout.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Set<String> done = store.cleanDone();
+        int remaining = 0;
+        for (MediaItem item : allMedia) {
+            if (!done.contains(item.uri)) remaining++;
+        }
+        int sorted = allMedia.size() - remaining;
+        int percent = allMedia.isEmpty() ? 100
+                : Math.round(100f * sorted / allMedia.size());
+
+        LinearLayout hero = column();
+        hero.setBackground(rounded(theme.card, 24));
+        hero.setPadding(dp(20), dp(18), dp(20), dp(18));
+        LinearLayout heroTop = row();
+        FrameLayout badge = new FrameLayout(this);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(theme.dark ? 0xFF2A2145 : 0xFFE7E2FF);
+        badgeBg.setStroke(dp(3), theme.accent);
+        badge.setBackground(badgeBg);
+        TextView percentView = text(percent + " %", 19, theme.text, true);
+        percentView.setGravity(Gravity.CENTER);
+        badge.addView(percentView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        heroTop.addView(badge, new LinearLayout.LayoutParams(dp(84), dp(84)));
+        LinearLayout heroTexts = column();
+        heroTexts.setPadding(dp(18), 0, 0, 0);
+        heroTexts.setLayoutParams(weight(1f));
+        heroTexts.addView(text(CleanLogic.formatCount(remaining)
+                + " restant à trier", 19, theme.text, true));
+        heroTexts.addView(text(MediaLogic.formatSize(CleanLogic.totalBytes(allMedia))
+                + " dans votre galerie", 13, theme.muted, false));
+        heroTop.addView(heroTexts);
+        hero.addView(heroTop);
+        Button start = pillButton("Commencer le nettoyage",
+                theme.accent, theme.onAccent, v -> {
+                    List<MediaItem> scope = unsorted(allMedia);
+                    if (scope.isEmpty()) {
+                        toast("Tout est trié, bravo !");
+                    } else {
+                        startSession("Tout trier", scope);
+                    }
+                });
+        LinearLayout.LayoutParams startParams = matchWrap();
+        startParams.setMargins(0, dp(16), 0, 0);
+        hero.addView(start, startParams);
+        body.addView(hero);
+
+        LinearLayout trio = row();
+        trio.setPadding(0, dp(12), 0, dp(4));
+        View dup = cleanTile(IconView.COPY, "Doublons", v -> openGroups(true));
+        View sim = cleanTile(IconView.SIMILAR, "Similaires", v -> openGroups(false));
+        View random = cleanTile(IconView.DICE, "Aléatoire 30", v -> {
+            List<MediaItem> scope = unsorted(allMedia);
+            if (scope.isEmpty()) {
+                toast("Tout est trié, bravo !");
+                return;
+            }
+            Collections.shuffle(scope, new Random());
+            startSession("Aléatoire 30",
+                    scope.subList(0, Math.min(30, scope.size())));
+        });
+        LinearLayout.LayoutParams p1 = weight(1f);
+        p1.setMargins(0, 0, dp(5), 0);
+        dup.setLayoutParams(p1);
+        LinearLayout.LayoutParams p2 = weight(1f);
+        p2.setMargins(dp(5), 0, dp(5), 0);
+        sim.setLayoutParams(p2);
+        LinearLayout.LayoutParams p3 = weight(1f);
+        p3.setMargins(dp(5), 0, 0, 0);
+        random.setLayoutParams(p3);
+        trio.addView(dup);
+        trio.addView(sim);
+        trio.addView(random);
+        body.addView(trio);
+
+        long now = System.currentTimeMillis();
+        TextView quickTitle = text("Sélection rapide", 18, theme.text, true);
+        quickTitle.setPadding(dp(2), dp(20), 0, dp(10));
+        body.addView(quickTitle);
+        LinearLayout quickCard = column();
+        quickCard.setBackground(rounded(theme.card, 22));
+        quickCard.setPadding(dp(16), dp(4), dp(16), dp(4));
+        String[] pickLabels = {"7 derniers jours", "Captures d'écran",
+                "Grosses vidéos", "WhatsApp", "Grosses photos"};
+        boolean first = true;
+        for (int pick = 0; pick < pickLabels.length; pick++) {
+            List<MediaItem> items = CleanLogic.quickPick(allMedia, pick, now);
+            if (items.isEmpty()) continue;
+            if (!first) quickCard.addView(divider());
+            first = false;
+            final int pickIndex = pick;
+            final String label = pickLabels[pick];
+            quickCard.addView(cleanRow(label, items, v -> {
+                List<MediaItem> scope = unsorted(
+                        CleanLogic.quickPick(allMedia, pickIndex,
+                                System.currentTimeMillis()));
+                if (scope.isEmpty()) {
+                    toast("Déjà tout trié dans « " + label + " »");
+                } else {
+                    startSession(label, scope);
+                }
+            }));
+        }
+        if (first) {
+            TextView none = text("Rien à signaler ici.", 14, theme.muted, false);
+            none.setPadding(0, dp(12), 0, dp(12));
+            quickCard.addView(none);
+        }
+        body.addView(quickCard);
+
+        List<CleanLogic.MonthGroup> months = CleanLogic.monthsOf(allMedia, now);
+        int currentYear = -1;
+        LinearLayout monthCard = null;
+        for (CleanLogic.MonthGroup month : months) {
+            if (month.year != currentYear) {
+                currentYear = month.year;
+                TextView yearTitle = text(String.valueOf(currentYear),
+                        18, theme.text, true);
+                yearTitle.setPadding(dp(2), dp(22), 0, dp(10));
+                body.addView(yearTitle);
+                monthCard = column();
+                monthCard.setBackground(rounded(theme.card, 22));
+                monthCard.setPadding(dp(16), dp(4), dp(16), dp(4));
+                body.addView(monthCard);
+            } else if (monthCard != null) {
+                monthCard.addView(divider());
+            }
+            List<MediaItem> items = CleanLogic.itemsOfMonth(
+                    allMedia, month.year, month.month);
+            final CleanLogic.MonthGroup monthGroup = month;
+            monthCard.addView(cleanRow(month.label, items, v -> {
+                List<MediaItem> scope = unsorted(CleanLogic.itemsOfMonth(
+                        allMedia, monthGroup.year, monthGroup.month));
+                if (scope.isEmpty()) {
+                    toast("Déjà tout trié pour " + monthGroup.label);
+                } else {
+                    startSession(monthGroup.label, scope);
+                }
+            }));
+        }
+
+        if (sorted > 0) {
+            Button reset = pillButton("Réinitialiser la progression du tri",
+                    theme.card, theme.text, v -> new AlertDialog.Builder(this)
+                            .setTitle("Réinitialiser ?")
+                            .setMessage("Les " + CleanLogic.formatCount(sorted)
+                                    + " éléments déjà triés redeviendront "
+                                    + "« à trier ». Aucune photo n'est touchée.")
+                            .setNegativeButton("Annuler", null)
+                            .setPositiveButton("Réinitialiser", (d, w) -> {
+                                store.clearCleanDone();
+                                showScreen(SCR_CLEAN, false);
+                            })
+                            .show());
+            LinearLayout.LayoutParams resetParams = matchWrap();
+            resetParams.setMargins(0, dp(22), 0, 0);
+            body.addView(reset, resetParams);
+        }
+        return layout;
+    }
+
+    private View cleanTile(int icon, String label, View.OnClickListener listener) {
+        LinearLayout tile = column();
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(rounded(theme.card, 20));
+        tile.setPadding(dp(6), dp(16), dp(6), dp(14));
+        tile.addView(new IconView(this, icon, theme.accent),
+                new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView labelView = text(label, 13, theme.text, false);
+        labelView.setGravity(Gravity.CENTER);
+        labelView.setPadding(0, dp(8), 0, 0);
+        tile.addView(labelView);
+        tile.setOnClickListener(listener);
+        return tile;
+    }
+
+    /** Ligne sélection rapide / mois : libellé, compteurs, 3 miniatures. */
+    private View cleanRow(String label, List<MediaItem> items,
+                          View.OnClickListener listener) {
+        LinearLayout rowLayout = row();
+        rowLayout.setPadding(0, dp(12), 0, dp(12));
+        LinearLayout texts = column();
+        texts.setLayoutParams(weight(1f));
+        texts.addView(text(label, 16, theme.text, false));
+        texts.addView(text(CleanLogic.formatCount(items.size()) + " éléments · "
+                + MediaLogic.formatSize(CleanLogic.totalBytes(items)),
+                12, theme.muted, false));
+        rowLayout.addView(texts);
+        for (int i = 0; i < Math.min(3, items.size()); i++) {
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackgroundColor(theme.surface);
+            clipRounded(thumb, 8);
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(dp(34), dp(34));
+            params.setMargins(dp(3), 0, 0, 0);
+            rowLayout.addView(thumb, params);
+            ThumbLoader.get(this).load(items.get(i).uri, thumb, 120);
+        }
+        IconView chevron = new IconView(this, IconView.CHEVRON, theme.muted);
+        LinearLayout.LayoutParams chevParams =
+                new LinearLayout.LayoutParams(dp(18), dp(18));
+        chevParams.setMargins(dp(8), 0, 0, 0);
+        rowLayout.addView(chevron, chevParams);
+        rowLayout.setOnClickListener(listener);
+        return rowLayout;
+    }
+
+    private List<MediaItem> unsorted(List<MediaItem> items) {
+        Set<String> done = store.cleanDone();
+        List<MediaItem> out = new ArrayList<>();
+        for (MediaItem item : items) {
+            if (!done.contains(item.uri)) out.add(item);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
+        return out;
+    }
+
+    // ---- Session de tri swipe-and-clean ------------------------------------------
+    private void startSession(String title, List<MediaItem> scope) {
+        sessionTitle = title;
+        session = new SwipeSession(scope);
+        sessionPrevFavorite.clear();
+        sessionPrevDone.clear();
+        showScreen(SCR_SESSION, false);
+    }
+
+    private View buildSessionScreen() {
+        LinearLayout layout = column();
+        layout.setBackgroundColor(Color.BLACK);
+        if (session == null || session.isFinished()) {
+            // Ne devrait pas arriver : retour à l'accueil du nettoyage.
+            handler.post(() -> showScreen(SCR_CLEAN, true));
+            return layout;
+        }
+
+        // En-tête : ✕, titre + position, annuler.
+        LinearLayout header = row();
+        header.setPadding(dp(16), dp(12), dp(16), dp(8));
+        FrameLayout close = circleButton(IconView.CLOSE, Color.WHITE,
+                0xFF1C1C22, 52, v -> exitSession());
+        close.setContentDescription("Fermer la session");
+        header.addView(close);
+        LinearLayout titles = column();
+        titles.setPadding(dp(16), 0, dp(8), 0);
+        titles.setLayoutParams(weight(1f));
+        titles.addView(text(sessionTitle, 21, Color.WHITE, true));
+        titles.addView(text(session.position() + " sur " + session.total(),
+                13, 0xFF9A9AA6, false));
+        header.addView(titles);
+        FrameLayout undo = circleButton(IconView.UNDO,
+                session.canUndo() ? Color.WHITE : 0xFF55555F,
+                0xFF1C1C22, 52, v -> undoDecision());
+        undo.setContentDescription("Annuler le dernier choix");
+        header.addView(undo);
+        layout.addView(header);
+
+        // Fine barre de progression violette.
+        LinearLayout progress = row();
+        progress.setPadding(dp(16), dp(2), dp(16), dp(10));
+        View fill = new View(this);
+        fill.setBackground(rounded(theme.accent, 3));
+        fill.setLayoutParams(new LinearLayout.LayoutParams(
+                0, dp(4), Math.max(0.001f, session.decidedCount())));
+        View rest = new View(this);
+        rest.setBackground(rounded(0xFF2A2145, 3));
+        rest.setLayoutParams(new LinearLayout.LayoutParams(
+                0, dp(4), Math.max(0.001f, session.total() - session.decidedCount())));
+        progress.addView(fill);
+        progress.addView(rest);
+        layout.addView(progress);
+
+        // Pile de cartes.
+        FrameLayout stack = new FrameLayout(this);
+        stack.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        MediaItem next = session.next();
+        if (next != null) {
+            FrameLayout nextCard = makeSwipeCard(next);
+            nextCard.setScaleX(0.96f);
+            nextCard.setScaleY(0.96f);
+            nextCard.setAlpha(0.85f);
+            FrameLayout.LayoutParams nextParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT);
+            nextParams.setMargins(dp(14), dp(4), dp(14), dp(8));
+            stack.addView(nextCard, nextParams);
+        }
+        FrameLayout card = makeSwipeCard(session.current());
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+        cardParams.setMargins(dp(10), 0, dp(10), dp(4));
+        stack.addView(card, cardParams);
+        layout.addView(stack);
+        installSwipe(card);
+
+        // Bas : corbeille + badge, Supprimer, Garder, cœur.
+        LinearLayout bottom = row();
+        bottom.setPadding(dp(16), dp(10), dp(16), dp(18 + bottomInset / Math.max(1, dp(1))));
+        FrameLayout trashBox = new FrameLayout(this);
+        FrameLayout trashButton = circleButton(IconView.TRASH, RED, 0xFF1C1C22, 60,
+                v -> openReviewFromSession());
+        trashButton.setContentDescription("Vérifier les suppressions en attente");
+        trashBox.addView(trashButton, new FrameLayout.LayoutParams(dp(60), dp(60)));
+        int pending = session.pendingDeleteCount();
+        if (pending > 0) {
+            TextView badge = text(String.valueOf(pending), 12, Color.WHITE, true);
+            badge.setGravity(Gravity.CENTER);
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setShape(GradientDrawable.OVAL);
+            badgeBg.setColor(RED);
+            badge.setBackground(badgeBg);
+            FrameLayout.LayoutParams badgeParams =
+                    new FrameLayout.LayoutParams(dp(24), dp(24));
+            badgeParams.gravity = Gravity.TOP | Gravity.END;
+            trashBox.addView(badge, badgeParams);
+        }
+        bottom.addView(trashBox, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
+        Button delete = pillButton("Supprimer", RED, Color.WHITE,
+                v -> animateDecision(card, SwipeSession.Decision.DELETE));
+        LinearLayout.LayoutParams deleteParams = weight(1f);
+        deleteParams.setMargins(dp(10), 0, dp(5), 0);
+        delete.setLayoutParams(deleteParams);
+        bottom.addView(delete);
+        Button keep = pillButton("Garder", GREEN, Color.WHITE,
+                v -> animateDecision(card, SwipeSession.Decision.KEEP));
+        LinearLayout.LayoutParams keepParams = weight(1f);
+        keepParams.setMargins(dp(5), 0, dp(10), 0);
+        keep.setLayoutParams(keepParams);
+        bottom.addView(keep);
+
+        FrameLayout heart = new FrameLayout(this);
+        GradientDrawable heartBg = new GradientDrawable();
+        heartBg.setShape(GradientDrawable.OVAL);
+        heartBg.setColor(0xFF1C1C22);
+        heart.setBackground(heartBg);
+        IconView heartIcon = new IconView(this, IconView.HEART, PINK);
+        heartIcon.setFilled(true);
+        FrameLayout.LayoutParams heartIconParams =
+                new FrameLayout.LayoutParams(dp(30), dp(30));
+        heartIconParams.gravity = Gravity.CENTER;
+        heart.addView(heartIcon, heartIconParams);
+        heart.setContentDescription("Favori");
+        heart.setOnClickListener(v ->
+                animateDecision(card, SwipeSession.Decision.FAVORITE));
+        bottom.addView(heart, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        layout.addView(bottom);
+        return layout;
+    }
+
+    /** Carte de tri : photo plein cadre, voile, rond central, pastille date. */
+    private FrameLayout makeSwipeCard(MediaItem item) {
+        FrameLayout card = new FrameLayout(this);
+        card.setBackgroundColor(0xFF1C1C22);
+        clipRounded(card, 28);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        card.addView(image, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        ThumbLoader.get(this).load(item.uri, image, 1080);
+
+        View veil = new View(this);
+        veil.setAlpha(0f);
+        card.addView(veil, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        FrameLayout centerBadge = new FrameLayout(this);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(Color.WHITE);
+        centerBadge.setBackground(badgeBg);
+        centerBadge.setAlpha(0f);
+        FrameLayout.LayoutParams badgeParams =
+                new FrameLayout.LayoutParams(dp(120), dp(120));
+        badgeParams.gravity = Gravity.CENTER;
+        card.addView(centerBadge, badgeParams);
+
+        String date = new SimpleDateFormat("d MMM yyyy", Locale.FRENCH)
+                .format(new Date(item.dateMillis));
+        TextView pill = text(date + " · " + MediaLogic.formatSize(item.sizeBytes)
+                        + (item.isVideo
+                        ? " · ▶ " + MediaLogic.formatDuration(item.durationMs) : ""),
+                13, Color.WHITE, false);
+        pill.setBackground(rounded(0x99000000, 16));
+        pill.setPadding(dp(13), dp(6), dp(13), dp(6));
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        pillParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        pillParams.setMargins(0, 0, 0, dp(18));
+        card.addView(pill, pillParams);
+        return card;
+    }
+
+    private void setCardFeedback(FrameLayout card, SwipeSession.Decision decision,
+                                 float strength) {
+        View veil = card.getChildAt(1);
+        FrameLayout badge = (FrameLayout) card.getChildAt(2);
+        float s = Math.max(0f, Math.min(1f, strength));
+        if (decision == null || s <= 0.01f) {
+            veil.setAlpha(0f);
+            badge.setAlpha(0f);
+            return;
+        }
+        int color = decision == SwipeSession.Decision.DELETE ? RED
+                : decision == SwipeSession.Decision.KEEP ? GREEN : PINK;
+        veil.setBackgroundColor(color);
+        veil.setAlpha(0.55f * s);
+        badge.removeAllViews();
+        int icon = decision == SwipeSession.Decision.DELETE ? IconView.TRASH
+                : decision == SwipeSession.Decision.KEEP ? IconView.CHECK
+                : IconView.HEART;
+        IconView iconView = new IconView(this, icon, color);
+        iconView.setFilled(decision != SwipeSession.Decision.KEEP);
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(dp(56), dp(56));
+        params.gravity = Gravity.CENTER;
+        badge.addView(iconView, params);
+        badge.setAlpha(Math.min(1f, s * 1.6f));
+        float scale = 0.7f + 0.3f * s;
+        badge.setScaleX(scale);
+        badge.setScaleY(scale);
+    }
+
+    private void installSwipe(FrameLayout card) {
+        final float[] down = new float[2];
+        final boolean[] dragging = {false};
+        card.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = event.getRawX();
+                    down[1] = event.getRawY();
+                    dragging[0] = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    if (!dragging[0]) return true;
+                    float dx = event.getRawX() - down[0];
+                    float dy = event.getRawY() - down[1];
+                    if (dy < -dp(36) && Math.abs(dy) > Math.abs(dx)) {
+                        // Vers le haut : favori.
+                        card.setTranslationX(dx * 0.3f);
+                        card.setTranslationY(dy);
+                        card.setRotation(0f);
+                        setCardFeedback(card, SwipeSession.Decision.FAVORITE,
+                                -dy / dp(150));
+                    } else {
+                        card.setTranslationX(dx);
+                        card.setTranslationY(dy * 0.15f);
+                        float rotation = dx / dp(28);
+                        card.setRotation(Math.max(-12f, Math.min(12f, rotation)));
+                        setCardFeedback(card,
+                                dx < 0 ? SwipeSession.Decision.DELETE
+                                        : SwipeSession.Decision.KEEP,
+                                Math.abs(dx) / dp(150));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    dragging[0] = false;
+                    float dx = event.getRawX() - down[0];
+                    float dy = event.getRawY() - down[1];
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP
+                            && dy < -dp(105) && Math.abs(dy) > Math.abs(dx)) {
+                        animateDecision(card, SwipeSession.Decision.FAVORITE);
+                    } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                            && dx < -dp(100)) {
+                        animateDecision(card, SwipeSession.Decision.DELETE);
+                    } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                            && dx > dp(100)) {
+                        animateDecision(card, SwipeSession.Decision.KEEP);
+                    } else {
+                        // Retour élastique.
+                        setCardFeedback(card, null, 0f);
+                        card.animate()
+                                .translationX(0f).translationY(0f).rotation(0f)
+                                .setDuration(260)
+                                .setInterpolator(new OvershootInterpolator(1.6f))
+                                .start();
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        });
+    }
+
+    private void animateDecision(FrameLayout card, SwipeSession.Decision decision) {
+        setCardFeedback(card, decision, 1f);
+        float width = Math.max(card.getWidth(), dp(360));
+        float targetX = decision == SwipeSession.Decision.DELETE ? -width * 1.2f
+                : decision == SwipeSession.Decision.KEEP ? width * 1.2f : 0f;
+        float targetY = decision == SwipeSession.Decision.FAVORITE
+                ? -card.getHeight() * 0.9f : card.getTranslationY();
+        float targetRotation = decision == SwipeSession.Decision.FAVORITE ? 0f
+                : decision == SwipeSession.Decision.DELETE ? -14f : 14f;
+        card.animate()
+                .translationX(targetX).translationY(targetY)
+                .rotation(targetRotation).alpha(0.9f)
+                .setDuration(210)
+                .withEndAction(() -> applyDecision(decision))
+                .start();
+    }
+
+    private void applyDecision(SwipeSession.Decision decision) {
+        if (session == null || session.isFinished()) return;
+        MediaItem item = session.decide(decision);
+        if (item == null) return;
+        sessionPrevDone.put(item.uri, store.cleanDone().contains(item.uri));
+        sessionPrevFavorite.put(item.uri, store.isFavorite(item.uri));
+        if (decision == SwipeSession.Decision.KEEP
+                || decision == SwipeSession.Decision.FAVORITE) {
+            store.setCleanDone(Collections.singleton(item.uri), true);
+        }
+        if (decision == SwipeSession.Decision.FAVORITE) {
+            store.setFavorites(Collections.singleton(item.uri), true);
+            toast("Ajouté aux favoris");
+        }
+        if (session.isFinished()) {
+            openReviewFromSession();
+        } else {
+            showScreen(SCR_SESSION, false);
+        }
+    }
+
+    private void undoDecision() {
+        if (session == null || !session.canUndo()) return;
+        Object[] undone = session.undo();
+        if (undone == null) return;
+        MediaItem item = (MediaItem) undone[0];
+        SwipeSession.Decision decision = (SwipeSession.Decision) undone[1];
+        Boolean prevDone = sessionPrevDone.get(item.uri);
+        if (prevDone != null && !prevDone
+                && decision != SwipeSession.Decision.DELETE) {
+            store.setCleanDone(Collections.singleton(item.uri), false);
+        }
+        Boolean prevFav = sessionPrevFavorite.get(item.uri);
+        if (decision == SwipeSession.Decision.FAVORITE
+                && prevFav != null && !prevFav) {
+            store.setFavorites(Collections.singleton(item.uri), false);
+        }
+        showScreen(SCR_SESSION, false);
+    }
+
+    private void exitSession() {
+        if (session != null && session.pendingDeleteCount() > 0) {
+            openReviewFromSession();
+        } else {
+            session = null;
+            showScreen(SCR_CLEAN, true);
+        }
+    }
+
+    private void openReviewFromSession() {
+        reviewFromSession = true;
+        reviewItems = session == null
+                ? new ArrayList<>() : session.pendingDeletes();
+        reviewKept.clear();
+        showScreen(SCR_REVIEW, false);
+    }
+
+    // ---- Écran de vérification avant suppression -----------------------------------
+    private View buildReviewScreen() {
+        LinearLayout layout = column();
+        layout.setBackgroundColor(theme.background);
+        LinearLayout header = row();
+        header.setPadding(dp(12), dp(12), dp(16), dp(6));
+        FrameLayout back = circleButton(IconView.CHEVRON, theme.text, theme.card, 44,
+                v -> {
+                    if (reviewFromSession && session != null && !session.isFinished()) {
+                        showScreen(SCR_SESSION, false);
+                    } else if (reviewFromSession) {
+                        session = null;
+                        showScreen(SCR_CLEAN, true);
+                    } else {
+                        showScreen(SCR_GROUPS, false);
+                    }
+                });
+        back.setRotation(180f);
+        header.addView(back);
+        LinearLayout titles = column();
+        titles.setPadding(dp(14), 0, 0, 0);
+        titles.setLayoutParams(weight(1f));
+        titles.addView(text("Vérifier avant suppression", 21, theme.text, true));
+        titles.addView(text("Touchez un élément pour le garder", 13, theme.muted, false));
+        header.addView(titles);
+        layout.addView(header);
+
+        if (reviewFromSession && session != null && session.isFinished()) {
+            TextView summary = text("Session terminée : "
+                    + session.countOf(SwipeSession.Decision.KEEP) + " gardé(s), "
+                    + session.countOf(SwipeSession.Decision.FAVORITE) + " favori(s), "
+                    + session.pendingDeleteCount() + " à supprimer.",
+                    14, theme.muted, false);
+            summary.setPadding(dp(20), dp(4), dp(20), dp(8));
+            layout.addView(summary);
+        }
+
+        List<MediaItem> toDelete = new ArrayList<>();
+        for (MediaItem item : reviewItems) {
+            if (!reviewKept.contains(item.uri)) toDelete.add(item);
+        }
+        long bytes = CleanLogic.totalBytes(toDelete);
+
+        if (reviewItems.isEmpty()) {
+            TextView empty = text("Aucune suppression en attente. "
+                    + "Tout ce que vous avez trié est gardé.",
+                    15, theme.muted, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(32), dp(48), dp(32), dp(24));
+            layout.addView(empty);
+        } else {
+            GridView grid = new GridView(this);
+            grid.setNumColumns(3);
+            grid.setHorizontalSpacing(dp(3));
+            grid.setVerticalSpacing(dp(3));
+            grid.setPadding(dp(3), dp(6), dp(3), dp(10));
+            grid.setAdapter(new BaseAdapter() {
+                @Override
+                public int getCount() {
+                    return reviewItems.size();
+                }
+
+                @Override
+                public Object getItem(int position) {
+                    return reviewItems.get(position);
+                }
+
+                @Override
+                public long getItemId(int position) {
+                    return position;
+                }
+
+                @Override
+                public View getView(int position, View convertView, ViewGroup parent) {
+                    FrameLayout cell = convertView instanceof FrameLayout
+                            ? (FrameLayout) convertView : makeCell();
+                    int width = parent.getWidth() > 0 ? parent.getWidth() : dp(360);
+                    cell.setLayoutParams(new GridView.LayoutParams(
+                            GridView.LayoutParams.MATCH_PARENT, width / 3));
+                    MediaItem item = reviewItems.get(position);
+                    ImageView image = (ImageView) cell.getChildAt(0);
+                    TextView badge = (TextView) cell.getChildAt(1);
+                    View overlay = cell.getChildAt(2);
+                    View check = cell.getChildAt(3);
+                    ThumbLoader.get(MainActivity.this).load(item.uri, image, 360);
+                    badge.setVisibility(View.VISIBLE);
+                    badge.setText(MediaLogic.formatSize(item.sizeBytes));
+                    boolean kept = reviewKept.contains(item.uri);
+                    overlay.setBackgroundColor(kept ? 0x6600A651 : 0x44FF4040);
+                    check.setVisibility(kept ? View.VISIBLE : View.GONE);
+                    cell.setOnClickListener(v -> {
+                        if (reviewKept.contains(item.uri)) {
+                            reviewKept.remove(item.uri);
+                            if (reviewFromSession && session != null) {
+                                session.remarkDelete(item.uri);
+                            }
+                        } else {
+                            reviewKept.add(item.uri);
+                            if (reviewFromSession && session != null) {
+                                session.unmarkDelete(item.uri);
+                            }
+                        }
+                        showScreen(SCR_REVIEW, false);
+                    });
+                    cell.setOnLongClickListener(null);
+                    return cell;
+                }
+            });
+            layout.addView(grid, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        LinearLayout footer = column();
+        footer.setPadding(dp(16), dp(8), dp(16),
+                dp(16) + bottomInset);
+        if (!toDelete.isEmpty()) {
+            Button confirm = pillButton(
+                    "Mettre à la corbeille (" + toDelete.size() + " · "
+                            + MediaLogic.formatSize(bytes) + ")",
+                    RED, Color.WHITE, v -> confirmReviewDelete(toDelete));
+            footer.addView(confirm, matchWrap());
+            Button keepAll = pillButton("Tout garder", theme.card, theme.text, v -> {
+                Set<String> done = new HashSet<>();
+                for (MediaItem item : reviewItems) done.add(item.uri);
+                store.setCleanDone(done, true);
+                if (reviewFromSession && session != null) session.keepAllPending();
+                reviewItems = new ArrayList<>();
+                reviewKept.clear();
+                toast("Tout est gardé");
+                if (reviewFromSession && session != null && !session.isFinished()) {
+                    showScreen(SCR_SESSION, false);
+                } else {
+                    session = null;
+                    showScreen(SCR_CLEAN, true);
+                }
+            });
+            LinearLayout.LayoutParams keepParams = matchWrap();
+            keepParams.setMargins(0, dp(10), 0, 0);
+            footer.addView(keepAll, keepParams);
+        } else {
+            Button doneButton = pillButton("Terminé", theme.accent, theme.onAccent,
+                    v -> {
+                        Set<String> done = new HashSet<>();
+                        for (MediaItem item : reviewItems) done.add(item.uri);
+                        store.setCleanDone(done, true);
+                        reviewItems = new ArrayList<>();
+                        reviewKept.clear();
+                        session = null;
+                        showScreen(SCR_CLEAN, true);
+                    });
+            footer.addView(doneButton, matchWrap());
+        }
+        layout.addView(footer);
+        return layout;
+    }
+
+    private void confirmReviewDelete(List<MediaItem> toDelete) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!MediaOps.requestTrash(this, toDelete, true, REQ_CLEAN_TRASH)) {
+                toast("Corbeille indisponible");
+            }
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("Supprimer " + toDelete.size() + " élément(s) ?")
+                    .setMessage("Cette version d'Android n'a pas de corbeille "
+                            + "MediaStore : suppression définitive, "
+                            + MediaLogic.formatSize(CleanLogic.totalBytes(toDelete))
+                            + " libérés.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Supprimer", (dialog, which) -> {
+                        int deleted = MediaOps.deleteDirect(this, toDelete);
+                        Set<String> done = new HashSet<>();
+                        for (MediaItem item : reviewItems) done.add(item.uri);
+                        store.setCleanDone(done, true);
+                        toast(deleted + " supprimé(s)");
+                        reviewItems = new ArrayList<>();
+                        reviewKept.clear();
+                        session = null;
+                        loadMedia();
+                        showScreen(SCR_CLEAN, false);
+                    })
+                    .show();
+        }
+    }
+
+    // ---- Doublons et similaires -----------------------------------------------------
+    private void openGroups(boolean duplicates) {
+        groupsAreDuplicates = duplicates;
+        groupsTitle = duplicates ? "Doublons" : "Similaires";
+        groups = new ArrayList<>();
+        reviewFromSession = false;
+        showScreen(SCR_GROUPS, false);
+        if (duplicates) {
+            scanDuplicates();
+        } else {
+            groups = CleanLogic.similarGroups(allMedia);
+            showScreen(SCR_GROUPS, false);
+        }
+    }
+
+    private View buildGroupsScreen() {
+        LinearLayout layout = column();
+        LinearLayout header = row();
+        header.setPadding(dp(12), dp(12), dp(16), dp(6));
+        FrameLayout back = circleButton(IconView.CHEVRON, theme.text, theme.card, 44,
+                v -> showScreen(SCR_CLEAN, true));
+        back.setRotation(180f);
+        header.addView(back);
+        LinearLayout titles = column();
+        titles.setPadding(dp(14), 0, 0, 0);
+        titles.setLayoutParams(weight(1f));
+        titles.addView(text(groupsTitle, 24, theme.text, true));
+        titles.addView(text(groupsAreDuplicates
+                        ? "Même taille et même empreinte (début, milieu, fin du fichier)"
+                        : "Rafales : mêmes dimensions, prises à moins d'une minute",
+                12, theme.muted, false));
+        header.addView(titles);
+        layout.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(8), dp(16), dp(16));
+        scroll.addView(body);
+        layout.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (groups.isEmpty()) {
+            TextView empty = text(groupsAreDuplicates
+                            ? "Aucun doublon trouvé, ou analyse pas encore lancée."
+                            : "Aucune rafale de photos similaires trouvée.",
+                    15, theme.muted, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(24), dp(40), dp(24), dp(20));
+            body.addView(empty);
+            if (groupsAreDuplicates) {
+                Button scan = pillButton("Analyser les doublons",
+                        theme.accent, theme.onAccent, v -> scanDuplicates());
+                body.addView(scan, matchWrap());
+            }
+        } else {
+            long reclaimable = 0;
+            int extras = 0;
+            for (List<MediaItem> group : groups) {
+                extras += group.size() - 1;
+                reclaimable += group.get(0).sizeBytes * (group.size() - 1);
+            }
+            TextView summary = text(groups.size() + " groupe(s) · "
+                    + extras + " copie(s) en trop · "
+                    + MediaLogic.formatSize(reclaimable) + " récupérables",
+                    14, theme.muted, false);
+            summary.setPadding(dp(2), 0, dp(2), dp(12));
+            body.addView(summary);
+
+            for (List<MediaItem> group : groups) {
+                LinearLayout card = column();
+                card.setBackground(rounded(theme.card, 20));
+                card.setPadding(dp(14), dp(12), dp(14), dp(12));
+                LinearLayout.LayoutParams cardParams = matchWrap();
+                cardParams.setMargins(0, 0, 0, dp(10));
+                card.setLayoutParams(cardParams);
+                card.addView(text(group.size() + " copies · "
+                                + MediaLogic.formatSize(group.get(0).sizeBytes)
+                                + " chacune",
+                        14, theme.text, true));
+                HorizontalScrollView thumbsScroll = new HorizontalScrollView(this);
+                thumbsScroll.setHorizontalScrollBarEnabled(false);
+                LinearLayout thumbs = row();
+                thumbs.setPadding(0, dp(10), 0, dp(4));
+                for (int i = 0; i < group.size(); i++) {
+                    MediaItem item = group.get(i);
+                    FrameLayout thumbBox = new FrameLayout(this);
+                    ImageView thumb = new ImageView(this);
+                    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    thumb.setBackgroundColor(theme.surface);
+                    clipRounded(thumb, 12);
+                    thumbBox.addView(thumb, new FrameLayout.LayoutParams(
+                            dp(84), dp(84)));
+                    ThumbLoader.get(this).load(item.uri, thumb, 240);
+                    if (i == 0) {
+                        TextView keepBadge = text("Gardé", 11, Color.WHITE, true);
+                        keepBadge.setBackground(rounded(GREEN, 10));
+                        keepBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+                        FrameLayout.LayoutParams badgeParams =
+                                new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                        badgeParams.gravity = Gravity.BOTTOM | Gravity.START;
+                        badgeParams.setMargins(dp(6), 0, 0, dp(6));
+                        thumbBox.addView(keepBadge, badgeParams);
+                    }
+                    LinearLayout.LayoutParams thumbParams =
+                            new LinearLayout.LayoutParams(dp(84), dp(84));
+                    thumbParams.setMargins(0, 0, dp(8), 0);
+                    thumbBox.setLayoutParams(thumbParams);
+                    final int indexInGroup = i;
+                    thumbBox.setOnClickListener(v -> {
+                        MediaHolder.items = new ArrayList<>(group);
+                        MediaHolder.index = indexInGroup;
+                        MediaHolder.trashed = false;
+                        startActivity(new Intent(this, ViewerActivity.class));
+                    });
+                    thumbs.addView(thumbBox);
+                }
+                thumbsScroll.addView(thumbs);
+                card.addView(thumbsScroll);
+                Button addExtras = pillButton(
+                        "Supprimer les " + (group.size() - 1) + " copie(s) en trop",
+                        theme.surface, RED, v -> {
+                            int added = 0;
+                            for (int i = 1; i < group.size(); i++) {
+                                MediaItem extra = group.get(i);
+                                boolean already = false;
+                                for (MediaItem existing : reviewItems) {
+                                    if (existing.uri.equals(extra.uri)) {
+                                        already = true;
+                                        break;
+                                    }
+                                }
+                                if (!already) {
+                                    reviewItems.add(extra);
+                                    added++;
+                                }
+                            }
+                            toast(added > 0
+                                    ? added + " copie(s) ajoutée(s) à la vérification"
+                                    : "Déjà dans la vérification");
+                            showScreen(SCR_GROUPS, false);
+                        });
+                LinearLayout.LayoutParams addParams = matchWrap();
+                addParams.setMargins(0, dp(8), 0, 0);
+                card.addView(addExtras, addParams);
+                body.addView(card);
+            }
+        }
+
+        if (!reviewItems.isEmpty()) {
+            LinearLayout footer = column();
+            footer.setPadding(dp(16), dp(8), dp(16), dp(16) + bottomInset);
+            Button verify = pillButton(
+                    "Vérifier les suppressions (" + reviewItems.size() + " · "
+                            + MediaLogic.formatSize(
+                            CleanLogic.totalBytes(reviewItems)) + ")",
+                    RED, Color.WHITE, v -> {
+                        reviewKept.clear();
+                        showScreen(SCR_REVIEW, false);
+                    });
+            footer.addView(verify, matchWrap());
+            layout.addView(footer);
+        }
+        return layout;
+    }
+
+    /**
+     * Analyse des doublons : candidats par taille exacte, empreinte
+     * échantillonnée (début/milieu/fin) en arrière-plan, progression,
+     * annulable, résultats mis en cache sur l'appareil.
+     */
+    private void scanDuplicates() {
+        List<List<MediaItem>> candidateGroups =
+                CleanLogic.duplicateCandidates(allMedia);
+        List<MediaItem> candidates = new ArrayList<>();
+        for (List<MediaItem> group : candidateGroups) candidates.addAll(group);
+        if (candidates.isEmpty()) {
+            groups = new ArrayList<>();
+            toast("Aucun doublon : aucune taille en double");
+            showScreen(SCR_GROUPS, false);
+            return;
+        }
+        scanCancelled = false;
+        LinearLayout dialogLayout = column();
+        dialogLayout.setPadding(dp(20), dp(16), dp(20), dp(8));
+        TextView label = text("Analyse de " + CleanLogic.formatCount(candidates.size())
+                + " candidats (même taille)…", 14, theme.text, false);
+        dialogLayout.addView(label);
+        ProgressBar progressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(candidates.size());
+        dialogLayout.addView(progressBar);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Doublons")
+                .setView(dialogLayout)
+                .setNegativeButton("Annuler", (d, w) -> scanCancelled = true)
+                .setCancelable(false)
+                .show();
+
+        new Thread(() -> {
+            Map<String, String> cache = loadHashCache();
+            Map<String, String> hashes = new HashMap<>();
+            int doneCount = 0;
+            for (MediaItem item : candidates) {
+                if (scanCancelled) break;
+                String key = item.uri + "|" + item.sizeBytes + "|" + item.dateMillis;
+                String hash = cache.get(key);
+                if (hash == null) {
+                    hash = sampleHash(item);
+                    if (hash != null) cache.put(key, hash);
+                }
+                if (hash != null) hashes.put(item.uri, hash);
+                doneCount++;
+                if (doneCount % 10 == 0 || doneCount == candidates.size()) {
+                    final int progress = doneCount;
+                    runOnUiThread(() -> {
+                        progressBar.setProgress(progress);
+                        label.setText("Analyse : " + CleanLogic.formatCount(progress)
+                                + " / " + CleanLogic.formatCount(candidates.size())
+                                + " candidats…");
+                    });
+                }
+            }
+            saveHashCache(cache);
+            runOnUiThread(() -> {
+                dialog.dismiss();
+                if (isFinishing() || isDestroyed()) return;
+                if (scanCancelled) {
+                    toast("Analyse annulée");
+                    return;
+                }
+                groups = CleanLogic.groupByHash(candidates,
+                        item -> hashes.get(item.uri));
+                toast(groups.isEmpty()
+                        ? "Aucun doublon exact trouvé"
+                        : groups.size() + " groupe(s) de doublons");
+                if (screen == SCR_GROUPS) showScreen(SCR_GROUPS, false);
+            });
+        }).start();
+    }
+
+    /** Empreinte SHA-256 de la taille + début/milieu/fin (128 Ko chaque). */
+    private String sampleHash(MediaItem item) {
+        try (ParcelFileDescriptor descriptor = getContentResolver()
+                .openFileDescriptor(Uri.parse(item.uri), "r")) {
+            if (descriptor == null) return null;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(String.valueOf(item.sizeBytes).getBytes("UTF-8"));
+            FileInputStream stream = new FileInputStream(
+                    descriptor.getFileDescriptor());
+            FileChannel channel = stream.getChannel();
+            long size = channel.size();
+            int chunk = 128 * 1024;
+            long[] positions = {0, Math.max(0, size / 2 - chunk / 2),
+                    Math.max(0, size - chunk)};
+            byte[] buffer = new byte[chunk];
+            for (long position : positions) {
+                channel.position(position);
+                java.nio.ByteBuffer byteBuffer = java.nio.ByteBuffer.wrap(buffer);
+                int read = channel.read(byteBuffer);
+                if (read > 0) digest.update(buffer, 0, read);
+            }
+            channel.close();
+            stream.close();
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) {
+                hex.append(String.format(Locale.FRENCH, "%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private File hashCacheFile() {
+        return new File(getCacheDir(), "doublons-cache.tsv");
+    }
+
+    private Map<String, String> loadHashCache() {
+        Map<String, String> cache = new HashMap<>();
+        File file = hashCacheFile();
+        if (!file.exists()) return cache;
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                int tab = line.lastIndexOf('\t');
+                if (tab > 0) cache.put(line.substring(0, tab), line.substring(tab + 1));
+            }
+        } catch (Exception ignored) {
+            // Cache illisible : on repart de zéro.
+        }
+        return cache;
+    }
+
+    private void saveHashCache(Map<String, String> cache) {
+        try (BufferedWriter writer = new BufferedWriter(
+                new FileWriter(hashCacheFile()))) {
+            for (Map.Entry<String, String> entry : cache.entrySet()) {
+                writer.write(entry.getKey());
+                writer.write('\t');
+                writer.write(entry.getValue());
+                writer.newLine();
+            }
+        } catch (Exception ignored) {
+            // Cache non critique.
+        }
+    }
 
     // ---- Mise à jour directe depuis GitHub -----------------------------------
     private String installedVersionName() {
@@ -906,7 +3475,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Vérification silencieuse à l'ouverture, une fois par session. */
     private void checkForUpdateOnOpen() {
         if (updatePromptHandledThisSession) return;
         updatePromptHandledThisSession = true;
@@ -914,11 +3482,8 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Vérifie update.json sur GitHub en arrière-plan.
-     * manual=false (ouverture) : silence si à jour ou si échec réseau,
-     * dialogue seulement si une nouvelle version existe.
-     * manual=true (bouton des réglages) : réponse explicite dans les
-     * trois cas, jamais « à jour » sur un échec.
+     * manual=false : silence si à jour ou échec réseau, dialogue seulement
+     * si nouvelle version. manual=true : réponse explicite dans les 3 cas.
      */
     private void checkForUpdate(final boolean manual) {
         if (manual) toast("Recherche de mise à jour…");
@@ -952,7 +3517,6 @@ public class MainActivity extends Activity {
                                 .show();
                     });
                 }
-                // À l'ouverture, un échec réseau reste silencieux.
             }
         }).start();
     }
@@ -974,11 +3538,10 @@ public class MainActivity extends Activity {
     }
 
     private void startUpdateDownload(UpdateLogic.Info info) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout layout = column();
         layout.setPadding(dp(20), dp(16), dp(20), dp(8));
-        TextView label = new TextView(this);
-        label.setText("Téléchargement de la version " + info.version + "…");
+        TextView label = text("Téléchargement de la version " + info.version + "…",
+                14, theme.text, false);
         layout.addView(label);
         ProgressBar progressBar = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -1031,8 +3594,6 @@ public class MainActivity extends Activity {
             launchInstaller(apk);
             return;
         }
-        // Autorisation « installer des applis inconnues » pas encore accordée :
-        // expliquer, ouvrir le réglage système, installer au retour (onResume).
         pendingInstallFile = apk;
         new AlertDialog.Builder(this)
                 .setTitle("Autorisation nécessaire")
@@ -1059,311 +3620,30 @@ public class MainActivity extends Activity {
         startActivity(intent);
     }
 
-    // ---- Réglages ----------------------------------------------------------------
-    private void showSettings() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(dp(20), dp(12), dp(20), dp(4));
-
-        TextView themeLabel = settingsLabel("Thème");
-        layout.addView(themeLabel);
-        LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] modes = {"Système", "Clair", "Sombre"};
-        for (int i = 0; i < modes.length; i++) {
-            final int mode = i;
-            Button button = makeButton(modes[i], store.themeMode() == mode);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            params.setMargins(dp(2), dp(4), dp(2), dp(4));
-            button.setLayoutParams(params);
-            button.setOnClickListener(v -> {
-                store.setThemeMode(mode);
-                recreate();
-            });
-            themeRow.addView(button);
-        }
-        layout.addView(themeRow);
-
-        layout.addView(settingsLabel("Couleur d'accent"));
-        LinearLayout accentRow1 = new LinearLayout(this);
-        LinearLayout accentRow2 = new LinearLayout(this);
-        for (int i = 0; i < Theme.ACCENTS.length; i++) {
-            final int index = i;
-            Button swatch = new Button(this);
-            swatch.setText(store.accentIndex() == index ? "✓" : "");
-            swatch.setTextColor(Color.WHITE);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(Theme.ACCENTS[index]);
-            swatch.setBackground(bg);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));
-            params.setMargins(dp(4), dp(4), dp(4), dp(4));
-            swatch.setLayoutParams(params);
-            swatch.setContentDescription(Theme.ACCENT_NAMES[index]);
-            swatch.setOnClickListener(v -> {
-                store.setAccentIndex(index);
-                toast("Accent : " + Theme.ACCENT_NAMES[index]);
-                recreate();
-            });
-            (i < 6 ? accentRow1 : accentRow2).addView(swatch);
-        }
-        layout.addView(accentRow1);
-        layout.addView(accentRow2);
-
-        Switch brightness = new Switch(this);
-        brightness.setText("Luminosité maximale en visionnage");
-        brightness.setChecked(store.maxBrightness());
-        brightness.setPadding(0, dp(12), 0, dp(4));
-        brightness.setOnCheckedChangeListener((buttonView, isChecked) ->
-                store.setMaxBrightness(isChecked));
-        layout.addView(brightness);
-
-        layout.addView(settingsLabel("Format de date"));
-        String[] patterns = {"d MMM yyyy", "dd/MM/yyyy", "yyyy-MM-dd"};
-        String[] patternLabels = {"30 déc. 2026", "30/12/2026", "2026-12-30"};
-        Spinner dateSpinner = new Spinner(this);
-        ArrayAdapter<String> dateAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, patternLabels);
-        dateAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        dateSpinner.setAdapter(dateAdapter);
-        for (int i = 0; i < patterns.length; i++) {
-            if (patterns[i].equals(store.datePattern())) dateSpinner.setSelection(i);
-        }
-        dateSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                store.setDatePattern(patterns[position]);
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        layout.addView(dateSpinner);
-
-        if (hasPartialPermission()) {
-            Button more = makeButton("Choisir d'autres photos autorisées", false);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, dp(14), 0, dp(4));
-            more.setLayoutParams(params);
-            more.setOnClickListener(v -> requestMediaPermissions());
-            layout.addView(more);
-        }
-        if (!hasAnyMediaPermission() && permissionAsked) {
-            Button openSettings = makeButton("Ouvrir les réglages de l'application", false);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, dp(14), 0, dp(4));
-            openSettings.setLayoutParams(params);
-            openSettings.setOnClickListener(v -> {
-                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(intent);
-            });
-            layout.addView(openSettings);
-        }
-
-        layout.addView(settingsLabel("Mise à jour"));
-        TextView currentVersion = new TextView(this);
-        currentVersion.setText("Version installée : " + installedVersionName());
-        currentVersion.setTextColor(theme.muted);
-        currentVersion.setTextSize(13);
-        layout.addView(currentVersion);
-        Button checkUpdate = makeButton("Rechercher une mise à jour", true);
-        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        updateParams.setMargins(0, dp(8), 0, dp(4));
-        checkUpdate.setLayoutParams(updateParams);
-        checkUpdate.setOnClickListener(v -> checkForUpdate(true));
-        layout.addView(checkUpdate);
-
-        TextView about = new TextView(this);
-        about.setText("Super Gallery " + installedVersionName()
-                + " — galerie hors ligne, sans publicité ; Internet sert "
-                + "uniquement à vérifier les mises à jour sur GitHub. "
-                + "Pincez la grille pour changer le nombre de colonnes. "
-                + "Appui long sur un média : sélection multiple. "
-                + "Appui long sur un album : épingler, couverture.");
-        about.setTextColor(theme.muted);
-        about.setTextSize(12);
-        about.setPadding(0, dp(14), 0, dp(8));
-        layout.addView(about);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Réglages")
-                .setView(layout)
-                .setPositiveButton("Fermer", null)
-                .show();
-    }
-
-    private TextView settingsLabel(String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextColor(theme.text);
-        label.setTextSize(15);
-        label.setPadding(0, dp(12), 0, dp(2));
-        return label;
-    }
-
     @Override
     public void onBackPressed() {
         if (!selection.isEmpty()) {
+            pendingNewAlbum = null;
             clearSelection();
-        } else if (pickingCoverForAlbumId != null || currentAlbumId != null) {
-            pickingCoverForAlbumId = null;
-            currentAlbumId = null;
-            refresh();
+        } else if (screen == SCR_SESSION) {
+            exitSession();
+        } else if (screen == SCR_REVIEW) {
+            if (reviewFromSession && session != null && !session.isFinished()) {
+                showScreen(SCR_SESSION, false);
+            } else if (reviewFromSession) {
+                session = null;
+                showScreen(SCR_CLEAN, true);
+            } else {
+                showScreen(SCR_GROUPS, false);
+            }
+        } else if (screen == SCR_GROUPS || screen == SCR_CLEAN) {
+            showScreen(SCR_PHOTOS, true);
+        } else if (screen == SCR_LIST) {
+            goBackFromList();
+        } else if (screen != SCR_PHOTOS) {
+            showScreen(SCR_PHOTOS, true);
         } else {
             super.onBackPressed();
-        }
-    }
-
-    private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-    }
-
-    // ---- Adaptateurs ------------------------------------------------------------
-    private class MediaAdapter extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return displayed.size();
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return displayed.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            FrameLayout cell;
-            ImageView image;
-            TextView badge;
-            View checkOverlay;
-            if (convertView instanceof FrameLayout) {
-                cell = (FrameLayout) convertView;
-                image = (ImageView) cell.getChildAt(0);
-                badge = (TextView) cell.getChildAt(1);
-                checkOverlay = cell.getChildAt(2);
-            } else {
-                cell = new FrameLayout(MainActivity.this);
-                image = new ImageView(MainActivity.this);
-                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                image.setBackgroundColor(theme.surface);
-                cell.addView(image, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                badge = new TextView(MainActivity.this);
-                badge.setTextColor(Color.WHITE);
-                badge.setTextSize(11);
-                badge.setBackgroundColor(0x88000000);
-                badge.setPadding(dp(5), dp(1), dp(5), dp(1));
-                FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT);
-                badgeParams.gravity = Gravity.BOTTOM | Gravity.END;
-                badgeParams.setMargins(0, 0, dp(4), dp(4));
-                cell.addView(badge, badgeParams);
-                checkOverlay = new View(MainActivity.this);
-                cell.addView(checkOverlay, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-            }
-            int columns = Math.max(1, gridView.getNumColumns());
-            int cellSize = parent.getWidth() > 0
-                    ? (parent.getWidth() - dp(4)) / columns : dp(120);
-            cell.setLayoutParams(new GridView.LayoutParams(
-                    GridView.LayoutParams.MATCH_PARENT, cellSize));
-
-            MediaItem item = displayed.get(position);
-            ThumbLoader.get(MainActivity.this).load(item.uri, image, 360);
-            if (item.isVideo) {
-                badge.setVisibility(View.VISIBLE);
-                badge.setText("▶ " + MediaLogic.formatDuration(item.durationMs));
-            } else if (store.isFavorite(item.uri)) {
-                badge.setVisibility(View.VISIBLE);
-                badge.setText("★");
-            } else {
-                badge.setVisibility(View.GONE);
-            }
-            boolean selected = selection.contains(item.uri);
-            checkOverlay.setBackgroundColor(selected
-                    ? (theme.accent & 0x00FFFFFF) | 0x66000000
-                    : Color.TRANSPARENT);
-            return cell;
-        }
-    }
-
-    private class AlbumAdapter extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return displayedAlbums.size();
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return displayedAlbums.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            LinearLayout row;
-            ImageView cover;
-            TextView name;
-            TextView count;
-            if (convertView instanceof LinearLayout) {
-                row = (LinearLayout) convertView;
-                cover = (ImageView) row.getChildAt(0);
-                LinearLayout texts = (LinearLayout) row.getChildAt(1);
-                name = (TextView) texts.getChildAt(0);
-                count = (TextView) texts.getChildAt(1);
-            } else {
-                row = new LinearLayout(MainActivity.this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(16), dp(8), dp(16), dp(8));
-                cover = new ImageView(MainActivity.this);
-                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                cover.setBackgroundColor(theme.surface);
-                row.addView(cover, new LinearLayout.LayoutParams(dp(64), dp(64)));
-                LinearLayout texts = new LinearLayout(MainActivity.this);
-                texts.setOrientation(LinearLayout.VERTICAL);
-                texts.setPadding(dp(14), 0, 0, 0);
-                name = new TextView(MainActivity.this);
-                name.setTextSize(17);
-                name.setTextColor(theme.text);
-                count = new TextView(MainActivity.this);
-                count.setTextSize(13);
-                count.setTextColor(theme.muted);
-                texts.addView(name);
-                texts.addView(count);
-                row.addView(texts);
-            }
-            MediaStoreHelper.Album album = displayedAlbums.get(position);
-            Map<String, String> covers = store.albumCovers();
-            String coverUri = covers.get(album.bucketId);
-            if (coverUri == null) coverUri = album.coverUri;
-            if (coverUri != null) {
-                ThumbLoader.get(MainActivity.this).load(coverUri, cover, 240);
-            }
-            name.setText((store.isPinned(album.bucketId) ? "📌 " : "") + album.name);
-            count.setText(album.count + " élément" + (album.count > 1 ? "s" : ""));
-            return row;
         }
     }
 }

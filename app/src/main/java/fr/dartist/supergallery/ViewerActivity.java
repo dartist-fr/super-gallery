@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -146,6 +147,17 @@ public class ViewerActivity extends Activity {
 
         root.addView(topBar);
 
+        // Insets système : la barre du haut ne passe jamais sous l'heure.
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int top = insets.getSystemWindowInsetTop();
+            int bottom = insets.getSystemWindowInsetBottom();
+            view.setPadding(0, top, 0, bottom);
+            return insets;
+        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+
         content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -266,22 +278,34 @@ public class ViewerActivity extends Activity {
         navParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         content.addView(nav, navParams);
 
-        final long resume = store.videoPosition(item.uri);
+        final long resume = store.resumeVideo() ? store.videoPosition(item.uri) : 0;
         videoView.setOnPreparedListener(mp -> {
             if (resume > 0 && resume < mp.getDuration() - 2000) {
                 videoView.seekTo((int) resume);
                 toast("Reprise à " + MediaLogic.formatDuration(resume));
             }
-            videoView.start();
-            videoPlaying = true;
-            playButton.setText("⏸");
+            if (store.autoplayVideo()) {
+                videoView.start();
+                videoPlaying = true;
+                playButton.setText("⏸");
+            } else {
+                videoPlaying = false;
+                playButton.setText("▶");
+            }
             handler.removeCallbacks(seekUpdater);
             handler.post(seekUpdater);
         });
         videoView.setOnCompletionListener(mp -> {
-            videoPlaying = false;
-            playButton.setText("▶");
             store.setVideoPosition(item.uri, 0);
+            if (store.repeatVideo()) {
+                videoView.seekTo(0);
+                videoView.start();
+                videoPlaying = true;
+                playButton.setText("⏸");
+            } else {
+                videoPlaying = false;
+                playButton.setText("▶");
+            }
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
             toast("Impossible de lire cette vidéo");
@@ -297,9 +321,14 @@ public class ViewerActivity extends Activity {
             playButton.setText("▶");
             saveVideoPosition();
         } else {
-            videoView.start();
-            videoPlaying = true;
-            playButton.setText("⏸");
+            if (store.autoplayVideo()) {
+                videoView.start();
+                videoPlaying = true;
+                playButton.setText("⏸");
+            } else {
+                videoPlaying = false;
+                playButton.setText("▶");
+            }
         }
     }
 

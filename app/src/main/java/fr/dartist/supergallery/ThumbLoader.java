@@ -87,6 +87,15 @@ public final class ThumbLoader {
         }
     }
 
+    /** Taille du cache mémoire des miniatures, en octets. */
+    public long cacheBytes() {
+        return cache.size() * 1024L;
+    }
+
+    public void clearCache() {
+        cache.evictAll();
+    }
+
     /** Décode une photo en pleine taille raisonnable pour la visionneuse. */
     public static Bitmap decodeFull(Context context, String uriString, int maxPx) {
         try {
