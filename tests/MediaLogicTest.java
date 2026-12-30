@@ -1,4 +1,7 @@
 import fr.dartist.supergallery.CleanLogic;
+import fr.dartist.supergallery.CrashLogic;
+import fr.dartist.supergallery.LightCraftLogic;
+import fr.dartist.supergallery.VideoEditLogic;
 import fr.dartist.supergallery.EditLogic;
 import fr.dartist.supergallery.MediaItem;
 import fr.dartist.supergallery.SwipeSession;
@@ -22,7 +25,10 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/EditLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -385,8 +391,8 @@ public class MediaLogicTest {
                 {12000, 9000}, {3000, 4000}};
         for (int[] dim : extremes) {
             int sample = PerfLogic.sharpSampleSize(dim[0], dim[1], 1080, 2400);
-            check(PerfLogic.decodedBytes(dim[0], dim[1], sample) <= 16_000_000L,
-                    "plafond 16 Mo " + dim[0] + "x" + dim[1]);
+            check(PerfLogic.decodedBytes(dim[0], dim[1], sample) <= PerfLogic.SHARP_MAX_BYTES,
+                    "plafond courante " + dim[0] + "x" + dim[1]);
         }
         // Jours fusionnés même si la liste est imparfaitement triée.
         List<MediaItem> unsorted = new ArrayList<>();
@@ -470,6 +476,132 @@ public class MediaLogicTest {
                 "animations désactivées = accrochage immédiat");
         check(PagerLogic.settleDuration(-1128, -1128, 1080, true) == 0,
                 "déjà à la cible = aucune animation");
+
+
+        // ---- Anti-crash visionneuse (0.4.2) ----
+        // Plafonds courante / voisine et dimension texture.
+        int neighbor = PerfLogic.sharpSampleSize(3000, 4000, 1080, 2400,
+                PerfLogic.NEIGHBOR_MAX_BYTES);
+        check(PerfLogic.decodedBytes(3000, 4000, neighbor)
+                <= PerfLogic.NEIGHBOR_MAX_BYTES, "voisine plafonnée 4 Mo");
+        check(neighbor > PerfLogic.sharpSampleSize(3000, 4000, 1080, 2400),
+                "voisine plus légère que la courante");
+        int pano = PerfLogic.sharpSampleSize(20000, 500, 1080, 2400);
+        check(20000 / pano <= PerfLogic.MAX_BITMAP_DIMENSION,
+                "panorama sous la limite texture");
+        int longShot = PerfLogic.sharpSampleSize(1080, 30000, 1080, 2400);
+        check(30000 / longShot <= PerfLogic.MAX_BITMAP_DIMENSION,
+                "capture longue sous la limite texture");
+        check(PerfLogic.sampleSizeForCap(0, 0, 1, 1000, 100) == 1,
+                "dimensions nulles sans boucle");
+        check(PerfLogic.sampleSizeForCap(100000, 100000, 1, 1, 1) <= 65536,
+                "plafond extrême borné");
+        check(PerfLogic.retrySampleSize(2, 1) == 4, "repli OOM moitié");
+        check(PerfLogic.retrySampleSize(2, 3) == 16, "replis OOM successifs");
+        check(PerfLogic.retrySampleSize(0, 0) == 1, "repli échantillon nul borné");
+        // Gardes index / position vidéo.
+        check(PerfLogic.clampIndex(5, 3) == 2, "index trop grand borné");
+        check(PerfLogic.clampIndex(-2, 3) == 0, "index négatif borné");
+        check(PerfLogic.clampIndex(0, 0) == -1, "liste vide sans index");
+        check(PerfLogic.clampSeek(5000, 3000) == 3000, "seek borné à la durée");
+        check(PerfLogic.clampSeek(-100, 3000) == 0, "seek négatif borné");
+        check(PerfLogic.clampSeek(100, 0) == 0, "durée inconnue seek zéro");
+        // Journal de crash : 3 derniers, borné, sans nom de fichier.
+        String journal = "";
+        for (int i = 1; i <= 5; i++) {
+            journal = CrashLogic.appendEntry(journal, "crash " + i);
+        }
+        check(CrashLogic.splitEntries(journal).size() == 3,
+                "journal garde 3 crashs");
+        check(journal.contains("crash 5") && !journal.contains("crash 2"),
+                "journal garde les plus récents");
+        check(CrashLogic.boundEntry("x".repeat(30000)).length()
+                < 21000, "entrée journal bornée");
+        String ctx = CrashLogic.contextLine("visionneuse", true,
+                3840, 2160, 123456, "video/mp4");
+        check(ctx.contains("vidéo") && ctx.contains("3840x2160"),
+                "contexte crash type et dimensions");
+        check(!ctx.contains("content://") && !ctx.contains(".mp4 "),
+                "contexte crash sans URI ni nom");
+        check(CrashLogic.splitEntries(null).isEmpty(),
+                "journal absent sans crash");
+        check(FeedbackLogic.isImportant("Impossible de lire cette vidéo"),
+                "erreur vidéo : encadré, pas de crash");
+        check(FeedbackLogic.isImportant("Impossible d'ouvrir ce média"),
+                "ouverture impossible : encadré");
+
+
+        // ---- Éditeur vidéo (0.4.2) ----
+        long[] trim = VideoEditLogic.clampTrim(70_000, 10_000, 45_000);
+        check(trim[0] == 10_000 && trim[1] == 45_000, "coupe vidéo bornée");
+        check(VideoEditLogic.clampTrim(70_000, 69_900, 70_000)[1]
+                - VideoEditLogic.clampTrim(70_000, 69_900, 70_000)[0] >= 500,
+                "coupe vidéo minimum 0,5 s");
+        check(VideoEditLogic.clampStart(70_000, 50_000, 45_000) == 44_500,
+                "début vidéo avant la fin");
+        check(VideoEditLogic.clampEnd(70_000, 10_000, 5_000) == 10_500,
+                "fin vidéo après le début");
+        check(VideoEditLogic.outputDurationMs(10_000, 40_000, 2.0) == 15_000,
+                "vitesse 2x divise la durée");
+        check(VideoEditLogic.outputDurationMs(10_000, 40_000, 0.5) == 60_000,
+                "vitesse 0,5x double la durée");
+        check(VideoEditLogic.scaleTimestampUs(20_000_000L, 10_000_000L, 2.0)
+                == 5_000_000L, "timestamps vidéo à l'échelle");
+        check(VideoEditLogic.audioKept(false, 1.0), "son gardé à vitesse 1");
+        check(!VideoEditLogic.audioKept(false, 1.5), "son retiré hors vitesse 1");
+        check(!VideoEditLogic.audioKept(true, 1.0), "son coupé demandé");
+        check(VideoEditLogic.combineRotation(90, 90) == 180, "rotation vidéo cumulée");
+        check(VideoEditLogic.editedVideoName("clip.mp4").contains("modifié"),
+                "nom copie vidéo");
+        check(VideoEditLogic.validate(70_000, 10_000, 45_000, 1.0, 0) == null,
+                "coupe vidéo valide");
+        check(VideoEditLogic.frameTimes(70_000, 8).length == 8,
+                "miniatures timeline vidéo");
+
+        // ---- Retouche type LightCraft (0.4.2, originale) ----
+        int[] identityLut = LightCraftLogic.curveLut(
+                LightCraftLogic.identityCurvePoints());
+        check(identityLut[0] == 0 && identityLut[128] == 128
+                && identityLut[255] == 255, "courbe identité");
+        int[] liftedLut = LightCraftLogic.curveLut(new float[][]{
+                {0f, 0.1f}, {0.25f, 0.4f}, {0.5f, 0.6f},
+                {0.75f, 0.8f}, {1f, 1f}});
+        boolean monotone = true;
+        for (int i = 1; i < 256; i++) {
+            if (liftedLut[i] < liftedLut[i - 1]) monotone = false;
+        }
+        check(monotone, "courbe des tons monotone");
+        check(liftedLut[64] > 64, "courbe relève les ombres");
+        int[] neutralPixel = LightCraftLogic.applyAllPixel(120, 80, 40,
+                identityLut, LightCraftLogic.neutralMixer(),
+                LightCraftLogic.neutralGrading());
+        check(neutralPixel[0] == 120 && neutralPixel[1] == 80
+                && neutralPixel[2] == 40, "mixeur/étalonnage neutres = identité");
+        float[][] mixer = LightCraftLogic.neutralMixer();
+        mixer[LightCraftLogic.BAND_RED][LightCraftLogic.MIX_SATURATION] = -1f;
+        int[] desatRed = LightCraftLogic.applyMixerPixel(220, 40, 40, mixer);
+        check(desatRed[1] > 40 && desatRed[0] - desatRed[1] < 180,
+                "mixeur désature les rouges");
+        float[][] grading = LightCraftLogic.neutralGrading();
+        grading[LightCraftLogic.ZONE_SHADOWS][LightCraftLogic.GRADE_HUE] = 220f;
+        grading[LightCraftLogic.ZONE_SHADOWS][LightCraftLogic.GRADE_STRENGTH] = 0.8f;
+        int[] graded = LightCraftLogic.applyGradingPixel(30, 30, 30, grading);
+        check(graded[2] > graded[0], "étalonnage ombres bleutées");
+        check(LightCraftLogic.PRESET_NAMES.length >= 6, "préréglages nommés");
+        float[] presetZero = LightCraftLogic.blendPreset(0, 0f);
+        boolean allZero = true;
+        for (float v : presetZero) if (v != 0f) allZero = false;
+        check(allZero, "préréglage intensité 0 = neutre");
+        check(LightCraftLogic.radialMaskWeight(0.5f, 0.5f, 0.5f, 0.5f,
+                0.45f, 0.35f) == 1f, "masque radial plein au centre");
+        check(LightCraftLogic.radialMaskWeight(0f, 0f, 0.5f, 0.5f,
+                0.45f, 0.35f) == 0f, "masque radial nul au coin");
+        check(LightCraftLogic.linearMaskWeight(0.1f, 0.5f, 0f, 0.5f, 0.4f)
+                > LightCraftLogic.linearMaskWeight(0.9f, 0.5f, 0f, 0.5f, 0.4f),
+                "masque linéaire dégradé");
+        int[] exposed = LightCraftLogic.applyLocalExposurePixel(
+                100, 100, 100, 1f, 1f);
+        check(exposed[0] == 200, "exposition locale +1 diaphragme");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
