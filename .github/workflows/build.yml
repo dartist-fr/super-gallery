@@ -23,6 +23,21 @@ jobs:
       # L'artefact CI est signé avec une clé de développement générée à la
       # volée : sa signature diffère de l'APK de release signé localement,
       # il sert à vérifier que le code compile.
+      - name: Tests logique JVM
+        run: |
+          mkdir -p /tmp/sg-test
+          javac -encoding UTF-8 -d /tmp/sg-test \
+            app/src/main/java/fr/dartist/supergallery/MediaItem.java \
+            app/src/main/java/fr/dartist/supergallery/MediaLogic.java \
+            app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
+            app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
+            app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
+            app/src/main/java/fr/dartist/supergallery/EditLogic.java \
+            app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
+            app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
+            tests/MediaLogicTest.java
+          java -cp /tmp/sg-test MediaLogicTest
+
       - name: Compiler avec build.sh
         run: |
           chmod +x build.sh
@@ -32,5 +47,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Super-Gallery-APK
-          path: build/Super-Gallery-0_3_2.apk
+          path: build/Super-Gallery-0_4_0.apk
           if-no-files-found: error
