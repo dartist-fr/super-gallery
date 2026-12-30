@@ -3,6 +3,7 @@ import fr.dartist.supergallery.EditLogic;
 import fr.dartist.supergallery.MediaItem;
 import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
+import fr.dartist.supergallery.FeedbackLogic;
 import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 
@@ -18,7 +19,8 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
  *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/EditLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -338,6 +340,28 @@ public class MediaLogicTest {
                 "pleine résolution 48 Mo (avant)");
         check(PerfLogic.sharpSampleSize(1080, 2400, 1080, 2400) == 1,
                 "capture d'écran à taille écran non réduite");
+
+        // Retours d'action sans encart flottant (0.3.2) : les succès se
+        // voient dans l'écran, seules les erreurs ouvrent un encadré.
+        check(!FeedbackLogic.isImportant("Retiré des favoris"),
+                "favori : pas d'encart, le cœur le montre");
+        check(!FeedbackLogic.isImportant("Ajouté aux favoris"),
+                "favori ajouté : pas d'encart");
+        check(!FeedbackLogic.isImportant("Copie en cours…"),
+                "progression : pas d'encart");
+        check(!FeedbackLogic.isImportant("3 copié(s) dans Camera"),
+                "succès copie : pas d'encart");
+        check(!FeedbackLogic.isImportant("Suppression annulée, rien n'a été effacé"),
+                "annulation par l'utilisateur : pas d'encadré");
+        check(FeedbackLogic.isImportant("Échec de la copie : l'original est intact"),
+                "échec : encadré");
+        check(FeedbackLogic.isImportant("Code PIN incorrect"),
+                "PIN incorrect : encadré");
+        check(FeedbackLogic.isImportant("Aucun doublon : aucune taille en double"),
+                "résultat de scan : encadré");
+        check(FeedbackLogic.isImportant("Nom d'album vide"),
+                "saisie vide : encadré");
+        check(!FeedbackLogic.isImportant(null), "message nul sans encadré");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
