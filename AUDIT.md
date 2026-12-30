@@ -1,4 +1,4 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -7,7 +7,9 @@ en 0.4.1 (retour utilisateur : aucune animation de droite à gauche sur
 une photo), puis durcissement anti-crash en 0.4.2 (retour appareil :
 crashs encore à l'ouverture de photos et de vidéos), puis sélection
 multiple refaite en 0.4.3 d'après une capture de la référence
-(cercle de jour, voile + coche, panneau bas flottant). Code et assets
+(cercle de jour, voile + coche, panneau bas flottant), puis test
+complet en 0.4.4 après le bug du favori retiré restant affiché
+(cause : cache favoris par écran ; rapport dans TESTS.md). Code et assets
 originaux, interface en
 français, tout débloqué sans publicité ni écran « Pro ».
 

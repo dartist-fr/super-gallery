@@ -18,8 +18,20 @@ copie même album sans réencodage), retouche photo en panneaux
 inspirée LightCraft (courbe, mixeur 8 couleurs, étalonnage, masques
 radial/linéaire, préréglages) et anti-crash visionneuse, **0.4.3**
 sélection multiple comme la capture (cercle de jour, voile + coche
-blanche, panneau bas flottant, glisser en plage). Tout est débloqué, sans
+blanche, panneau bas flottant, glisser en plage), **0.4.4**
+favori retiré corrigé (cache partagé) et test complet avec
+corrections (voir TESTS.md). Tout est débloqué, sans
 publicité ni badge « Pro ».
+
+## Fait en 0.4.4
+
+- Favori : caches partagés/verrouillés entre écrans, retrait
+  immédiat de la liste Favoris, FavoritesLogic testée.
+- Test complet (TESTS.md) : bugs prouvés corrigés dans Photos,
+  sélection, Super Delete, visionneuse, éditeurs photo/vidéo,
+  coffre, PIN, IA, retours, journal de crash, mise à jour.
+  Suspects non prouvés listés sans correction au hasard.
+- Tests JVM 250 vérifications.
 
 ## Fait en 0.4.3
 

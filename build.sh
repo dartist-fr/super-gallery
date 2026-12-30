@@ -5,7 +5,7 @@
 #
 # Prérequis : JDK 17 (JAVA_HOME) et SDK Android (ANDROID_HOME ou
 # ANDROID_SDK_ROOT) avec une plateforme et des build-tools récents.
-# Produit : build/Super-Gallery-0_4_3.apk
+# Produit : build/Super-Gallery-0_4_4.apk
 #
 # Signature : clé stable conservée HORS du dépôt pour que chaque version
 # s'installe par-dessus la précédente. Emplacement choisi par
@@ -16,12 +16,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="0.4.3"
-VERSION_CODE=10
+VERSION_NAME="0.4.4"
+VERSION_CODE=11
 MIN_SDK=26
 TARGET_SDK=35
 PACKAGE="fr.dartist.supergallery"
-APK_NAME="Super-Gallery-0_4_3.apk"
+APK_NAME="Super-Gallery-0_4_4.apk"
 
 JAVA_HOME="${JAVA_HOME:?Définis JAVA_HOME vers un JDK 17}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -56,7 +56,7 @@ find app/src/main/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 "$BT/d8" --lib "$ANDROID_JAR" --min-api "$MIN_SDK" --output "$OUT/dex" \
   $(find "$OUT/classes" -name '*.class')
 cp "$OUT/unsigned.apk" "$OUT/with-dex.apk"
-(cd "$OUT/dex" && zip -q ../with-dex.apk classes.dex)
+(cd "$OUT/dex" && zip -q ../with-dex.apk classes*.dex)
 "$BT/zipalign" -f 4 "$OUT/with-dex.apk" "$OUT/aligned.apk"
 
 KEYSTORE="${SUPER_GALLERY_KEYSTORE:-}"

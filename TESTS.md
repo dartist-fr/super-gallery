@@ -1,0 +1,143 @@
+# Test complet Super Gallery — 0.4.4
+
+Test demandé après le retour appareil : « quand j'enlève un favori, il
+ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
+corrige les potentiels bugs ».
+
+Méthode : relecture systématique du code de chaque écran et action
+(Photos pagination/tri/pincement/sélection/cercle de jour/plage,
+Albums, Recherche IA, Réglages, Super Delete session/vérification/
+doublons/similaires, visionneuse pager/zoom/vidéo/menu/infos,
+éditeur photo, éditeur vidéo, coffre PIN/empreinte, encadrés, retour
+arrière, rotation, arrière-plan, permissions, bibliothèque vide,
+média disparu), en trois périmètres parallèles, puis correction des
+bugs **prouvés par le code** et tests JVM de régression (250
+vérifications). Aucun test sur l'appareil côté développement : le
+geste réel, le rendu et les dialogues système restent à confirmer
+sur le Pixel.
+
+## Bug favori — cause et correction
+
+Chaque activité créait son propre `Store` avec son **propre cache
+mémoire** des favoris. Retirer un favori dans la visionneuse mettait
+à jour les préférences et le cache de la visionneuse, mais l'écran
+principal relisait son ancienne copie : la liste Favoris affichait
+encore le média retiré, et une bascule ultérieure depuis l'écran
+principal pouvait le ressusciter. Les caches favoris et albums
+épinglés sont désormais **statiques et verrouillés** (partagés par
+toutes les instances du processus), mutations via `FavoritesLogic`
+testée. Ajout symétrique, sélection multiple, cœur Super Delete et
+compteur passent par le même chemin.
+
+## Bugs prouvés corrigés en 0.4.4
+
+- **Retour caméra/visionneuse/éditeur** : aucune relecture
+  MediaStore, nouvelle photo/copie/renommage/suppression externe
+  invisibles jusqu'au redémarrage. Relecture en arrière-plan au
+  retour (affichage courant conservé pendant ce temps).
+- **Demandes de chargement perdues** pendant une page ou le
+  chargement complet (albums partiels, média supprimé encore
+  affiché) : drapeaux honorés dans tous les callbacks.
+- **Double ouverture visionneuse sur le mauvais média** : le garde
+  anti-double-tap est testé avant d'écrire la liste affichée
+  (Photos, groupes, coffre).
+- **Annuler le dialogue système de corbeille** effaçait quand même
+  la sélection : elle est maintenant gardée.
+- **Sélection en double** si une URI était dans deux listes :
+  déduplication par URI. **Déplacer vers le même album** créait un
+  doublon : refus explicite. **Choix d'album** : liste capturée à
+  l'ouverture du dialogue.
+- **Super Delete** : annuler/sortir/vérifier pendant l'animation de
+  décision pouvait appliquer la décision au mauvais média ;
+  médias épargnés en vérification non marqués triés (ils
+  revenaient à trier) : corrigés.
+- **Visionneuse** : pause pendant l'accrochage vers une vidéo =
+  écran incohérent au retour ; position vidéo sauvegardée sur le
+  mauvais média après saut lointain ; retrait du mauvais média
+  après copie coffre/déplacement asynchrone (le callback retire
+  maintenant le média visé) ; poster vidéo figé après pause en
+  plein glissement ; animation de dégel retirant le poster d'une
+  autre vidéo.
+- **Éditeur vidéo depuis le coffre/corbeille** : l'export
+  réapparaissait dans la galerie en contournant le coffre. Mêmes
+  gardes que l'éditeur photo. **Orientation fausse** si on
+  enregistrait avant l'arrivée des métadonnées : orientation
+  publiée avant les miniatures et enregistrement bloqué tant
+  qu'elle n'est pas connue. Double extraction d'image, minuteur
+  d'aperçu en pause, durée périmée : corrigés.
+- **Éditeur photo** : les préréglages n'appliquaient pas leurs
+  effets spatiaux (grain, vignette, netteté, clarté) ; « Remplacer
+  l'original » réduisait silencieusement les photos > 8000 px ou
+  > 16 MP (maintenant copie proposée, jamais de réduction
+  irréversible silencieuse) ; message faux pour les formats
+  non-JPEG ; réinitialisation incomplète ; ratio de recadrage hors
+  annuler/refaire.
+- **Coffre** : verrou partagé entre instances (copies concurrentes
+  se marchaient sur l'index) ; une lecture d'index ratée pouvait
+  réécrire un index vide et rendre tout le coffre invisible
+  (maintenant abandon sans écrire) ; synchronisation disque de
+  l'index et du fichier copié ; restauration Android 8/9 sans
+  crash.
+- **PIN** : hash vide acceptant n'importe quel PIN (fail-open),
+  itérations non bornées, persistance `apply()` : corrigés
+  (rejet, bornes, `commit()`).
+- **IA locale** : purge de l'index sur snapshot partiel (première
+  page) effaçant l'analyse du reste ; catégories périmées après
+  édition/renommage ; index écrasé par une lecture partielle.
+- **Retours silencieux** : « Trop d'essais » (verrouillage PIN),
+  « Restaurez d'abord… », erreurs en « … » étaient avalés sans
+  encadré.
+- **Journal de crash** : URI/chemins retirés des piles, écriture
+  atomique sous verrou. **Mise à jour** : crash Android 8/8.1 sur
+  `getLongVersionCode`. **Zoom** : saut de geste après pincement.
+  **Réglages** : libellés tri/filtre/grille périmés après choix.
+  **Libellé** favoris vide (« étoile » → cœur). **CI** : fichier de
+  test manquant. **build.sh** : `classes*.dex`.
+
+## Suspects restants (non prouvés, non « corrigés » au hasard)
+
+- Écrans ouverts avant la fin du chargement complet présentés
+  comme complets (compteurs partiels, session/scan sur un
+  sous-ensemble) ; pagination OFFSET instable si la bibliothèque
+  bouge entre pages ; anciennes données cliquables pendant un
+  rechargement ; exception MediaStore = bibliothèque tronquée
+  présentée complète.
+- Actions de sélection sans garde anti-double-tap complète
+  (double chooser/album/coffre possibles) ; actions
+  Partager/Copier/Déplacer/Favori proposées dans la corbeille ;
+  copie perdant la date de prise de vue, vidéos copiées vers
+  `Pictures/` ; sélection résiduelle entre écrans.
+- État vide opaque masquant recherche/en-têtes ; permission d'un
+  seul type de média silencieuse ; recherche sans état vide ;
+  couverture d'album périmée sans repli.
+- Super Delete : compteurs incluant les déjà-triés, liste de
+  vérification partagée session/groupes, libellés « copies » pour
+  les similaires, progression de scan, suppression directe sur le
+  fil UI avant Android 11.
+- Mort du processus : opérations coffre/déplacement en attente,
+  session et édition perdues (pas de persistance des URI en
+  attente ni de l'état d'édition) ; désactivation des protections
+  sans authentification ; retour arrière sans mémoire d'origine ;
+  thème système périmé sans recréation.
+- Visionneuse : photo corrompue = écran noir sans message ;
+  miniature périmée après remplacement (course d'invalidation) ;
+  tâches de décodage jetées = cellules blanches ; feuille d'infos
+  non rafraîchie après renommage.
+- Éditeur : fuites de bitmaps de vignettes, annuler « modifié »
+  au simple toucher de curseur, dimensions affichées vs
+  redressement, perte alpha/EXIF à l'export JPEG.
+- Vidéo : timestamps forcés monotones avec B-frames (copie
+  possiblement saccadée ; refuser casserait la plupart des
+  vidéos, réencodage = vague suivante), résumé « son conservé »
+  sans piste audio, annulation tardive ignorée.
+- Coffre non chiffré AES et schéma de déverrouillage absent
+  (déjà connus), catégories IA nature/animaux/nourriture
+  absentes (déjà connu).
+
+## Non testable sans l'appareil
+
+Geste de balayage et de sélection en plage au doigt, fluidité sur
+~11 000 médias, empreinte, dialogues système (corbeille, partage,
+permissions, installation), export vidéo réel avec les codecs de
+l'appareil, rendu exact vs captures, pincement de grille,
+comportement en permission partielle.

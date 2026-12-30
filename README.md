@@ -9,6 +9,28 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.4 — favori corrigé, test complet
+
+Retour appareil : un favori retiré restait dans la liste Favoris.
+Cause : chaque écran avait sa propre copie mémoire des favoris.
+Caches désormais partagés et verrouillés, retrait immédiat partout
+(visionneuse, sélection, Super Delete, compteur).
+
+Test complet de l'application (voir TESTS.md) et correction des
+bugs prouvés par le code : relecture MediaStore au retour
+caméra/visionneuse/éditeur, demandes de chargement perdues, double
+ouverture sur le mauvais média, annulation de corbeille gardant la
+sélection, décision Super Delete au mauvais média, médias épargnés
+marqués triés, visionneuse (pause pendant accrochage, position
+vidéo, retrait du média visé après copie coffre), éditeur vidéo
+bloqué depuis coffre/corbeille et orientation juste, éditeur photo
+(préréglages spatiaux appliqués, remplacement sans réduction
+silencieuse), coffre (verrou partagé, index jamais effacé sur
+lecture ratée, synchronisation disque), PIN sans fail-open, IA
+sans purge sur snapshot partiel, erreurs importantes plus jamais
+silencieuses, journal de crash assaini. Suspects restants listés
+honnêtement dans TESTS.md. Tests JVM : 250 vérifications.
+
 ## Version 0.4.3 — sélection multiple comme la capture
 
 Retour sur l'appareil avec capture de la référence : la sélection
