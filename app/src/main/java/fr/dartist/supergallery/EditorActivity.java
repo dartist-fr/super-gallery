@@ -1,8 +1,6 @@
 package fr.dartist.supergallery;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -30,7 +28,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -156,9 +153,7 @@ public class EditorActivity extends Activity {
                 : MediaHolder.items.get(Math.max(0,
                         Math.min(MediaHolder.index, MediaHolder.items.size() - 1)));
         if (item == null || item.isVideo) {
-            Toast.makeText(this, "L'éditeur concerne les photos",
-                    Toast.LENGTH_SHORT).show();
-            finish();
+            showFatal("L'éditeur concerne les photos");
             return;
         }
         buildUi();
@@ -167,9 +162,7 @@ public class EditorActivity extends Activity {
             runOnUiThread(() -> {
                 previewSource = bitmap;
                 if (bitmap == null) {
-                    Toast.makeText(this, "Impossible de charger cette photo",
-                            Toast.LENGTH_SHORT).show();
-                    finish();
+                    showFatal("Impossible de charger cette photo");
                     return;
                 }
                 updateDimensions();
@@ -177,6 +170,16 @@ public class EditorActivity extends Activity {
                 buildPanel();
             });
         }).start();
+    }
+
+    /** Erreur bloquante en joli encadré, puis fermeture à la validation. */
+    private void showFatal(String message) {
+        new NiceDialog.Builder(this)
+                .setTitle("Information")
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton("OK", (d, w) -> finish())
+                .show();
     }
 
     // ---- Interface ---------------------------------------------------------
@@ -652,7 +655,7 @@ public class EditorActivity extends Activity {
         EditText input = new EditText(this);
         input.setHint(emoji ? "Emoji" : "Votre texte");
         input.setSingleLine(true);
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(emoji ? "Emoji" : "Texte à placer")
                 .setMessage("Touchez ensuite la photo pour le placer.")
                 .setView(input)
@@ -667,7 +670,7 @@ public class EditorActivity extends Activity {
     private void askEmoji() {
         String[] emojis = {"😀", "😍", "😂", "🥳", "❤️", "🔥", "⭐", "👍",
                 "🎉", "🌸", "🐶", "🐱", "🍕", "⚽", "🎵", "✨"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Emoji à placer")
                 .setItems(emojis, (dialog, which) -> pendingText = emojis[which])
                 .show();
@@ -684,8 +687,7 @@ public class EditorActivity extends Activity {
 
     private void undo() {
         if (undoStack.isEmpty()) {
-            Toast.makeText(this, "Rien à annuler", Toast.LENGTH_SHORT).show();
-            return;
+            return; // Rien à annuler : l'état des boutons le montre déjà.
         }
         redoStack.add(state.copy());
         state = undoStack.remove(undoStack.size() - 1);
@@ -695,8 +697,7 @@ public class EditorActivity extends Activity {
 
     private void redo() {
         if (redoStack.isEmpty()) {
-            Toast.makeText(this, "Rien à refaire", Toast.LENGTH_SHORT).show();
-            return;
+            return; // Rien à refaire : l'état des boutons le montre déjà.
         }
         undoStack.add(state.copy());
         state = redoStack.remove(redoStack.size() - 1);
@@ -715,7 +716,7 @@ public class EditorActivity extends Activity {
             finish();
             return;
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Quitter sans enregistrer ?")
                 .setMessage("Les modifications non enregistrées seront perdues.")
                 .setNegativeButton("Continuer l'édition", null)
@@ -1036,7 +1037,7 @@ public class EditorActivity extends Activity {
 
     private void chooseSaveMode() {
         if (previewSource == null) return;
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Enregistrer")
                 .setItems(new String[]{
                         "Enregistrer une copie (recommandé)",
@@ -1044,7 +1045,7 @@ public class EditorActivity extends Activity {
                     if (which == 0) {
                         save(false);
                     } else {
-                        new AlertDialog.Builder(this)
+                        new NiceDialog.Builder(this)
                                 .setTitle("Remplacer l'original ?")
                                 .setMessage("« " + item.name + " » sera écrasé "
                                         + "par la version modifiée. Si Android "
@@ -1060,10 +1061,8 @@ public class EditorActivity extends Activity {
     }
 
     private void save(boolean replace) {
-        ProgressDialog progress = new ProgressDialog(this);
-        progress.setMessage("Enregistrement pleine résolution…");
-        progress.setCancelable(false);
-        progress.show();
+        NiceDialog progress = NiceDialog.showProgress(this, "Enregistrer",
+                "Enregistrement pleine résolution…");
         new Thread(() -> {
             Bitmap full = ThumbLoader.decodeSampled(this, item.uri, 8000, 8000, false);
             String result;
@@ -1080,7 +1079,7 @@ public class EditorActivity extends Activity {
                     if (!success) {
                         runOnUiThread(() -> {
                             progress.dismiss();
-                            new AlertDialog.Builder(this)
+                            new NiceDialog.Builder(this)
                                     .setTitle("Remplacement refusé")
                                     .setMessage("Android ne permet pas d'écraser "
                                             + "cette photo (elle vient d'une "
@@ -1108,7 +1107,8 @@ public class EditorActivity extends Activity {
             final boolean ok = success;
             runOnUiThread(() -> {
                 progress.dismiss();
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                // Succès : retour à la visionneuse. Échec : encadré.
+                NiceDialog.feedback(this, message);
                 if (ok) {
                     dirty = false;
                     finish();
@@ -1330,9 +1330,7 @@ public class EditorActivity extends Activity {
             if (tool == TOOL_TEXT || tool == TOOL_EMOJI) {
                 if (pendingText == null) {
                     undoStack.remove(undoStack.size() - 1);
-                    Toast.makeText(EditorActivity.this,
-                            "Choisissez d'abord le texte ou l'emoji",
-                            Toast.LENGTH_SHORT).show();
+                    // L'encadré de choix s'ouvre juste après, pas d'encart.
                     if (tool == TOOL_TEXT) askText(false);
                     else askEmoji();
                     return;

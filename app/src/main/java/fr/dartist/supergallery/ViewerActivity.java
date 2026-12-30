@@ -1,7 +1,6 @@
 package fr.dartist.supergallery;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -24,7 +23,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 import android.widget.VideoView;
 
 import java.io.InputStream;
@@ -689,7 +687,7 @@ public class ViewerActivity extends Activity {
             toast("La rotation concerne les photos");
             return;
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Pivoter de 90°")
                 .setItems(new String[]{
                         "Enregistrer une copie pivotée",
@@ -741,7 +739,7 @@ public class ViewerActivity extends Activity {
         input.setText(item.name);
         input.setSelection(item.name.length());
         input.setSingleLine(true);
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Renommer")
                 .setView(input)
                 .setNegativeButton("Annuler", null)
@@ -1007,7 +1005,7 @@ public class ViewerActivity extends Activity {
         MediaItem item = current();
         if (item == null) return;
         if (vault.isVaultItem(item)) {
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle("Restaurer hors du coffre ?")
                     .setMessage("« " + item.name + " » retournera dans "
                             + "l'album " + item.bucketName + " de la galerie.")
@@ -1025,7 +1023,7 @@ public class ViewerActivity extends Activity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Mettre au " + store.vaultName().toLowerCase(Locale.FRENCH)
                         + " ?")
                 .setMessage("« " + item.name + " » sera copié dans l'espace "
@@ -1077,7 +1075,7 @@ public class ViewerActivity extends Activity {
         MediaItem item = current();
         if (item == null) return;
         if (vault.isVaultItem(item)) {
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle("Supprimer du coffre ?")
                     .setMessage("« " + item.name + " » sera définitivement "
                             + "supprimé du coffre. Il n'existe plus ailleurs.")
@@ -1118,7 +1116,7 @@ public class ViewerActivity extends Activity {
                 }
                 String[] names = new String[albums.size()];
                 for (int i = 0; i < albums.size(); i++) names[i] = albums.get(i).name;
-                new AlertDialog.Builder(this)
+                new NiceDialog.Builder(this)
                         .setTitle(move ? "Déplacer vers…" : "Copier vers…")
                         .setItems(names, (dialog, which) -> {
                             MediaStoreHelper.Album target = albums.get(which);
@@ -1160,7 +1158,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void confirmPermanentDelete(MediaItem item) {
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Supprimer définitivement ?")
                 .setMessage("« " + item.name + " » sera effacé pour de bon.")
                 .setNegativeButton("Annuler", null)
@@ -1177,7 +1175,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void confirmDirectDelete(MediaItem item) {
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Supprimer ?")
                 .setMessage("« " + item.name + " » sera supprimé. "
                         + "Cette version d'Android n'a pas de corbeille MediaStore.")
@@ -1321,7 +1319,8 @@ public class ViewerActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    /** Plus d'encart flottant : succès visibles dans l'écran, erreurs en encadré. */
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        NiceDialog.feedback(this, message);
     }
 }

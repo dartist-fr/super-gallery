@@ -2,7 +2,6 @@ package fr.dartist.supergallery;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -51,7 +50,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.AbsListView;
-import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -441,8 +439,9 @@ public class MainActivity extends Activity {
         return header;
     }
 
+    /** Plus d'encart flottant : succès visibles dans l'écran, erreurs en encadré. */
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        NiceDialog.feedback(this, message);
     }
 
     // ---- Construction générale ---------------------------------------------
@@ -678,7 +677,7 @@ public class MainActivity extends Activity {
                 "Récemment supprimés",
                 "Ouvrir l'appareil photo",
         };
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Photos")
                 .setItems(options, (dialog, which) -> {
                     switch (which) {
@@ -704,7 +703,7 @@ public class MainActivity extends Activity {
 
     private void chooseSort() {
         String[] labels = {"Date (récentes d'abord)", "Nom", "Taille (grosses d'abord)"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Trier par")
                 .setSingleChoiceItems(labels, store.sortMode(), (dialog, which) -> {
                     store.setSortMode(which);
@@ -716,7 +715,7 @@ public class MainActivity extends Activity {
 
     private void chooseFilter() {
         String[] labels = {"Photos et vidéos", "Photos seulement", "Vidéos seulement"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Filtrer les médias")
                 .setSingleChoiceItems(labels, store.mediaFilter(), (dialog, which) -> {
                     store.setMediaFilter(which);
@@ -729,7 +728,7 @@ public class MainActivity extends Activity {
     private void chooseGridSize() {
         String[] labels = {"2 colonnes", "3 colonnes", "4 colonnes",
                 "5 colonnes", "6 colonnes"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Taille de la grille")
                 .setSingleChoiceItems(labels, store.gridColumns() - 2, (dialog, which) -> {
                     store.setGridColumns(which + 2);
@@ -741,7 +740,7 @@ public class MainActivity extends Activity {
 
     private void openCamera() {
         String[] labels = {"Prendre une photo", "Filmer une vidéo"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Appareil photo")
                 .setItems(labels, (dialog, which) -> {
                     Intent intent = new Intent(which == 0
@@ -1099,7 +1098,7 @@ public class MainActivity extends Activity {
 
     private void chooseAlbumSort() {
         String[] labels = {"Nom", "Nombre d'éléments", "Récents d'abord"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Trier les albums")
                 .setSingleChoiceItems(labels, store.albumSort(), (dialog, which) -> {
                     store.setAlbumSort(which);
@@ -1117,7 +1116,7 @@ public class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setHint("Nom du nouvel album");
         input.setSingleLine(true);
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Créer un album")
                 .setMessage("Nommez l'album, puis choisissez les photos à y mettre "
                         + "(appui long pour sélectionner).")
@@ -1256,7 +1255,7 @@ public class MainActivity extends Activity {
                 "Couverture automatique",
                 "Mettre l'album au coffre"
         };
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(album.name)
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
@@ -1348,7 +1347,7 @@ public class MainActivity extends Activity {
             options.add("Tout restaurer");
             options.add("Tout supprimer définitivement");
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(listTitle.getText())
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     String choice = options.get(which);
@@ -1373,7 +1372,7 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteAllTrash() {
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Vider la corbeille ?")
                 .setMessage(displayedList.size()
                         + " élément(s) seront effacés définitivement.")
@@ -1858,7 +1857,7 @@ public class MainActivity extends Activity {
                 toast("Corbeille indisponible");
             }
         } else {
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle("Supprimer " + items.size() + " élément(s) ?")
                     .setMessage("Cette version d'Android n'a pas de corbeille MediaStore.")
                     .setNegativeButton("Annuler", null)
@@ -1883,7 +1882,7 @@ public class MainActivity extends Activity {
     private void deleteSelectionPermanently() {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Supprimer définitivement ?")
                 .setMessage(items.size() + " élément(s) seront effacés pour de bon.")
                 .setNegativeButton("Annuler", null)
@@ -1925,14 +1924,14 @@ public class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         names.add("Nouvel album…");
         for (MediaStoreHelper.Album album : albums) names.add(album.name);
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(move ? "Déplacer vers…" : "Copier vers…")
                 .setItems(names.toArray(new String[0]), (dialog, which) -> {
                     if (which == 0) {
                         EditText input = new EditText(this);
                         input.setHint("Nom du nouvel album");
                         input.setSingleLine(true);
-                        new AlertDialog.Builder(this)
+                        new NiceDialog.Builder(this)
                                 .setTitle("Nouvel album")
                                 .setView(input)
                                 .setNegativeButton("Annuler", null)
@@ -2479,23 +2478,23 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.3.0", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.3.2", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
-        news.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Nouveautés 0.3.0")
-                .setMessage("• Cartes de tri nettes, fond flouté comme "
-                        + "l'originale.\n"
-                        + "• Visionneuse complète : miniatures, infos EXIF, "
-                        + "menu Google Lens / pivoter / renommer / fond "
-                        + "d'écran / ouvrir avec.\n"
-                        + "• Éditeur : recadrer, 19 réglages, 30 filtres, "
-                        + "annoter (dessin, texte, formes, emoji, flou).\n"
-                        + "• Coffre privé réel (empreinte ou PIN) et IA "
-                        + "locale optionnelle, tout sur l'appareil.\n"
-                        + "• Écrans de scan doublons/similaires, vérification "
-                        + "de suppression comme la vidéo.\n"
+        news.setOnClickListener(v -> new NiceDialog.Builder(this)
+                .setTitle("Nouveautés 0.3.2")
+                .setMessage("• Tous les petits écrans gris carrés du "
+                        + "système sont remplacés par de jolis encadrés "
+                        + "arrondis aux couleurs de l'application.\n"
+                        + "• Plus d'encart en bas de l'écran après une "
+                        + "action : le cœur, les badges et les boutons "
+                        + "montrent le résultat directement.\n"
+                        + "• Les erreurs importantes s'affichent dans "
+                        + "un encadré clair, jamais en petit message "
+                        + "flottant.\n"
+                        + "• Fluidité 0.3.1 conservée : chargement au "
+                        + "fur et à mesure du défilement.\n"
                         + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
@@ -2699,7 +2698,7 @@ public class MainActivity extends Activity {
         aboutCard.addView(divider());
         aboutCard.addView(settingRow(IconView.SHIELD, "Confidentialité",
                 "Hors ligne ; Internet sert uniquement aux mises à jour GitHub",
-                null, true, v -> new AlertDialog.Builder(this)
+                null, true, v -> new NiceDialog.Builder(this)
                         .setTitle("Confidentialité")
                         .setMessage("Super Gallery fonctionne hors ligne : aucune "
                                 + "photo n'est envoyée nulle part. Internet sert "
@@ -2753,7 +2752,7 @@ public class MainActivity extends Activity {
         view.setTextIsSelectable(true);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Dernier crash")
                 .setView(scroll)
                 .setNegativeButton("Effacer", (d, w) -> {
@@ -2789,7 +2788,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < patterns.length; i++) {
             if (patterns[i].equals(store.datePattern())) selected = i;
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Format de date")
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     store.setDatePattern(patterns[which]);
@@ -2994,7 +2993,7 @@ public class MainActivity extends Activity {
 
         if (sorted > 0) {
             Button reset = pillButton("Réinitialiser la progression du tri",
-                    theme.card, theme.text, v -> new AlertDialog.Builder(this)
+                    theme.card, theme.text, v -> new NiceDialog.Builder(this)
                             .setTitle("Réinitialiser ?")
                             .setMessage("Les " + CleanLogic.formatCount(sorted)
                                     + " éléments déjà triés redeviendront "
@@ -3621,7 +3620,7 @@ public class MainActivity extends Activity {
                 toast("Corbeille indisponible");
             }
         } else {
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle("Supprimer " + toDelete.size() + " élément(s) ?")
                     .setMessage("Cette version d'Android n'a pas de corbeille "
                             + "MediaStore : suppression définitive, "
@@ -4119,7 +4118,7 @@ public class MainActivity extends Activity {
     private void definePin(Runnable after) {
         if (store.hasPin()) {
             EditText current = pinInput("Code PIN actuel");
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle("Changer le code PIN")
                     .setView(current)
                     .setNegativeButton("Annuler", null)
@@ -4138,7 +4137,7 @@ public class MainActivity extends Activity {
 
     private void newPinDialog(Runnable after) {
         EditText input = pinInput("Nouveau code PIN (4 à 8 chiffres)");
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Définir un code PIN")
                 .setMessage("Il protège le coffre et, si vous l'activez, "
                         + "toute l'application. Stocké en empreinte salée, "
@@ -4152,7 +4151,7 @@ public class MainActivity extends Activity {
                         return;
                     }
                     EditText confirm = pinInput("Confirmer le code PIN");
-                    new AlertDialog.Builder(this)
+                    new NiceDialog.Builder(this)
                             .setTitle("Confirmer le code PIN")
                             .setView(confirm)
                             .setNegativeButton("Annuler", null)
@@ -4172,7 +4171,7 @@ public class MainActivity extends Activity {
 
     private void askPin(String title, Runnable onSuccess, Runnable onCancel) {
         EditText input = pinInput("Code PIN");
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(title)
                 .setView(input)
                 .setCancelable(false)
@@ -4258,7 +4257,7 @@ public class MainActivity extends Activity {
             showScreen(SCR_VAULT, false);
         };
         if (!store.hasPin()) {
-            new AlertDialog.Builder(this)
+            new NiceDialog.Builder(this)
                     .setTitle(store.vaultName())
                     .setMessage("Première ouverture : définissez un code PIN. "
                             + "Les médias du coffre vivent dans l'espace privé "
@@ -4282,7 +4281,7 @@ public class MainActivity extends Activity {
         input.setText(store.vaultName());
         input.setSingleLine(true);
         input.setSelection(input.getText().length());
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Nom du coffre")
                 .setView(input)
                 .setNegativeButton("Annuler", null)
@@ -4311,7 +4310,7 @@ public class MainActivity extends Activity {
             toast("Rien à mettre au coffre");
             return;
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Mettre au coffre ?")
                 .setMessage(targets.size() + " élément(s) seront copiés dans "
                         + "l'espace privé de l'application (copie vérifiée par "
@@ -4523,7 +4522,7 @@ public class MainActivity extends Activity {
     private void showVaultItemMenu(MediaItem item, List<MediaItem> items, int position) {
         String[] options = {"Ouvrir", "Restaurer dans la galerie",
                 "Sélectionner", "Supprimer définitivement"};
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle(item.name)
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
@@ -4563,7 +4562,7 @@ public class MainActivity extends Activity {
 
     private void deleteVaultItems(List<MediaItem> items) {
         if (items.isEmpty()) return;
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Supprimer définitivement ?")
                 .setMessage(items.size() + " élément(s) du coffre seront effacés "
                         + "pour de bon, sans corbeille.")
@@ -4712,7 +4711,7 @@ public class MainActivity extends Activity {
                     if (UpdateLogic.isUpdateAvailable(installedVersionCode(), info)) {
                         showUpdateDialog(info);
                     } else if (manual) {
-                        new AlertDialog.Builder(this)
+                        new NiceDialog.Builder(this)
                                 .setTitle("Aucune mise à jour")
                                 .setMessage("Super Gallery est à jour (version "
                                         + installedVersionName() + ").")
@@ -4724,7 +4723,7 @@ public class MainActivity extends Activity {
                 if (manual) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
-                        new AlertDialog.Builder(this)
+                        new NiceDialog.Builder(this)
                                 .setTitle("Vérification impossible")
                                 .setMessage("Impossible de vérifier les mises à jour "
                                         + "sur GitHub pour le moment. Vérifiez la "
@@ -4745,7 +4744,7 @@ public class MainActivity extends Activity {
         if (!info.notes.trim().isEmpty()) {
             message += "\n\n" + info.notes.trim();
         }
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Nouvelle version " + info.version + " disponible")
                 .setMessage(message)
                 .setPositiveButton("Mettre à jour",
@@ -4765,7 +4764,7 @@ public class MainActivity extends Activity {
         progressBar.setMax(100);
         progressBar.setIndeterminate(true);
         layout.addView(progressBar);
-        AlertDialog progressDialog = new AlertDialog.Builder(this)
+        NiceDialog progressDialog = new NiceDialog.Builder(this)
                 .setTitle("Mise à jour")
                 .setView(layout)
                 .setCancelable(false)
@@ -4791,7 +4790,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     progressDialog.dismiss();
                     if (isFinishing() || isDestroyed()) return;
-                    new AlertDialog.Builder(this)
+                    new NiceDialog.Builder(this)
                             .setTitle("Mise à jour interrompue")
                             .setMessage(e.getMessage())
                             .setPositiveButton("OK", null)
@@ -4812,7 +4811,7 @@ public class MainActivity extends Activity {
             return;
         }
         pendingInstallFile = apk;
-        new AlertDialog.Builder(this)
+        new NiceDialog.Builder(this)
                 .setTitle("Autorisation nécessaire")
                 .setMessage("Pour installer la mise à jour téléchargée depuis "
                         + "GitHub, Android demande d'autoriser Super Gallery à "
