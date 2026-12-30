@@ -13,8 +13,32 @@ et suppression de tous les encarts flottants en bas de l'écran,
 barre du bas centrée, fidélité renforcée, copies et doublons vérifiés
 par empreinte complète, PIN PBKDF2 limité, caches bornés, **0.4.1**
 balayage animé suivi au doigt dans la visionneuse (pager, accrochage
-ou retour élastique, vidéos comprises). Tout est débloqué, sans
+ou retour élastique, vidéos comprises), **0.4.2** éditeur vidéo (coupe/pivoter/son/vitesse/extraction,
+copie même album sans réencodage), retouche photo en panneaux
+inspirée LightCraft (courbe, mixeur 8 couleurs, étalonnage, masques
+radial/linéaire, préréglages) et anti-crash visionneuse. Tout est débloqué, sans
 publicité ni badge « Pro ».
+
+## Fait en 0.4.2
+
+- Éditeur vidéo réel (crayon) : timeline miniatures, coupe début/fin
+  aperçu en boucle, pivoter, son coupé, vitesse 0,5-2×, extraction
+  d'image, copie même album MediaExtractor/MediaMuxer sans
+  réencodage, progression/annulation ; limites dites (image-clé,
+  son hors 1×, recadrage vague suivante).
+- Retouche panneaux inspirée LightCraft (originale, aucun code
+  repris) : Lumière, Couleur, courbe glissable, mixeur 8 bandes,
+  étalonnage 3 zones, Effets, Détail, masque radial/linéaire,
+  préréglages + intensité ; pinceau/effacer/bruit en vague suivante.
+- Anti-crash ouverture photo/vidéo : courante ≤ 12 Mo, voisine et
+  posters ≤ 4 Mo, dimension ≤ 4096, décodages plein écran sérialisés
+  et priorisés, replis OOM partout, formats non décodables en
+  miniature plateforme, cache réduit avant visionneuse, largeHeap.
+- Vidéo : écouteurs avant ouverture, erreur = poster + encadré,
+  libération systématique, rappels périmés ignorés, seek borné.
+- Pivoter/éditeur : plafonds et replis, plus d'OOM non rattrapé.
+- Journal : 3 derniers crashs avec contexte sans nom de fichier,
+  copier + partager (Réglages > À propos).
 
 ## Fait en 0.4.1
 

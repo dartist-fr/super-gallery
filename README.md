@@ -9,6 +9,59 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.2 — éditeur vidéo, retouche type LightCraft, anti-crash
+
+Retours sur l'appareil : crashs signalés à l'ouverture (puis
+« c'est bon en fait » — l'encadré vu était le refus d'éditer une
+vidéo), demande d'un éditeur vidéo et d'un éditeur photo inspiré de
+LightCraft (éditeur uniquement, pas l'accueil). Réimplémentation
+originale en boîte noire : aucun code ni asset repris de LightCraft,
+seuls les concepts de panneaux sont repris.
+
+- **Éditeur vidéo** (crayon sur une vidéo) : timeline à miniatures,
+  coupe début/fin avec aperçu en boucle dans la zone, pivoter
+  0/90/180/270°, couper le son, vitesse 0,5/1/1,5/2×, extraction de
+  l'image actuelle en photo. Enregistrement en **copie dans le même
+  album** via MediaExtractor/MediaMuxer sans réencodage, progression
+  et annulation, original jamais écrasé, échec = message clair et
+  nettoyage. Limites dites dans l'écran : début réel à l'image-clé
+  précédente, son retiré si vitesse ≠ 1×, recadrage vidéo en vague
+  suivante (rien de simulé).
+- **Retouche photo en panneaux** (onglet Ajuster) : Lumière
+  (exposition, contraste, hautes lumières, ombres, blancs, noirs…),
+  Couleur (température, teinte, vibrance, saturation…), **courbe des
+  tons** à points glissables (LUT monotone), **mixeur 8 couleurs**
+  (teinte/saturation/luminance par bande), **étalonnage** ombres/
+  moyens/hautes lumières, Effets (clarté, vignette, grain, flou),
+  Détail (netteté), **masque local** radial/linéaire (exposition
+  locale, taille/position, plume, angle), **préréglages** nommés
+  avec intensité. Avant/après maintenu, annuler/refaire, enregistrement
+  copie/remplacement vérifié inchangés. Restent pour une vague
+  suivante : masque pinceau, effacer/corriger, réduction de bruit,
+  texture/déhaze dédiés.
+- **Anti-crash** (durcissement conservé) :
+
+- **Mémoire visionneuse plafonnée** : photo affichée ≤ 12 Mo décodés,
+  voisine de pager et posters ≤ 4 Mo (promue en nette après
+  accrochage), dimension maximale 4096 px (panoramas et captures
+  longues), décodages plein écran **un par un** (avant : deux en
+  parallèle, chacun avec sa copie de rotation EXIF), cache réduit
+  avant l'ouverture, repli automatique en résolution inférieure sur
+  manque de mémoire, miniature plateforme en repli des formats non
+  décodables (HEIC/RAW/corrompu selon l'appareil).
+- **Vidéo** : écouteurs installés avant l'ouverture du fichier,
+  erreur de codec/fichier = poster conservé + encadré (jamais de
+  crash ni d'écran noir), lecteur libéré systématiquement, rappels
+  périmés ignorés lors des changements rapides photo↔vidéo et du
+  retour arrière pendant la préparation, positions bornées.
+- **Pivoter** : plafonds décroissants 32/16/8 Mo avec repli (avant :
+  photo 12 MP + copie pivotée ≈ 96 Mo, manque de mémoire non
+  rattrapé). Gardes index/URI partout, éditeur protégé de même.
+- **Journal de crash amélioré** : 3 derniers crashs (date, version,
+  Android, écran, type/dimensions/taille du média — jamais de nom de
+  fichier), copiable **et partageable** depuis Réglages > À propos.
+  Si un crash subsiste, c'est ce journal qu'il faut envoyer.
+
 ## Version 0.4.1 — balayage animé dans la visionneuse
 
 - **Pager suivi au doigt** : la photo suit le doigt horizontalement,
@@ -90,7 +143,7 @@ absentes, pas de schéma de coffre, dialogues Android incompressibles.
   la taille de la cellule, tâches abandonnées dès qu'une cellule sort
   de l'écran, file bornée. Principes inspirés de ReFra (galerie
   Android open source, Apache-2.0), réimplémentés en Java framework.
-- **Visionneuse sans crash** : bande de miniatures fenêtrée (81 vues
+- **Visionneuse durcie** : bande de miniatures fenêtrée (81 vues
   maximum au lieu d'une par média), photo plein écran échantillonnée
   pour l'écran (12 Mo au lieu de 48 Mo pour du 12 MP), voisins
   immédiats seulement, repli automatique si la mémoire manque.
@@ -264,7 +317,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_3_1.apk
+# -> build/Super-Gallery-0_4_2.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
@@ -285,6 +338,12 @@ javac -encoding UTF-8 -d /tmp/sg-test \
   app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
   app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
   app/src/main/java/fr/dartist/supergallery/EditLogic.java \
+  app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
+  app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
+  app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
+  app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
+  app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
+  app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
   tests/MediaLogicTest.java
 java -cp /tmp/sg-test MediaLogicTest
 ```

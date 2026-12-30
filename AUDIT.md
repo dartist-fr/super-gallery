@@ -1,10 +1,12 @@
-# Audit complet Super Gallery — version 0.4.0, écart pager fermé en 0.4.1
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
 corrections appliquées en 0.4.0, puis balayage animé de la visionneuse
 en 0.4.1 (retour utilisateur : aucune animation de droite à gauche sur
-une photo). Code et assets originaux, interface en
+une photo), puis durcissement anti-crash en 0.4.2 (retour appareil :
+crashs encore à l'ouverture de photos et de vidéos). Code et assets
+originaux, interface en
 français, tout débloqué sans publicité ni écran « Pro ».
 
 **Ce n'est pas « 100 % pareil », et ce document dit exactement où.**
@@ -145,6 +147,36 @@ Vidéos balayables avec pause/reprise propres et poster de la voisine.
 Transitions d'ouverture/retour, éditeur, menu, infos et interface
 adoucies au passage. Règles testées sur JVM (PagerLogic) ; geste réel,
 zoom + balayage et vidéo restent à confirmer sur l'appareil.
+
+## Ajouté en 0.4.2 : éditeur vidéo et retouche type LightCraft
+
+Le crayon sur une vidéo ouvre un éditeur vidéo réel (coupe sur
+timeline, pivoter, son, vitesse, extraction d'image, copie même
+album sans réencodage ; limites image-clé/son/recadrage dites dans
+l'écran). L'onglet Ajuster devient une retouche en panneaux inspirée
+des concepts LightCraft — réimplémentation originale, aucun code ni
+asset repris, accueil/bibliothèque inchangés : Lumière, Couleur,
+courbe des tons, mixeur 8 couleurs, étalonnage 3 zones, Effets,
+Détail, masque radial/linéaire, préréglages à intensité. Masque
+pinceau, effacer/corriger et réduction de bruit restent à faire.
+
+## Durci en 0.4.2 : crashs à l'ouverture photo/vidéo
+
+Sans journal récupéré, audit du chemin d'ouverture et correction des
+causes prouvables par le code : décodages plein écran parallèles avec
+copies de rotation EXIF (pic mémoire), voisine de pager en pleine
+netteté cumulée à la courante et au poster, tâche de décodage jetée
+laissant sa clé bloquée, pivoter 12 MP + copie ≈ 96 Mo sans repli,
+écouteurs vidéo installés après l'ouverture du fichier, rappels
+vidéo périmés, animation de pager terminée de force en pause
+(reconstruction d'écran + redémarrage vidéo). Correctifs : plafonds
+12 Mo courante / 4 Mo voisine-posters, dimension ≤ 4096, un seul fil
+de décodage net priorisé, replis résolution inférieure partout,
+miniature plateforme pour formats non décodables, vidéo erreur =
+poster + encadré, libération systématique, gardes index/URI,
+journal des 3 derniers crashs avec contexte (sans nom de fichier)
+copiable et partageable. Reste à confirmer sur l'appareil ; si un
+crash subsiste, le journal dira l'écran, le média et la pile.
 
 ## Limites restantes assumées
 
