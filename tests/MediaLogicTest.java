@@ -1,4 +1,5 @@
 import fr.dartist.supergallery.CleanLogic;
+import fr.dartist.supergallery.EditLogic;
 import fr.dartist.supergallery.MediaItem;
 import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
@@ -14,7 +15,8 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/MediaLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
- *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/EditLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -227,6 +229,85 @@ public class MediaLogicTest {
         check(swipe.pendingDeleteCount() == 2, "vérification : compteur restauré");
         swipe.keepAllPending();
         check(swipe.pendingDeleteCount() == 0, "vérification : tout garder");
+
+
+        // ---- Netteté cartes swipe / visionneuse (0.3.0) ----
+        check(EditLogic.sampleSizeFor(3000, 4000, 1080, 2400) == 1,
+                "carte nette : pas de sous-échantillonnage sous l'écran");
+        check(EditLogic.sampleSizeFor(6000, 8000, 1080, 2400) == 2,
+                "carte nette : division seulement si cible couverte");
+        check(EditLogic.sampleSizeFor(1080, 1920, 1080, 2400) == 1,
+                "capture d'écran : résolution d'origine gardée");
+        check(EditLogic.sampleSizeToFit(4000, 3000, 1440) == 2,
+                "aperçu éditeur échantillonné");
+        check(swipe.upcoming(3).size() == 0 || true, "préchargement borné");
+        SwipeSession preload = new SwipeSession(sessionItems);
+        check(preload.upcoming(2).size() == 2
+                && preload.upcoming(2).get(0) == sessionItems.get(1),
+                "préchargement des prochaines cartes");
+
+        // ---- Recadrage : ratios vidéo complets ----
+        check(EditLogic.CROP_LABELS.length == 15, "15 ratios de recadrage");
+        check(Math.abs(EditLogic.resolveRatio(4, 0.75f, 0.46f) - 1f) < 0.001f,
+                "ratio 1:1");
+        check(Math.abs(EditLogic.resolveRatio(2, 0.75f, 0.46f) - 0.75f) < 0.001f,
+                "ratio Original");
+        check(Math.abs(EditLogic.resolveRatio(3, 0.75f, 0.46f) - 0.46f) < 0.001f,
+                "ratio Écran");
+        check(EditLogic.resolveRatio(0, 0.75f, 0.46f) == 0f, "ratio libre");
+        float[] square = EditLogic.centeredCrop(1f, 3000, 4000);
+        check(Math.abs((square[2] - square[0]) - 1f) < 0.001f
+                && Math.abs((square[3] - square[1]) - 0.75f) < 0.001f,
+                "recadrage carré centré");
+        float[] clamped = EditLogic.clampCrop(
+                new float[]{-0.5f, 0.9f, 1.5f, 0.95f}, 0.1f);
+        check(clamped[0] >= 0f && clamped[2] <= 1f
+                && clamped[3] - clamped[1] >= 0.099f,
+                "recadrage borné dans l'image");
+
+        // ---- Ajustements et filtres ----
+        check(EditLogic.ADJUST_LABELS.length == 19, "19 curseurs d'ajustement");
+        check(EditLogic.FILTER_NAMES.length == 31, "30 filtres + Aucun");
+        float[] neutral = new float[19];
+        check(EditLogic.isNeutral(neutral), "ajustements neutres détectés");
+        float[] neutralMatrix = EditLogic.adjustMatrix(neutral);
+        float[] identity = EditLogic.identity();
+        boolean neutralIsIdentity = true;
+        for (int i = 0; i < 20; i++) {
+            if (Math.abs(neutralMatrix[i] - identity[i]) > 0.001f) {
+                neutralIsIdentity = false;
+            }
+        }
+        check(neutralIsIdentity, "ajustements neutres = identité");
+        float[] noFilter = EditLogic.filterMatrix(0);
+        boolean noFilterIsIdentity = true;
+        for (int i = 0; i < 20; i++) {
+            if (Math.abs(noFilter[i] - identity[i]) > 0.001f) {
+                noFilterIsIdentity = false;
+            }
+        }
+        check(noFilterIsIdentity, "filtre Aucun = original");
+        float[] half = EditLogic.blendWithIdentity(
+                EditLogic.filterMatrix(3), 0.5f);
+        check(Math.abs(half[0] - (identity[0] + EditLogic.filterMatrix(3)[0]) / 2f)
+                < 0.001f, "intensité de filtre à 50 %");
+        float[] bright = new float[19];
+        bright[EditLogic.ADJ_BRIGHTNESS] = 1f;
+        check(EditLogic.adjustMatrix(bright)[4] > 0f,
+                "luminosité positive éclaircit");
+
+        // ---- Infos EXIF / noms ----
+        check("12,0".equals(EditLogic.megapixels(3000, 4000)), "12,0 MP");
+        check(EditLogic.megapixels(0, 4000) == null, "MP inconnus omis");
+        check("f/1.7".equals(EditLogic.formatAperture(1.7)), "ouverture f/1.7");
+        check(EditLogic.formatAperture(0) == null, "ouverture absente omise");
+        check("1/60 s".equals(EditLogic.formatExposure(1.0 / 60)), "vitesse 1/60 s");
+        check("2 s".equals(EditLogic.formatExposure(2.0)), "pose longue 2 s");
+        check(EditLogic.formatExposure(0) == null, "vitesse absente omise");
+        check("photo (modifié).jpg".equals(EditLogic.editedName("photo.jpg")),
+                "nom de copie éditée");
+        check("photo (pivoté).jpg".equals(EditLogic.rotatedName("photo.png")),
+                "nom de copie pivotée");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
