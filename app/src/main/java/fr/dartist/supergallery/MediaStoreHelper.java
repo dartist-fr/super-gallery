@@ -40,6 +40,18 @@ public final class MediaStoreHelper {
      * Avec trashedOnly, ne retourne que la corbeille (Android 11+).
      */
     public static List<MediaItem> queryAll(Context context, boolean trashedOnly) {
+        return queryPage(context, trashedOnly, 0, -1);
+    }
+
+    /**
+     * Une page de médias (métadonnées seulement, aucun bitmap) :
+     * LIMIT/OFFSET côté MediaStore, première page affichée tout de
+     * suite, suivantes au fur et à mesure du défilement.
+     * limit <= 0 = tout (chargement complet à la demande seulement :
+     * albums, recherche, Super Delete, tris non-date).
+     */
+    public static List<MediaItem> queryPage(Context context, boolean trashedOnly,
+                                            int offset, int limit) {
         List<MediaItem> items = new ArrayList<>();
         ContentResolver resolver = context.getContentResolver();
         Uri collection = MediaStore.Files.getContentUri("external");
@@ -80,6 +92,10 @@ public final class MediaStoreHelper {
                         MediaStore.MediaColumns.DATE_MODIFIED + " DESC");
                 queryArgs.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED,
                         trashedOnly ? MediaStore.MATCH_ONLY : MediaStore.MATCH_DEFAULT);
+                if (limit > 0) {
+                    queryArgs.putInt(ContentResolver.QUERY_ARG_LIMIT, limit);
+                    queryArgs.putInt(ContentResolver.QUERY_ARG_OFFSET, offset);
+                }
                 cursor = resolver.query(collection,
                         projection.toArray(new String[0]), queryArgs, null);
             } else {
@@ -104,7 +120,11 @@ public final class MediaStoreHelper {
             int pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
             int trashedCol = cursor.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED);
 
+            if (Build.VERSION.SDK_INT < 30 && offset > 0) {
+                cursor.moveToPosition(offset - 1);
+            }
             while (cursor.moveToNext()) {
+                if (limit > 0 && items.size() >= limit) break;
                 long id = cursor.getLong(idCol);
                 boolean isVideo = cursor.getInt(typeCol)
                         == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO;

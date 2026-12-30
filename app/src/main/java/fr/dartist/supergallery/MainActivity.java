@@ -50,6 +50,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.AbsListView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
@@ -139,6 +140,12 @@ public class MainActivity extends Activity {
     private List<MediaItem> trashedMedia = new ArrayList<>();
     private List<MediaStoreHelper.Album> albums = new ArrayList<>();
     private boolean dataLoaded = false;
+    // Pagination (0.3.1) : première page immédiate, suivantes au
+    // défilement ; métadonnées complètes seulement à la demande
+    // (albums, recherche, Super Delete, tris non-date).
+    private boolean fullLoaded = false;
+    private boolean loadingPage = false;
+    private boolean hasMorePages = true;
 
     private int screen = SCR_PHOTOS;
     private int listMode = LIST_FAVORITES;
@@ -203,6 +210,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         store = new Store(this);
         theme = Theme.from(this, store);
         vault = new VaultStore(this);
@@ -258,9 +266,13 @@ public class MainActivity extends Activity {
             pendingInstallFile = null;
             launchInstaller(apk);
         }
-        if (hasAnyMediaPermission()
-                && screen != SCR_SESSION && screen != SCR_REVIEW && screen != SCR_GROUPS) {
+        if (hasAnyMediaPermission() && !dataLoaded) {
             loadMedia();
+        } else if (dataLoaded && screen != SCR_SESSION
+                && screen != SCR_REVIEW && screen != SCR_GROUPS) {
+            // Retour de la visionneuse/éditeur : simple rafraîchissement
+            // d'affichage (favoris, badges), sans recharger MediaStore.
+            refresh();
         }
     }
 
@@ -576,6 +588,10 @@ public class MainActivity extends Activity {
     /** Affiche un écran ; les écrans dynamiques sont reconstruits. */
     private void showScreen(int target, boolean refreshData) {
         screen = target;
+        if (target == SCR_ALBUMS || target == SCR_SEARCH
+                || target == SCR_CLEAN || target == SCR_LIST) {
+            ensureFullMedia();
+        }
         if (target == SCR_SEARCH || target == SCR_SETTINGS || target == SCR_CLEAN
                 || target == SCR_SESSION || target == SCR_REVIEW || target == SCR_GROUPS
                 || target == SCR_VAULT) {
@@ -625,6 +641,20 @@ public class MainActivity extends Activity {
         photosList.setClipToPadding(false);
         photosAdapter = new PhotosAdapter();
         photosList.setAdapter(photosAdapter);
+        photosList.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int state) {
+            }
+
+            @Override
+            public void onScroll(AbsListView view, int firstVisible,
+                                 int visibleCount, int totalCount) {
+                if (PerfLogic.shouldLoadNextPage(firstVisible + visibleCount,
+                        totalCount, loadingPage, hasMorePages && !fullLoaded)) {
+                    loadNextPage();
+                }
+            }
+        });
         installPinch(photosList, true);
         layout.addView(photosList, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -1360,18 +1390,88 @@ public class MainActivity extends Activity {
     }
 
     // ---- Données ---------------------------------------------------------------
+    /**
+     * Chargement paresseux : première page de métadonnées seulement
+     * (240 médias), affichée dès qu'elle arrive. Les pages suivantes
+     * sont chargées au défilement, une page d'avance maximum.
+     */
     private void loadMedia() {
+        if (loadingPage) return;
+        if (fullLoaded) { // après une opération : recharger complet
+            fullLoaded = false;
+            ensureFullMedia();
+            return;
+        }
+        loadingPage = true;
+        hasMorePages = true;
+        new Thread(() -> {
+            List<MediaItem> page = MediaStoreHelper.queryPage(
+                    this, false, 0, PerfLogic.PAGE_SIZE);
+            runOnUiThread(() -> {
+                loadingPage = false;
+                allMedia = page;
+                hasMorePages = page.size() >= PerfLogic.PAGE_SIZE;
+                albums = MediaStoreHelper.albumsOf(allMedia);
+                dataLoaded = true;
+                refresh();
+                maybeStartAi();
+            });
+        }).start();
+    }
+
+    private void loadNextPage() {
+        if (loadingPage || fullLoaded || !hasMorePages) return;
+        loadingPage = true;
+        final int offset = allMedia.size();
+        new Thread(() -> {
+            List<MediaItem> page = MediaStoreHelper.queryPage(
+                    this, false, offset, PerfLogic.PAGE_SIZE);
+            runOnUiThread(() -> {
+                loadingPage = false;
+                if (fullLoaded) return;
+                // Évite les doublons si la bibliothèque a bougé entre pages.
+                Set<String> known = new HashSet<>();
+                for (MediaItem item : allMedia) known.add(item.uri);
+                for (MediaItem item : page) {
+                    if (!known.contains(item.uri)) allMedia.add(item);
+                }
+                hasMorePages = page.size() >= PerfLogic.PAGE_SIZE;
+                albums = MediaStoreHelper.albumsOf(allMedia);
+                refresh();
+            });
+        }).start();
+    }
+
+    /**
+     * Métadonnées complètes, à la demande seulement (albums avec
+     * compteurs justes, recherche, Super Delete, favoris, tris
+     * nom/taille, corbeille). Jamais de bitmaps : ~11 000 lignes
+     * légères, chargées en arrière-plan, l'écran reste réactif.
+     */
+    private void ensureFullMedia() {
+        if (fullLoaded || loadingPage) {
+            if (fullLoaded) refresh();
+            return;
+        }
+        loadingPage = true;
         new Thread(() -> {
             List<MediaItem> all = MediaStoreHelper.queryAll(this, false);
             List<MediaItem> trashed = Build.VERSION.SDK_INT >= 30
                     ? MediaStoreHelper.queryAll(this, true)
                     : new ArrayList<>();
             runOnUiThread(() -> {
+                loadingPage = false;
                 allMedia = all;
                 trashedMedia = trashed;
                 albums = MediaStoreHelper.albumsOf(allMedia);
+                fullLoaded = true;
+                hasMorePages = false;
                 dataLoaded = true;
                 refresh();
+                // Écrans reconstruits avec les compteurs complets.
+                if (screen == SCR_SEARCH || screen == SCR_CLEAN) {
+                    showScreen(screen, false);
+                }
                 maybeStartAi();
             });
         }).start();
@@ -1389,6 +1489,11 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        if (!fullLoaded && dataLoaded
+                && (store.sortMode() != MediaLogic.SORT_DATE
+                || store.mediaFilter() != 0)) {
+            ensureFullMedia();
+        }
         // Photos.
         displayedPhotos = applyFilter(allMedia);
         MediaLogic.sort(displayedPhotos, store.sortMode());
@@ -1458,8 +1563,10 @@ public class MainActivity extends Activity {
             albumsAdapter.notifyDataSetChanged();
         }
 
-        // Liste courante.
-        displayedList = computeListItems();
+        // Liste courante (seulement si l'écran liste est concerné).
+        if (screen == SCR_LIST || fullLoaded) {
+            displayedList = computeListItems();
+        }
         MediaLogic.sort(displayedList, store.sortMode());
         if (listGrid != null) {
             listGrid.setNumColumns(store.gridColumns());
@@ -1467,8 +1574,8 @@ public class MainActivity extends Activity {
         }
         updateListHeader();
 
-        // Recherche.
-        if (searchQuery.trim().isEmpty()) {
+        // Recherche (seulement avec requête ou métadonnées complètes).
+        if (searchQuery.trim().isEmpty() || !fullLoaded) {
             displayedSearch = new ArrayList<>();
         } else {
             displayedSearch = MediaLogic.filter(applyFilter(allMedia), searchQuery);
@@ -2601,6 +2708,12 @@ public class MainActivity extends Activity {
                                 + "vérifiée avant installation.")
                         .setPositiveButton("OK", null)
                         .show()));
+        aboutCard.addView(divider());
+        String crash = CrashLog.read(this);
+        aboutCard.addView(settingRow(IconView.INFO, "Journal du dernier crash",
+                crash == null ? "Aucun crash enregistré"
+                        : "Toucher pour voir et copier le journal",
+                null, true, v -> showCrashLog()));
         if (hasPartialPermission()) {
             aboutCard.addView(divider());
             aboutCard.addView(settingRow(IconView.PHOTO, "Accès limité aux photos",
@@ -2627,6 +2740,38 @@ public class MainActivity extends Activity {
         footer.setPadding(dp(8), dp(24), dp(8), 0);
         body.addView(footer);
         return layout;
+    }
+
+    private void showCrashLog() {
+        String crash = CrashLog.read(this);
+        if (crash == null) {
+            toast("Aucun crash enregistré");
+            return;
+        }
+        TextView view = text(crash, 12, theme.text, false);
+        view.setPadding(dp(18), dp(12), dp(18), dp(12));
+        view.setTextIsSelectable(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+        new AlertDialog.Builder(this)
+                .setTitle("Dernier crash")
+                .setView(scroll)
+                .setNegativeButton("Effacer", (d, w) -> {
+                    CrashLog.clear(this);
+                    showScreen(SCR_SETTINGS, false);
+                })
+                .setNeutralButton("Copier", (d, w) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager)
+                                    getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData
+                                .newPlainText("Super Gallery crash", crash));
+                        toast("Journal copié — colle-le dans le chat");
+                    }
+                })
+                .setPositiveButton("Fermer", null)
+                .show();
     }
 
     private String datePatternLabel() {
@@ -3002,10 +3147,10 @@ public class MainActivity extends Activity {
         stack.addView(card, cardParams);
         layout.addView(stack);
         installSwipe(card);
-        // Préchargement net des 3 prochaines cartes, sans bloquer le geste.
+        // Préchargement net des 2 prochaines cartes, sans bloquer le geste.
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        for (MediaItem upcoming : session.upcoming(3)) {
+        for (MediaItem upcoming : session.upcoming(2)) {
             ThumbLoader.get(this).preloadSharp(upcoming, screenW, screenH);
         }
 

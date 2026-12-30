@@ -17,6 +17,10 @@ public final class Store {
     private static final String PREFS = "super_gallery";
 
     private final SharedPreferences prefs;
+    // Caches mémoire : isFavorite() est appelé pour chaque cellule de la
+    // grille, il ne doit pas recopier l'ensemble à chaque fois.
+    private Set<String> favoritesCache = null;
+    private Set<String> pinnedCache = null;
 
     public Store(Context context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -24,11 +28,16 @@ public final class Store {
 
     // ---- Favoris -------------------------------------------------------
     public Set<String> favorites() {
-        return new HashSet<>(prefs.getStringSet("favorites", new HashSet<String>()));
+        if (favoritesCache == null) {
+            favoritesCache = new HashSet<>(
+                    prefs.getStringSet("favorites", new HashSet<String>()));
+        }
+        return new HashSet<>(favoritesCache);
     }
 
     public boolean isFavorite(String uri) {
-        return favorites().contains(uri);
+        if (favoritesCache == null) favorites();
+        return favoritesCache.contains(uri);
     }
 
     /** Bascule le favori, retourne le nouvel état. */
@@ -42,6 +51,7 @@ public final class Store {
             favs.add(uri);
             now = true;
         }
+        favoritesCache = new HashSet<>(favs);
         prefs.edit().putStringSet("favorites", favs).apply();
         return now;
     }
@@ -50,15 +60,21 @@ public final class Store {
         Set<String> favs = favorites();
         if (favorite) favs.addAll(uris);
         else favs.removeAll(uris);
+        favoritesCache = new HashSet<>(favs);
         prefs.edit().putStringSet("favorites", favs).apply();
     }
 
     public Set<String> pinnedAlbums() {
-        return new HashSet<>(prefs.getStringSet("pinned_albums", new HashSet<String>()));
+        if (pinnedCache == null) {
+            pinnedCache = new HashSet<>(
+                    prefs.getStringSet("pinned_albums", new HashSet<String>()));
+        }
+        return new HashSet<>(pinnedCache);
     }
 
     public boolean isPinned(String bucketId) {
-        return pinnedAlbums().contains(bucketId);
+        if (pinnedCache == null) pinnedAlbums();
+        return pinnedCache.contains(bucketId);
     }
 
     public boolean togglePinned(String bucketId) {
@@ -71,6 +87,7 @@ public final class Store {
             pinned.add(bucketId);
             now = true;
         }
+        pinnedCache = new HashSet<>(pinned);
         prefs.edit().putStringSet("pinned_albums", pinned).apply();
         return now;
     }

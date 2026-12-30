@@ -82,11 +82,17 @@ public final class CleanLogic {
         List<DayGroup> groups = new ArrayList<>();
         DayGroup current = null;
         long currentDay = Long.MIN_VALUE;
+        long nextDay = Long.MIN_VALUE;
         for (MediaItem item : items) {
-            long day = dayStart(item.dateMillis);
-            if (current == null || day != currentDay) {
+            // Liste triée décroissante : un seul calcul Calendar par jour,
+            // pas par média (11 000 médias = 11 000 Calendar avant).
+            if (current == null || item.dateMillis < currentDay
+                    || item.dateMillis >= nextDay) {
+                currentDay = dayStart(item.dateMillis);
+                Calendar cal = calOf(currentDay);
+                cal.add(Calendar.DAY_OF_MONTH, 1);
+                nextDay = cal.getTimeInMillis();
                 current = headerFor(item.dateMillis, nowMillis);
-                currentDay = day;
                 groups.add(current);
             }
             current.items.add(item);

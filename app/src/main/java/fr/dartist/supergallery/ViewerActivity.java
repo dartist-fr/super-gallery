@@ -59,6 +59,9 @@ public class ViewerActivity extends Activity {
     private TextView subtitleView;
     private HorizontalScrollView filmstripScroll;
     private LinearLayout filmstrip;
+    private int filmstripStart = 0;
+    private int filmstripEnd = 0;
+    private int filmstripSelected = -1;
     private LinearLayout actionBar;
     private IconView heartIcon;
     private View scrim;
@@ -98,6 +101,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         store = new Store(this);
         theme = Theme.from(this, store);
         vault = new VaultStore(this);
@@ -329,7 +333,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void preloadNeighbors(int targetW, int targetH) {
-        for (int offset : new int[]{1, -1, 2}) {
+        for (int offset : new int[]{1, -1}) {
             int index = MediaHolder.index + offset;
             if (index >= 0 && index < MediaHolder.items.size()) {
                 ThumbLoader.get(this).preloadSharp(
@@ -338,9 +342,21 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    /**
+     * Bande de miniatures FENÊTRÉE (0.3.1) : au plus 81 vues autour du
+     * média courant, jamais une par média de la bibliothèque (c'était
+     * 11 056 vues + 11 056 chargements à l'ouverture d'une photo :
+     * lenteur et crash). La fenêtre se recentre quand on s'approche
+     * de son bord.
+     */
     private void buildFilmstrip() {
+        int[] window = PerfLogic.filmstripWindow(
+                MediaHolder.index, MediaHolder.items.size());
+        filmstripStart = window[0];
+        filmstripEnd = window[1];
+        filmstripSelected = -1;
         filmstrip.removeAllViews();
-        for (int i = 0; i < MediaHolder.items.size(); i++) {
+        for (int i = filmstripStart; i < filmstripEnd; i++) {
             final int index = i;
             MediaItem item = MediaHolder.items.get(i);
             FrameLayout box = new FrameLayout(this);
@@ -366,26 +382,38 @@ public class ViewerActivity extends Activity {
         updateFilmstripSelection();
     }
 
+    private void styleFilmstripChild(int index, boolean selected) {
+        int childIndex = index - filmstripStart;
+        if (childIndex < 0 || childIndex >= filmstrip.getChildCount()) return;
+        View child = filmstrip.getChildAt(childIndex);
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        dp(selected ? 56 : 46), dp(selected ? 60 : 56));
+        params.setMargins(dp(2), dp(2), dp(2), dp(2));
+        child.setLayoutParams(params);
+        child.setAlpha(selected ? 1f : 0.75f);
+        GradientDrawable border = new GradientDrawable();
+        border.setCornerRadius(dp(9));
+        if (selected) border.setStroke(dp(2), Color.WHITE);
+        child.setBackground(border);
+        child.setPadding(selected ? dp(2) : 0, selected ? dp(2) : 0,
+                selected ? dp(2) : 0, selected ? dp(2) : 0);
+    }
+
     private void updateFilmstripSelection() {
         if (filmstrip == null) return;
-        for (int i = 0; i < filmstrip.getChildCount(); i++) {
-            View child = filmstrip.getChildAt(i);
-            boolean selected = i == MediaHolder.index;
-            LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(
-                            dp(selected ? 56 : 46), dp(selected ? 60 : 56));
-            params.setMargins(dp(2), dp(2), dp(2), dp(2));
-            child.setLayoutParams(params);
-            child.setAlpha(selected ? 1f : 0.75f);
-            GradientDrawable border = new GradientDrawable();
-            border.setCornerRadius(dp(9));
-            if (selected) border.setStroke(dp(2), Color.WHITE);
-            child.setBackground(border);
-            child.setPadding(selected ? dp(2) : 0, selected ? dp(2) : 0,
-                    selected ? dp(2) : 0, selected ? dp(2) : 0);
+        if (!PerfLogic.filmstripCovers(filmstripStart, filmstripEnd,
+                MediaHolder.index, MediaHolder.items.size())) {
+            buildFilmstrip();
+            return;
         }
+        if (filmstripSelected >= 0 && filmstripSelected != MediaHolder.index) {
+            styleFilmstripChild(filmstripSelected, false);
+        }
+        styleFilmstripChild(MediaHolder.index, true);
+        filmstripSelected = MediaHolder.index;
         filmstripScroll.post(() -> {
-            int target = MediaHolder.index * dp(52)
+            int target = (MediaHolder.index - filmstripStart) * dp(52)
                     - filmstripScroll.getWidth() / 2 + dp(30);
             filmstripScroll.smoothScrollTo(Math.max(0, target), 0);
         });

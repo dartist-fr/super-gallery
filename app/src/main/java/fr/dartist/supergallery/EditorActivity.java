@@ -146,6 +146,7 @@ public class EditorActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         store = new Store(this);
         if (store.hideInRecents()) {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
