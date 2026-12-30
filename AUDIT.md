@@ -1,8 +1,10 @@
-# Audit complet Super Gallery — version 0.4.0
+# Audit complet Super Gallery — version 0.4.0, écart pager fermé en 0.4.1
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
-corrections appliquées en 0.4.0. Code et assets originaux, interface en
+corrections appliquées en 0.4.0, puis balayage animé de la visionneuse
+en 0.4.1 (retour utilisateur : aucune animation de droite à gauche sur
+une photo). Code et assets originaux, interface en
 français, tout débloqué sans publicité ni écran « Pro ».
 
 **Ce n'est pas « 100 % pareil », et ce document dit exactement où.**
@@ -28,7 +30,7 @@ près de la référence ; **écart** = différence assumée ou restante.
 | Session de tri | Conforme : ✕/titre/annuler, barre de progression, carte fond flouté + photo nette, voiles rouge/vert/rose, rond central, pastille date/taille, boutons Supprimer/Garder/cœur, flick rapide reconnu, son de suppression réglable | Carte en « fit » net sur fond flouté plutôt que plein cadre recadré (choix anti-flou assumé) |
 | Vérification suppression | Conforme : « Supprimer ces N ? », toucher pour garder, ✕ discret, « Tout garder » / « Supprimer · taille » | Résumé de session en plus |
 | Scans doublons/similaires | Conforme : plein écran, photo ronde, anneau épais violet avec point lumineux, %, titre, Annuler | Doublons = empreinte SHA-256 **complète** (plus lent que l'échantillon, mais exact) ; similaires = rafales métadonnées, pas de similarité visuelle |
-| Visionneuse | Conforme : date + jour/heure, infos, plein écran, ⋮, miniatures fenêtrées, pilule cœur/crayon/œil/partage/corbeille, tap masque l'interface, icône pause vidéo, Retour ferme d'abord les surcouches | Menu ⋮ plus long (copier/déplacer/luminosité en plus) ; pas de pager suivi au doigt (fling) ; chrome visible à l'ouverture |
+| Visionneuse | Conforme : date + jour/heure, infos, plein écran, ⋮, miniatures fenêtrées, pilule cœur/crayon/œil/partage/corbeille, tap masque l'interface, icône pause vidéo, Retour ferme d'abord les surcouches ; **pager suivi au doigt depuis 0.4.1** (voisine qui glisse, accrochage/retour élastique, vidéos comprises) | Menu ⋮ plus long (copier/déplacer/luminosité en plus) ; chrome visible à l'ouverture |
 | Menu ⋮ / infos EXIF | Conforme : carte sombre, icônes violettes en carrés teintés, feuille infos nom/dossier/taille/pixels/MP/appareil/pastilles EXIF | Taille « 2,8 Mo » plutôt que « 2.76 MB » ; pas de localisation GPS affichée |
 | Éditeur | Conforme : ✕, annuler/refaire grisés quand indisponibles, comparer, Enregistrer pilule sombre, dimensions, cadre tiers, ratios, règle d'angle, 4 onglets (icônes inactives grisées), curseurs teintés accent | Panneaux Ajuster/Filtres/Annoter sans référence visuelle (jamais ouverts dans les vidéos) ; pas de zoom pincement sur le canvas ; enregistrement demande copie/remplacer |
 | Coffre | Fonctionnel : empreinte/PIN, copie vérifiée, restauration vérifiée, bouton masquable, verrouillage auto et de l'application | Intérieur jamais montré par la référence (paywall) : fidélité invérifiable ; **pas de schéma** de déverrouillage ; fichiers en espace privé non chiffrés AES (miniatures mémoire seule depuis 0.4.0) |
@@ -130,6 +132,20 @@ bande de miniatures fenêtrée sont inchangés. En plus :
    visible sur cet écran.
 6. Respect du réglage Android « animations désactivées ».
 
+## Fermé en 0.4.1 : balayage animé de la visionneuse
+
+Retour sur l'appareil après la 0.4.0 : « il n'y a pas d'animations
+quand je passe de droite à gauche sur une photo » — c'était l'écart
+« pas de pager suivi au doigt » ci-dessus. Corrigé : la photo suit le
+doigt, la voisine entre en glissant avec un espace noir, accrochage
+doux au quart d'écran ou au lancer rapide, retour élastique sinon,
+rejet au lancer inverse, résistance aux extrémités. Zoomée, le
+panoramique passe d'abord et le balayage prend le relais au bord.
+Vidéos balayables avec pause/reprise propres et poster de la voisine.
+Transitions d'ouverture/retour, éditeur, menu, infos et interface
+adoucies au passage. Règles testées sur JVM (PagerLogic) ; geste réel,
+zoom + balayage et vidéo restent à confirmer sur l'appareil.
+
 ## Limites restantes assumées
 
 - Catégories IA nature/animaux/nourriture et étiquettes d'objets :
@@ -142,8 +158,7 @@ bande de miniatures fenêtrée sont inchangés. En plus :
   différents de la référence.
 - Police système au lieu de la police arrondie de la référence ;
   pilule de navigation opaque sans flou temps réel.
-- Pas de pager suivi au doigt dans la visionneuse, pas de zoom
-  pincement dans l'éditeur, album vide impossible (MediaStore),
+- Pas de zoom pincement dans l'éditeur, album vide impossible (MediaStore),
   création d'album par copie (doublons de stockage).
 - PIN oublié : pas de récupération (le dire avant de l'activer).
 - Aucun test sur l'appareil de l'utilisateur côté développement :

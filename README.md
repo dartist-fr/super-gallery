@@ -9,6 +9,26 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.1 — balayage animé dans la visionneuse
+
+- **Pager suivi au doigt** : la photo suit le doigt horizontalement,
+  la voisine entre en glissant à côté (espace noir entre les deux),
+  accrochage doux (~160-320 ms, décélération) si le quart de l'écran
+  ou un lancer rapide est atteint, sinon retour élastique. Aux
+  extrémités, résistance élastique sans voisine fantôme.
+- **Gestes** : zoomée, la photo se déplace d'abord au doigt ; au bord,
+  continuer de pousser change de photo. Pincement, double tap zoomé
+  animé et tap (interface) conservés. Vidéos balayables : pause
+  propre pendant le geste, reprise si retour, poster net de la
+  voisine puis lecteur avec reprise après accrochage.
+- **Transitions** : ouverture/retour visionneuse en fondu, éditeur en
+  fondu puis glissement retour, menu en fondu, feuille d'infos
+  montante/descendante, interface qui s'efface en douceur, miniatures
+  voisines accrochées en pager et lointaines en fondu-glissement.
+- Performance préservée : courante + voisine seulement comme vues,
+  voisines ±1 préchargées échantillonnées écran, aucun redécodage
+  pendant le geste. Animations désactivées Android respectées.
+
 ## Version 0.4.0 — audit complet, animations et sécurité des données
 
 Audit complet contre les captures et vidéos de référence : détail

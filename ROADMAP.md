@@ -11,8 +11,26 @@ jolis encadrés maison à la place de tous les dialogues système gris
 et suppression de tous les encarts flottants en bas de l'écran,
 **0.4.0** audit complet (voir AUDIT.md) : animations de la référence,
 barre du bas centrée, fidélité renforcée, copies et doublons vérifiés
-par empreinte complète, PIN PBKDF2 limité, caches bornés. Tout est
-débloqué, sans publicité ni badge « Pro ».
+par empreinte complète, PIN PBKDF2 limité, caches bornés, **0.4.1**
+balayage animé suivi au doigt dans la visionneuse (pager, accrochage
+ou retour élastique, vidéos comprises). Tout est débloqué, sans
+publicité ni badge « Pro ».
+
+## Fait en 0.4.1
+
+- Pager visionneuse suivi au doigt (PagerLogic testé sur JVM) :
+  voisine qui entre en glissant, espace noir, seuil quart d'écran ou
+  lancer rapide, rejet au lancer inverse, résistance aux extrémités,
+  accrochage 160-320 ms en décélération, animations désactivées
+  respectées.
+- Zoom/panoramique d'abord, balayage au bord de l'image zoomée ;
+  pincement et tap conservés, double tap zoomé animé.
+- Vidéos : pause pendant le geste, reprise si retour, poster de la
+  voisine, lecteur + reprise après accrochage ; contrôles intacts.
+- Transitions ouverture/retour visionneuse, éditeur, menu, infos,
+  interface masquée/affichée, miniatures voisines/lointaines.
+- Bande de miniatures, en-tête et actions synchronisés dès
+  l'accrochage ; performance 0.3.1/0.4.0 préservée.
 
 ## Fait en 0.4.0
 
