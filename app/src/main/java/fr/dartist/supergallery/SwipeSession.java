@@ -48,6 +48,15 @@ public final class SwipeSession {
         return index + 1 < items.size() ? items.get(index + 1) : null;
     }
 
+    /** Prochaines cartes à précharger (hors carte courante). */
+    public List<MediaItem> upcoming(int count) {
+        List<MediaItem> out = new ArrayList<>();
+        for (int i = index + 1; i < items.size() && out.size() < count; i++) {
+            out.add(items.get(i));
+        }
+        return out;
+    }
+
     /** Enregistre la décision pour la carte courante et avance. */
     public MediaItem decide(Decision decision) {
         if (isFinished()) return null;

@@ -2,24 +2,32 @@ package fr.dartist.supergallery;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
 
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,28 +36,47 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Visionneuse plein écran : balayage entre médias, zoom pincement sur les
- * photos, lecteur vidéo intégré avec reprise de position, favori, partage,
- * détails, copie/déplacement, corbeille/restauration.
+ * Visionneuse comme les captures : en-tête date, ⓘ infos en feuille
+ * montante, plein écran immersif, menu ⋮ (Google Lens, Pivoter,
+ * Renommer, Fond d'écran ou contact, Ouvrir avec), bande de miniatures,
+ * barre d'actions en pilule (cœur, crayon éditeur, œil coffre, partage,
+ * corbeille). Taper la photo masque/affiche toute l'interface.
  */
 public class ViewerActivity extends Activity {
 
     private static final int REQ_TRASH = 10;
     private static final int REQ_DELETE = 11;
+    private static final int REQ_VAULT_TRASH = 12;
 
     private Store store;
+    private boolean resumedOnce = false;
     private Theme theme;
+    private VaultStore vault;
+    private FrameLayout root;
     private FrameLayout content;
+    private LinearLayout header;
     private TextView titleView;
     private TextView subtitleView;
-    private Button favoriteButton;
+    private HorizontalScrollView filmstripScroll;
+    private LinearLayout filmstrip;
+    private LinearLayout actionBar;
+    private IconView heartIcon;
+    private View scrim;
+    private LinearLayout menuCard;
+    private LinearLayout infoSheet;
     private VideoView videoView;
     private SeekBar seekBar;
     private TextView timeView;
-    private Button playButton;
+    private IconView playIcon;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean videoPlaying = false;
     private boolean pendingMoveOriginal = false;
+    private boolean uiVisible = true;
+    private boolean immersive = false;
+    private MediaItem pendingVaultCopy = null;
+    private MediaItem pendingVaultOriginal = null;
+    private int topInset = 0;
+    private int bottomInset = 0;
 
     private final Runnable seekUpdater = new Runnable() {
         @Override
@@ -73,8 +100,13 @@ public class ViewerActivity extends Activity {
         super.onCreate(savedInstanceState);
         store = new Store(this);
         theme = Theme.from(this, store);
+        vault = new VaultStore(this);
+        if (store.hideInRecents()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         applyBrightness();
         buildUi();
+        buildFilmstrip();
         showCurrent();
     }
 
@@ -84,74 +116,15 @@ public class ViewerActivity extends Activity {
         getWindow().setAttributes(attrs);
     }
 
-    private Button barButton(String label) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextColor(Color.WHITE);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setTextSize(18);
-        return button;
-    }
+    // ---- Interface -----------------------------------------------------------
 
     private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(4), dp(8), dp(4), dp(4));
-
-        Button back = barButton("←");
-        back.setOnClickListener(v -> finish());
-        topBar.addView(back);
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        titleView = new TextView(this);
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(15);
-        titleView.setSingleLine(true);
-        subtitleView = new TextView(this);
-        subtitleView.setTextColor(0xFFB0BEC5);
-        subtitleView.setTextSize(12);
-        subtitleView.setSingleLine(true);
-        titles.addView(titleView);
-        titles.addView(subtitleView);
-        topBar.addView(titles);
-
-        favoriteButton = barButton("☆");
-        favoriteButton.setOnClickListener(v -> {
-            MediaItem item = current();
-            if (item == null) return;
-            boolean fav = store.toggleFavorite(item.uri);
-            updateFavoriteButton();
-            toast(fav ? "Ajouté aux favoris" : "Retiré des favoris");
-        });
-        topBar.addView(favoriteButton);
-
-        Button share = barButton("Partager");
-        share.setTextSize(14);
-        share.setOnClickListener(v -> {
-            MediaItem item = current();
-            if (item != null) MediaOps.share(this, Collections.singletonList(item));
-        });
-        topBar.addView(share);
-
-        Button menu = barButton("⋮");
-        menu.setOnClickListener(v -> showMenu());
-        topBar.addView(menu);
-
-        root.addView(topBar);
-
-        // Insets système : la barre du haut ne passe jamais sous l'heure.
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int top = insets.getSystemWindowInsetTop();
-            int bottom = insets.getSystemWindowInsetBottom();
-            view.setPadding(0, top, 0, bottom);
+            topInset = insets.getSystemWindowInsetTop();
+            bottomInset = insets.getSystemWindowInsetBottom();
+            layoutChrome();
             return insets;
         });
         if (Build.VERSION.SDK_INT >= 30) {
@@ -159,12 +132,158 @@ public class ViewerActivity extends Activity {
         }
 
         content = new FrameLayout(this);
-        content.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(content);
+        root.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // En-tête : ‹ date / jour · heure, ⓘ, plein écran, ⋮.
+        header = row();
+        header.setPadding(dp(6), dp(6), dp(6), dp(6));
+        header.addView(iconButton(IconView.BACK, Color.WHITE, "Retour",
+                v -> finish()));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setLayoutParams(weight(1f));
+        titleView = text("", 17, Color.WHITE, true);
+        subtitleView = text("", 13, 0xFFB9B9C4, false);
+        titles.addView(titleView);
+        titles.addView(subtitleView);
+        header.addView(titles);
+        header.addView(iconButton(IconView.INFO, Color.WHITE, "Informations",
+                v -> showInfoSheet()));
+        header.addView(iconButton(IconView.FULLSCREEN, Color.WHITE, "Plein écran",
+                v -> toggleImmersive()));
+        header.addView(iconButton(IconView.MORE, Color.WHITE, "Plus d'options",
+                v -> showMenu()));
+        root.addView(header);
+
+        // Bande de miniatures.
+        filmstripScroll = new HorizontalScrollView(this);
+        filmstripScroll.setHorizontalScrollBarEnabled(false);
+        filmstrip = row();
+        filmstrip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        filmstripScroll.addView(filmstrip);
+        root.addView(filmstripScroll);
+
+        // Barre d'actions en pilule.
+        actionBar = row();
+        actionBar.setBackground(rounded(0xE61C1C22, 30));
+        actionBar.setPadding(dp(14), dp(6), dp(14), dp(6));
+        actionBar.setGravity(Gravity.CENTER);
+        FrameLayout heartBox = new FrameLayout(this);
+        heartIcon = new IconView(this, IconView.HEART, Color.WHITE);
+        FrameLayout.LayoutParams heartParams =
+                new FrameLayout.LayoutParams(dp(27), dp(27));
+        heartParams.gravity = Gravity.CENTER;
+        heartBox.addView(heartIcon, heartParams);
+        heartBox.setContentDescription("Favori");
+        heartBox.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(48)));
+        heartBox.setOnClickListener(v -> toggleFavorite(heartBox));
+        actionBar.addView(heartBox);
+        actionBar.addView(actionIcon(IconView.PENCIL, "Modifier", v -> openEditor()));
+        actionBar.addView(actionIcon(IconView.EYE_OFF, "Coffre", v -> vaultAction()));
+        actionBar.addView(actionIcon(IconView.SHARE, "Partager", v -> {
+            MediaItem item = current();
+            if (item != null) MediaOps.share(this, Collections.singletonList(item));
+        }));
+        actionBar.addView(actionIcon(IconView.TRASH, "Corbeille", v -> trashAction()));
+        root.addView(actionBar);
+
+        // Voile pour menu / infos (tap dehors = fermer).
+        scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setVisibility(View.GONE);
+        scrim.setOnClickListener(v -> closeOverlays());
+        root.addView(scrim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        layoutChrome();
         setContentView(root);
     }
+
+    private void layoutChrome() {
+        if (header == null) return;
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        headerParams.gravity = Gravity.TOP;
+        headerParams.setMargins(0, immersive ? 0 : topInset, 0, 0);
+        header.setLayoutParams(headerParams);
+
+        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        actionParams.gravity = Gravity.BOTTOM;
+        actionParams.setMargins(dp(18), 0, dp(18),
+                dp(14) + (immersive ? 0 : bottomInset));
+        actionBar.setLayoutParams(actionParams);
+
+        FrameLayout.LayoutParams stripParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(66));
+        stripParams.gravity = Gravity.BOTTOM;
+        stripParams.setMargins(0, 0, 0,
+                dp(78) + (immersive ? 0 : bottomInset));
+        filmstripScroll.setLayoutParams(stripParams);
+    }
+
+    private FrameLayout iconButton(int icon, int color, String description,
+                                   View.OnClickListener listener) {
+        FrameLayout box = new FrameLayout(this);
+        IconView iconView = new IconView(this, icon, color);
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(dp(26), dp(26));
+        params.gravity = Gravity.CENTER;
+        box.addView(iconView, params);
+        box.setContentDescription(description);
+        box.setOnClickListener(listener);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+        return box;
+    }
+
+    private FrameLayout actionIcon(int icon, String description,
+                                   View.OnClickListener listener) {
+        FrameLayout box = new FrameLayout(this);
+        IconView iconView = new IconView(this, icon, Color.WHITE);
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(dp(25), dp(25));
+        params.gravity = Gravity.CENTER;
+        box.addView(iconView, params);
+        box.setContentDescription(description);
+        box.setLayoutParams(weight(1f));
+        box.getLayoutParams().height = dp(48);
+        box.setOnClickListener(listener);
+        return box;
+    }
+
+    private void setUiVisible(boolean visible) {
+        uiVisible = visible;
+        int visibility = visible ? View.VISIBLE : View.GONE;
+        header.setVisibility(visibility);
+        filmstripScroll.setVisibility(visibility);
+        actionBar.setVisibility(visibility);
+    }
+
+    private void toggleImmersive() {
+        immersive = !immersive;
+        View decor = getWindow().getDecorView();
+        if (immersive) {
+            decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            setUiVisible(false);
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            setUiVisible(true);
+        }
+        layoutChrome();
+    }
+
+    // ---- Média courant -----------------------------------------------------------
 
     private MediaItem current() {
         if (MediaHolder.items.isEmpty()) return null;
@@ -182,12 +301,15 @@ public class ViewerActivity extends Activity {
             finish();
             return;
         }
-        titleView.setText(item.name);
-        SimpleDateFormat format = new SimpleDateFormat(store.datePattern(), Locale.FRENCH);
-        subtitleView.setText(format.format(new Date(item.dateMillis))
-                + "  ·  " + item.bucketName
-                + "  ·  " + (MediaHolder.index + 1) + "/" + MediaHolder.items.size());
-        updateFavoriteButton();
+        titleView.setText(new SimpleDateFormat("d MMMM yyyy", Locale.FRENCH)
+                .format(new Date(item.dateMillis)));
+        String timePattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a";
+        subtitleView.setText(new SimpleDateFormat("EEEE", Locale.FRENCH)
+                .format(new Date(item.dateMillis))
+                + " · " + new SimpleDateFormat(timePattern, Locale.FRENCH)
+                .format(new Date(item.dateMillis)));
+        updateHeart(false);
+        updateFilmstripSelection();
 
         if (item.isVideo) {
             showVideo(item);
@@ -195,88 +317,169 @@ public class ViewerActivity extends Activity {
             ZoomImageView image = new ZoomImageView(this);
             image.setBackgroundColor(Color.BLACK);
             image.setSwipeListener(direction -> move(direction));
+            image.setTapListener(() -> setUiVisible(!uiVisible));
             content.addView(image, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
-            // Miniature immédiate, puis pleine taille en arrière-plan.
-            ThumbLoader.get(this).load(item.uri, image, 720);
-            new Thread(() -> {
-                android.graphics.Bitmap full = ThumbLoader.decodeFull(this, item.uri, 2048);
-                if (full != null) {
-                    runOnUiThread(() -> {
-                        if (item == current()) image.setBitmap(full);
-                    });
-                }
-            }).start();
+            int targetW = getResources().getDisplayMetrics().widthPixels;
+            int targetH = getResources().getDisplayMetrics().heightPixels;
+            ThumbLoader.get(this).loadSharp(item, image, targetW, targetH);
+            preloadNeighbors(targetW, targetH);
         }
     }
 
+    private void preloadNeighbors(int targetW, int targetH) {
+        for (int offset : new int[]{1, -1, 2}) {
+            int index = MediaHolder.index + offset;
+            if (index >= 0 && index < MediaHolder.items.size()) {
+                ThumbLoader.get(this).preloadSharp(
+                        MediaHolder.items.get(index), targetW, targetH);
+            }
+        }
+    }
+
+    private void buildFilmstrip() {
+        filmstrip.removeAllViews();
+        for (int i = 0; i < MediaHolder.items.size(); i++) {
+            final int index = i;
+            MediaItem item = MediaHolder.items.get(i);
+            FrameLayout box = new FrameLayout(this);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackgroundColor(0xFF1C1C22);
+            clipRounded(thumb, 8);
+            box.addView(thumb, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(dp(46), dp(56));
+            params.setMargins(dp(2), dp(2), dp(2), dp(2));
+            box.setLayoutParams(params);
+            box.setTag(index);
+            box.setOnClickListener(v -> {
+                MediaHolder.index = index;
+                showCurrent();
+            });
+            filmstrip.addView(box);
+            ThumbLoader.get(this).load(item.uri, thumb, 160);
+        }
+        updateFilmstripSelection();
+    }
+
+    private void updateFilmstripSelection() {
+        if (filmstrip == null) return;
+        for (int i = 0; i < filmstrip.getChildCount(); i++) {
+            View child = filmstrip.getChildAt(i);
+            boolean selected = i == MediaHolder.index;
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(
+                            dp(selected ? 56 : 46), dp(selected ? 60 : 56));
+            params.setMargins(dp(2), dp(2), dp(2), dp(2));
+            child.setLayoutParams(params);
+            child.setAlpha(selected ? 1f : 0.75f);
+            GradientDrawable border = new GradientDrawable();
+            border.setCornerRadius(dp(9));
+            if (selected) border.setStroke(dp(2), Color.WHITE);
+            child.setBackground(border);
+            child.setPadding(selected ? dp(2) : 0, selected ? dp(2) : 0,
+                    selected ? dp(2) : 0, selected ? dp(2) : 0);
+        }
+        filmstripScroll.post(() -> {
+            int target = MediaHolder.index * dp(52)
+                    - filmstripScroll.getWidth() / 2 + dp(30);
+            filmstripScroll.smoothScrollTo(Math.max(0, target), 0);
+        });
+    }
+
+    private void move(int direction) {
+        int next = MediaHolder.index + direction;
+        if (next < 0 || next >= MediaHolder.items.size()) {
+            toast(direction > 0 ? "Dernier média" : "Premier média");
+            return;
+        }
+        MediaHolder.index = next;
+        showCurrent();
+    }
+
+    private void updateHeart(boolean animate) {
+        MediaItem item = current();
+        boolean fav = item != null && store.isFavorite(item.uri);
+        heartIcon.setFilled(fav);
+        heartIcon.setIconColor(fav ? 0xFFFF4D8D : Color.WHITE);
+    }
+
+    private void toggleFavorite(View heartBox) {
+        MediaItem item = current();
+        if (item == null) return;
+        boolean fav = store.toggleFavorite(item.uri);
+        updateHeart(true);
+        heartBox.animate().scaleX(1.35f).scaleY(1.35f).setDuration(110)
+                .withEndAction(() -> heartBox.animate()
+                        .scaleX(1f).scaleY(1f).setDuration(140).start())
+                .start();
+        toast(fav ? "Ajouté aux favoris" : "Retiré des favoris");
+    }
+
+    private void openEditor() {
+        MediaItem item = current();
+        if (item == null) return;
+        if (item.isVideo) {
+            toast("L'éditeur concerne les photos");
+            return;
+        }
+        startActivity(new Intent(this, EditorActivity.class));
+    }
+
+    // ---- Vidéo -----------------------------------------------------------------
+
     private void showVideo(MediaItem item) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-
+        FrameLayout layout = new FrameLayout(this);
+        layout.setBackgroundColor(Color.BLACK);
         videoView = new VideoView(this);
-        videoView.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         videoView.setVideoURI(Uri.parse(item.uri));
-        layout.addView(videoView);
+        FrameLayout.LayoutParams videoParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+        videoParams.gravity = Gravity.CENTER;
+        layout.addView(videoView, videoParams);
+        layout.setOnClickListener(v -> setUiVisible(!uiVisible));
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.setPadding(dp(8), dp(4), dp(8), dp(12));
-
-        playButton = barButton("▶");
-        playButton.setOnClickListener(v -> togglePlay());
-        controls.addView(playButton);
-
+        LinearLayout controls = row();
+        controls.setBackground(rounded(0xCC1C1C22, 24));
+        controls.setPadding(dp(10), dp(4), dp(14), dp(4));
+        FrameLayout playBox = new FrameLayout(this);
+        playIcon = new IconView(this, IconView.PLAY, Color.WHITE);
+        FrameLayout.LayoutParams playParams =
+                new FrameLayout.LayoutParams(dp(24), dp(24));
+        playParams.gravity = Gravity.CENTER;
+        playBox.addView(playIcon, playParams);
+        playBox.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        playBox.setContentDescription("Lecture / pause");
+        playBox.setOnClickListener(v -> togglePlay());
+        controls.addView(playBox);
         seekBar = new SeekBar(this);
-        seekBar.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        seekBar.setLayoutParams(weight(1f));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (fromUser && videoView != null) videoView.seekTo(progress);
             }
 
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {
-            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
         controls.addView(seekBar);
-
-        timeView = new TextView(this);
-        timeView.setTextColor(Color.WHITE);
-        timeView.setTextSize(12);
+        timeView = text("", 12, Color.WHITE, false);
         controls.addView(timeView);
-
-        layout.addView(controls);
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        controlsParams.gravity = Gravity.BOTTOM;
+        controlsParams.setMargins(dp(16), 0, dp(16), dp(156));
+        layout.addView(controls, controlsParams);
         content.addView(layout, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-
-        // Balayage pour changer de média : boutons précédent/suivant aussi,
-        // car la surface vidéo capte les gestes.
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        Button prev = barButton("◀ Précédent");
-        prev.setTextSize(13);
-        prev.setOnClickListener(v -> move(-1));
-        Button next = barButton("Suivant ▶");
-        next.setTextSize(13);
-        next.setOnClickListener(v -> move(1));
-        nav.addView(prev);
-        nav.addView(next);
-        FrameLayout.LayoutParams navParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        navParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        content.addView(nav, navParams);
 
         final long resume = store.resumeVideo() ? store.videoPosition(item.uri) : 0;
         videoView.setOnPreparedListener(mp -> {
@@ -287,11 +490,10 @@ public class ViewerActivity extends Activity {
             if (store.autoplayVideo()) {
                 videoView.start();
                 videoPlaying = true;
-                playButton.setText("⏸");
             } else {
                 videoPlaying = false;
-                playButton.setText("▶");
             }
+            updatePlayIcon();
             handler.removeCallbacks(seekUpdater);
             handler.post(seekUpdater);
         });
@@ -301,11 +503,10 @@ public class ViewerActivity extends Activity {
                 videoView.seekTo(0);
                 videoView.start();
                 videoPlaying = true;
-                playButton.setText("⏸");
             } else {
                 videoPlaying = false;
-                playButton.setText("▶");
             }
+            updatePlayIcon();
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
             toast("Impossible de lire cette vidéo");
@@ -313,23 +514,24 @@ public class ViewerActivity extends Activity {
         });
     }
 
+    private void updatePlayIcon() {
+        if (playIcon != null) {
+            playIcon.setFilled(videoPlaying);
+            playIcon.setIconColor(Color.WHITE);
+        }
+    }
+
     private void togglePlay() {
         if (videoView == null) return;
         if (videoPlaying) {
             videoView.pause();
             videoPlaying = false;
-            playButton.setText("▶");
             saveVideoPosition();
         } else {
-            if (store.autoplayVideo()) {
-                videoView.start();
-                videoPlaying = true;
-                playButton.setText("⏸");
-            } else {
-                videoPlaying = false;
-                playButton.setText("▶");
-            }
+            videoView.start();
+            videoPlaying = true;
         }
+        updatePlayIcon();
     }
 
     private void saveVideoPosition() {
@@ -354,109 +556,530 @@ public class ViewerActivity extends Activity {
         videoPlaying = false;
     }
 
-    private void move(int direction) {
-        int next = MediaHolder.index + direction;
-        if (next < 0 || next >= MediaHolder.items.size()) {
-            toast(direction > 0 ? "Dernier média" : "Premier média");
-            return;
-        }
-        MediaHolder.index = next;
-        showCurrent();
-    }
+    // ---- Menu ⋮ -------------------------------------------------------------------
 
-    private void updateFavoriteButton() {
-        MediaItem item = current();
-        boolean fav = item != null && store.isFavorite(item.uri);
-        favoriteButton.setText(fav ? "★" : "☆");
-        favoriteButton.setTextColor(fav ? theme.accent : Color.WHITE);
+    private void closeOverlays() {
+        scrim.setVisibility(View.GONE);
+        if (menuCard != null) {
+            root.removeView(menuCard);
+            menuCard = null;
+        }
+        if (infoSheet != null) {
+            root.removeView(infoSheet);
+            infoSheet = null;
+        }
     }
 
     private void showMenu() {
+        closeOverlays();
         MediaItem item = current();
         if (item == null) return;
-        List<String> options = new ArrayList<>();
-        options.add("Détails");
-        if (!MediaHolder.trashed) {
-            options.add("Copier vers un album…");
-            options.add("Déplacer vers un album…");
+        scrim.setVisibility(View.VISIBLE);
+        menuCard = new LinearLayout(this);
+        menuCard.setOrientation(LinearLayout.VERTICAL);
+        menuCard.setBackground(rounded(0xFF1D1D24, 24));
+        menuCard.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+        addMenuItem(IconView.LENS, "Google Lens", v -> openLens(item));
+        addMenuItem(IconView.ROTATE, "Pivoter", v -> rotateAction(item));
+        addMenuItem(IconView.PENCIL, "Renommer", v -> renameAction(item));
+        addMenuItem(IconView.WALLPAPER, "Fond d'écran ou contact",
+                v -> wallpaperAction(item));
+        addMenuItem(IconView.OPEN_WITH, "Ouvrir avec", v -> openWithAction(item));
+        if (!MediaHolder.trashed && !vault.isVaultItem(item)) {
+            addMenuItem(IconView.COPY, "Copier vers un album…",
+                    v -> chooseAlbum(item, false));
+            addMenuItem(IconView.ALBUMS, "Déplacer vers un album…",
+                    v -> chooseAlbum(item, true));
         }
-        options.add(store.maxBrightness()
-                ? "Luminosité normale" : "Luminosité maximale");
+        addMenuItem(IconView.SUN, store.maxBrightness()
+                        ? "Luminosité normale" : "Luminosité maximale",
+                v -> {
+                    closeOverlays();
+                    store.setMaxBrightness(!store.maxBrightness());
+                    applyBrightness();
+                });
         if (MediaHolder.trashed) {
-            options.add("Restaurer");
-            options.add("Supprimer définitivement");
-        } else {
-            options.add(Build.VERSION.SDK_INT >= 30
-                    ? "Mettre à la corbeille" : "Supprimer");
+            addMenuItem(IconView.UNDO, "Restaurer", v -> {
+                closeOverlays();
+                if (!MediaOps.requestTrash(this,
+                        Collections.singletonList(item), false, REQ_TRASH)) {
+                    toast("Restauration non disponible sur cette version d'Android");
+                }
+            });
+        }
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                dp(300), FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.TOP | Gravity.END;
+        params.setMargins(0, topInset + dp(58), dp(10), 0);
+        root.addView(menuCard, params);
+    }
+
+    private void addMenuItem(int icon, String label, View.OnClickListener listener) {
+        LinearLayout rowLayout = row();
+        rowLayout.setPadding(dp(8), dp(7), dp(8), dp(7));
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(rounded(0xFF2C2C3A, 13));
+        IconView iconView = new IconView(this, icon, 0xFFB39DDB);
+        FrameLayout.LayoutParams iconParams =
+                new FrameLayout.LayoutParams(dp(24), dp(24));
+        iconParams.gravity = Gravity.CENTER;
+        iconBox.addView(iconView, iconParams);
+        rowLayout.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView labelView = text(label, 15, Color.WHITE, false);
+        labelView.setPadding(dp(14), 0, 0, 0);
+        rowLayout.addView(labelView);
+        rowLayout.setOnClickListener(listener);
+        menuCard.addView(rowLayout);
+    }
+
+    private void openLens(MediaItem item) {
+        closeOverlays();
+        String[] packages = {
+                "com.google.android.googlequicksearchbox",
+                "com.google.android.apps.lens"
+        };
+        for (String pkg : packages) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setPackage(pkg);
+                intent.setType(item.mimeType);
+                intent.putExtra(Intent.EXTRA_STREAM, Uri.parse(item.uri));
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(intent);
+                return;
+            } catch (ActivityNotFoundException ignored) {
+            }
+        }
+        toast("Google Lens n'est pas installé sur cet appareil");
+    }
+
+    private void rotateAction(MediaItem item) {
+        closeOverlays();
+        if (item.isVideo) {
+            toast("La rotation concerne les photos");
+            return;
         }
         new AlertDialog.Builder(this)
-                .setTitle(item.name)
-                .setItems(options.toArray(new String[0]), (dialog, which) -> {
-                    String choice = options.get(which);
-                    switch (choice) {
-                        case "Détails":
-                            showDetails(item);
-                            break;
-                        case "Copier vers un album…":
-                            chooseAlbum(item, false);
-                            break;
-                        case "Déplacer vers un album…":
-                            chooseAlbum(item, true);
-                            break;
-                        case "Luminosité maximale":
-                        case "Luminosité normale":
-                            store.setMaxBrightness(!store.maxBrightness());
-                            applyBrightness();
-                            break;
-                        case "Restaurer":
-                            if (!MediaOps.requestTrash(this,
-                                    Collections.singletonList(item), false, REQ_TRASH)) {
-                                toast("Restauration non disponible sur cette version d'Android");
+                .setTitle("Pivoter de 90°")
+                .setItems(new String[]{
+                        "Enregistrer une copie pivotée",
+                        "Remplacer l'original"}, (dialog, which) -> {
+                    boolean replace = which == 1;
+                    new Thread(() -> {
+                        android.graphics.Bitmap full = ThumbLoader.decodeSampled(
+                                this, item.uri, 8000, 8000, false);
+                        String message;
+                        boolean ok = false;
+                        if (full == null) {
+                            message = "Impossible de relire cette photo";
+                        } else {
+                            android.graphics.Matrix matrix =
+                                    new android.graphics.Matrix();
+                            matrix.postRotate(90);
+                            android.graphics.Bitmap rotated =
+                                    android.graphics.Bitmap.createBitmap(full, 0, 0,
+                                            full.getWidth(), full.getHeight(),
+                                            matrix, true);
+                            if (replace && !vault.isVaultItem(item)) {
+                                ok = MediaOps.replaceOriginal(this, item, rotated);
+                                message = ok ? "Photo pivotée"
+                                        : "Android a refusé d'écraser l'original";
+                            } else {
+                                Uri created = MediaOps.saveEditedCopy(this, item,
+                                        rotated, EditLogic.rotatedName(item.name));
+                                ok = created != null;
+                                message = ok ? "Copie pivotée enregistrée"
+                                        : "Échec de l'enregistrement";
                             }
-                            break;
-                        case "Supprimer définitivement":
-                            confirmPermanentDelete(item);
-                            break;
-                        case "Mettre à la corbeille":
-                            if (!MediaOps.requestTrash(this,
-                                    Collections.singletonList(item), true, REQ_TRASH)) {
-                                toast("Corbeille non disponible sur cette version d'Android");
-                            }
-                            break;
-                        case "Supprimer":
-                            confirmDirectDelete(item);
-                            break;
-                        default:
-                            break;
-                    }
+                            rotated.recycle();
+                            full.recycle();
+                        }
+                        final String result = message;
+                        final boolean success = ok;
+                        runOnUiThread(() -> {
+                            toast(result);
+                            if (success && replace) showCurrent();
+                        });
+                    }).start();
                 })
                 .show();
     }
 
-    private void showDetails(MediaItem item) {
-        SimpleDateFormat format = new SimpleDateFormat(
-                store.datePattern() + " HH:mm", Locale.FRENCH);
-        StringBuilder sb = new StringBuilder();
-        sb.append("Nom : ").append(item.name).append('\n');
-        sb.append("Album : ").append(item.bucketName).append('\n');
-        sb.append("Date : ").append(format.format(new Date(item.dateMillis))).append('\n');
-        sb.append("Taille : ").append(MediaLogic.formatSize(item.sizeBytes)).append('\n');
-        if (item.width > 0 && item.height > 0) {
-            sb.append("Dimensions : ").append(item.width)
-                    .append(" × ").append(item.height).append('\n');
-        }
-        if (item.isVideo) {
-            sb.append("Durée : ").append(MediaLogic.formatDuration(item.durationMs)).append('\n');
-        }
-        sb.append("Type : ").append(item.mimeType);
+    private void renameAction(MediaItem item) {
+        closeOverlays();
+        EditText input = new EditText(this);
+        input.setText(item.name);
+        input.setSelection(item.name.length());
+        input.setSingleLine(true);
         new AlertDialog.Builder(this)
-                .setTitle("Détails")
-                .setMessage(sb.toString())
-                .setPositiveButton("Fermer", null)
+                .setTitle("Renommer")
+                .setView(input)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Renommer", (dialog, which) -> {
+                    String newName = input.getText().toString().trim();
+                    if (newName.isEmpty() || newName.equals(item.name)) return;
+                    new Thread(() -> {
+                        String error;
+                        if (vault.isVaultItem(item)) {
+                            error = vault.rename(item, newName)
+                                    ? null : "Renommage du coffre impossible";
+                        } else {
+                            error = MediaOps.rename(this, item, newName);
+                        }
+                        runOnUiThread(() -> toast(error == null
+                                ? "Renommé en « " + newName + " »" : error));
+                    }).start();
+                })
                 .show();
     }
 
+    private void wallpaperAction(MediaItem item) {
+        closeOverlays();
+        try {
+            Intent intent = new Intent(Intent.ACTION_ATTACH_DATA);
+            intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, "Fond d'écran ou contact"));
+        } catch (ActivityNotFoundException e) {
+            toast("Aucune application pour définir un fond d'écran");
+        }
+    }
+
+    private void openWithAction(MediaItem item) {
+        closeOverlays();
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, "Ouvrir avec"));
+        } catch (ActivityNotFoundException e) {
+            toast("Aucune application pour ouvrir ce média");
+        }
+    }
+
+    // ---- Feuille d'informations ------------------------------------------------------
+
+    private void showInfoSheet() {
+        closeOverlays();
+        MediaItem item = current();
+        if (item == null) return;
+        scrim.setVisibility(View.VISIBLE);
+        infoSheet = new LinearLayout(this);
+        infoSheet.setOrientation(LinearLayout.VERTICAL);
+        infoSheet.setBackground(roundedTop(0xFF17171C, 28));
+        infoSheet.setPadding(dp(20), dp(10), dp(20), dp(20) + bottomInset);
+
+        View handle = new View(this);
+        handle.setBackground(rounded(0xFF55555F, 3));
+        LinearLayout.LayoutParams handleParams =
+                new LinearLayout.LayoutParams(dp(44), dp(5));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        handleParams.setMargins(0, 0, 0, dp(16));
+        handle.setLayoutParams(handleParams);
+        infoSheet.addView(handle);
+
+        infoSheet.addView(text(new SimpleDateFormat("d MMMM yyyy", Locale.FRENCH)
+                .format(new Date(item.dateMillis)), 21, Color.WHITE, true));
+        String timePattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a";
+        TextView when = text(new SimpleDateFormat("EEEE", Locale.FRENCH)
+                .format(new Date(item.dateMillis)) + ", "
+                + new SimpleDateFormat(timePattern, Locale.FRENCH)
+                .format(new Date(item.dateMillis)), 13, 0xFF9A9AA6, false);
+        when.setPadding(0, dp(3), 0, dp(16));
+        infoSheet.addView(when);
+
+        // Carte Nom + Dossier.
+        LinearLayout nameCard = infoCard();
+        LinearLayout nameRow = row();
+        LinearLayout nameTexts = new LinearLayout(this);
+        nameTexts.setOrientation(LinearLayout.VERTICAL);
+        nameTexts.setLayoutParams(weight(1f));
+        nameTexts.addView(infoLabel("Nom"));
+        nameTexts.addView(infoValue(item.name));
+        nameRow.addView(nameTexts);
+        nameRow.addView(iconButton(IconView.PENCIL, Color.WHITE, "Renommer",
+                v -> renameAction(item)));
+        nameCard.addView(nameRow);
+        TextView folderLabel = infoLabel("Dossier");
+        folderLabel.setPadding(0, dp(14), 0, 0);
+        nameCard.addView(folderLabel);
+        String folder = item.relativePath != null && !item.relativePath.isEmpty()
+                ? item.relativePath.replaceAll("/$", "") : item.bucketName;
+        nameCard.addView(infoValue(folder));
+        infoSheet.addView(nameCard);
+
+        // Carte Taille / Pixels / MP.
+        LinearLayout sizeCard = infoCard();
+        LinearLayout sizeRow = row();
+        sizeRow.addView(infoColumn("Taille",
+                MediaLogic.formatSize(item.sizeBytes)));
+        if (item.width > 0 && item.height > 0) {
+            sizeRow.addView(infoColumn("Pixels",
+                    item.width + " × " + item.height));
+            String mp = EditLogic.megapixels(item.width, item.height);
+            if (mp != null) sizeRow.addView(infoColumn("MP", mp));
+        }
+        if (item.isVideo) {
+            sizeRow.addView(infoColumn("Durée",
+                    MediaLogic.formatDuration(item.durationMs)));
+        }
+        sizeCard.addView(sizeRow);
+        addCardSpaced(sizeCard);
+
+        // Carte Appareil + EXIF (remplie en arrière-plan).
+        LinearLayout cameraCard = infoCard();
+        cameraCard.setVisibility(View.GONE);
+        addCardSpaced(cameraCard);
+        new Thread(() -> {
+            String[] exif = readExif(item);
+            runOnUiThread(() -> {
+                if (infoSheet == null || exif == null) return;
+                cameraCard.removeAllViews();
+                if (exif[0] != null) {
+                    cameraCard.addView(infoLabel("Appareil"));
+                    cameraCard.addView(infoValue(exif[0]));
+                }
+                LinearLayout pills = row();
+                pills.setPadding(0, dp(12), 0, 0);
+                boolean any = false;
+                for (int i = 1; i < exif.length; i++) {
+                    if (exif[i] == null) continue;
+                    any = true;
+                    TextView pill = text(exif[i], 13, Color.WHITE, false);
+                    pill.setBackground(rounded(0xFF2C2C34, 12));
+                    pill.setPadding(dp(12), dp(7), dp(12), dp(7));
+                    LinearLayout.LayoutParams pillParams =
+                            new LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT);
+                    pillParams.setMargins(0, 0, dp(8), 0);
+                    pill.setLayoutParams(pillParams);
+                    pills.addView(pill);
+                }
+                if (any) cameraCard.addView(pills);
+                if (exif[0] != null || any) cameraCard.setVisibility(View.VISIBLE);
+            });
+        }).start();
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.BOTTOM;
+        root.addView(infoSheet, params);
+        infoSheet.setTranslationY(dp(420));
+        infoSheet.animate().translationY(0f).setDuration(240).start();
+        installSheetDrag(infoSheet);
+    }
+
+    private void addCardSpaced(LinearLayout card) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, dp(12), 0, 0);
+        card.setLayoutParams(params);
+        infoSheet.addView(card);
+    }
+
+    private LinearLayout infoCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(0xFF1D1D24, 20));
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        return card;
+    }
+
+    private TextView infoLabel(String label) {
+        return text(label, 12, 0xFF9A9AA6, false);
+    }
+
+    private TextView infoValue(String value) {
+        TextView view = text(value, 15, Color.WHITE, false);
+        view.setPadding(0, dp(3), 0, 0);
+        return view;
+    }
+
+    private LinearLayout infoColumn(String label, String value) {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setLayoutParams(weight(1f));
+        column.addView(infoLabel(label));
+        column.addView(infoValue(value));
+        return column;
+    }
+
+    /** Glisser la feuille vers le bas pour la fermer. */
+    private void installSheetDrag(View sheet) {
+        final float[] startY = {0f};
+        sheet.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY[0] = event.getRawY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dy = Math.max(0f, event.getRawY() - startY[0]);
+                    sheet.setTranslationY(dy);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (sheet.getTranslationY() > dp(110)) {
+                        sheet.animate().translationY(sheet.getHeight())
+                                .setDuration(180)
+                                .withEndAction(this::closeOverlays).start();
+                    } else {
+                        sheet.animate().translationY(0f).setDuration(160).start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    /** {appareil, ouverture, vitesse, ISO} — null si absent, jamais inventé. */
+    private String[] readExif(MediaItem item) {
+        if (item.isVideo) return null;
+        try (InputStream in = getContentResolver()
+                .openInputStream(Uri.parse(item.uri))) {
+            if (in == null) return null;
+            ExifInterface exif = new ExifInterface(in);
+            String make = exif.getAttribute(ExifInterface.TAG_MAKE);
+            String model = exif.getAttribute(ExifInterface.TAG_MODEL);
+            String device = null;
+            if (model != null && !model.trim().isEmpty()) {
+                device = model.trim();
+                if (make != null && !make.trim().isEmpty()
+                        && !device.toLowerCase(Locale.FRENCH)
+                        .startsWith(make.trim().toLowerCase(Locale.FRENCH))) {
+                    device = make.trim() + " " + device;
+                }
+            } else if (make != null && !make.trim().isEmpty()) {
+                device = make.trim();
+            }
+            double fNumber = exif.getAttributeDouble(
+                    ExifInterface.TAG_F_NUMBER, 0);
+            double exposure = exif.getAttributeDouble(
+                    ExifInterface.TAG_EXPOSURE_TIME, 0);
+            int iso = exif.getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, 0);
+            return new String[]{
+                    device,
+                    EditLogic.formatAperture(fNumber),
+                    EditLogic.formatExposure(exposure),
+                    iso > 0 ? "ISO " + iso : null
+            };
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---- Coffre ---------------------------------------------------------------------
+
+    private void vaultAction() {
+        MediaItem item = current();
+        if (item == null) return;
+        if (vault.isVaultItem(item)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Restaurer hors du coffre ?")
+                    .setMessage("« " + item.name + " » retournera dans "
+                            + "l'album " + item.bucketName + " de la galerie.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Restaurer", (dialog, which) ->
+                            new Thread(() -> {
+                                boolean ok = vault.restore(item);
+                                runOnUiThread(() -> {
+                                    toast(ok ? "Restauré dans la galerie"
+                                            : "Restauration impossible, "
+                                            + "l'élément reste au coffre");
+                                    if (ok) removeCurrentAndContinue();
+                                });
+                            }).start())
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Mettre au " + store.vaultName().toLowerCase(Locale.FRENCH)
+                        + " ?")
+                .setMessage("« " + item.name + " » sera copié dans l'espace "
+                        + "privé de Super Gallery (copie vérifiée), puis "
+                        + "l'original partira à la corbeille système. "
+                        + "Restauration possible depuis le coffre.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Mettre au coffre", (dialog, which) ->
+                        moveToVault(item))
+                .show();
+    }
+
+    private void moveToVault(MediaItem item) {
+        toast("Copie vers le coffre…");
+        new Thread(() -> {
+            MediaItem copy = vault.copyIn(item);
+            runOnUiThread(() -> {
+                if (copy == null) {
+                    toast("Échec de la copie : l'original est intact");
+                    return;
+                }
+                pendingVaultCopy = copy;
+                pendingVaultOriginal = item;
+                boolean requested = MediaOps.requestTrash(this,
+                        Collections.singletonList(item), true, REQ_VAULT_TRASH);
+                if (!requested) {
+                    int deleted = MediaOps.deleteDirect(this,
+                            Collections.singletonList(item));
+                    if (deleted > 0) {
+                        pendingVaultCopy = null;
+                        pendingVaultOriginal = null;
+                        toast("Mis au coffre");
+                        removeCurrentAndContinue();
+                    } else {
+                        vault.remove(copy);
+                        pendingVaultCopy = null;
+                        pendingVaultOriginal = null;
+                        toast("Android refuse de retirer l'original : "
+                                + "copie du coffre annulée, rien n'a bougé");
+                    }
+                }
+            });
+        }).start();
+    }
+
+    // ---- Corbeille / copie / déplacement ------------------------------------------------
+
+    private void trashAction() {
+        MediaItem item = current();
+        if (item == null) return;
+        if (vault.isVaultItem(item)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Supprimer du coffre ?")
+                    .setMessage("« " + item.name + " » sera définitivement "
+                            + "supprimé du coffre. Il n'existe plus ailleurs.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Supprimer", (dialog, which) -> {
+                        boolean ok = vault.remove(item);
+                        toast(ok ? "Supprimé du coffre" : "Suppression impossible");
+                        if (ok) removeCurrentAndContinue();
+                    })
+                    .show();
+            return;
+        }
+        if (MediaHolder.trashed) {
+            confirmPermanentDelete(item);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Dialogue système « Autoriser … à placer cette photo dans
+            // la corbeille ? » Refuser/Autoriser, comme la vidéo.
+            if (!MediaOps.requestTrash(this,
+                    Collections.singletonList(item), true, REQ_TRASH)) {
+                toast("Corbeille indisponible");
+            }
+        } else {
+            confirmDirectDelete(item);
+        }
+    }
+
     private void chooseAlbum(MediaItem item, boolean move) {
+        closeOverlays();
         new Thread(() -> {
             List<MediaItem> all = MediaStoreHelper.queryAll(this, false);
             List<MediaStoreHelper.Album> albums = MediaStoreHelper.albumsOf(all);
@@ -476,8 +1099,8 @@ public class ViewerActivity extends Activity {
                                 return;
                             }
                             toast("Copie en cours…");
-                            MediaOps.copyToAlbum(this, Collections.singletonList(item), target,
-                                    (copied, error) -> {
+                            MediaOps.copyToAlbum(this, Collections.singletonList(item),
+                                    target, (copied, error) -> {
                                         if (copied == 0) {
                                             toast("Échec de la copie"
                                                     + (error != null ? " : " + error : ""));
@@ -489,14 +1112,16 @@ public class ViewerActivity extends Activity {
                                         }
                                         pendingMoveOriginal = true;
                                         boolean requested = MediaOps.requestTrash(this,
-                                                Collections.singletonList(item), true, REQ_TRASH);
+                                                Collections.singletonList(item),
+                                                true, REQ_TRASH);
                                         if (!requested) {
                                             int deleted = MediaOps.deleteDirect(this,
                                                     Collections.singletonList(item));
                                             pendingMoveOriginal = false;
                                             toast(deleted > 0
                                                     ? "Déplacé dans " + target.name
-                                                    : "Copié, mais l'original n'a pas pu être retiré");
+                                                    : "Copié, mais l'original n'a pas "
+                                                    + "pu être retiré");
                                             if (deleted > 0) removeCurrentAndContinue();
                                         }
                                     });
@@ -533,7 +1158,7 @@ public class ViewerActivity extends Activity {
                     int deleted = MediaOps.deleteDirect(this,
                             Collections.singletonList(item));
                     toast(deleted > 0 ? "Supprimé"
-                            : "Suppression impossible (média protégé par une autre application)");
+                            : "Suppression impossible (média protégé)");
                     if (deleted > 0) removeCurrentAndContinue();
                 })
                 .show();
@@ -546,13 +1171,32 @@ public class ViewerActivity extends Activity {
                 MediaHolder.index = Math.max(0, MediaHolder.items.size() - 1);
             }
         }
+        buildFilmstrip();
         if (MediaHolder.items.isEmpty()) finish();
         else showCurrent();
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VAULT_TRASH) {
+            if (resultCode == RESULT_OK) {
+                toast("Mis au coffre");
+                pendingVaultCopy = null;
+                pendingVaultOriginal = null;
+                removeCurrentAndContinue();
+            } else {
+                // Refus : on annule la copie, l'original n'a pas bougé.
+                if (pendingVaultCopy != null) {
+                    MediaItem copy = pendingVaultCopy;
+                    new Thread(() -> vault.remove(copy)).start();
+                }
+                pendingVaultCopy = null;
+                pendingVaultOriginal = null;
+                toast("Annulé : la photo reste dans la galerie");
+            }
+            return;
+        }
         if (requestCode == REQ_TRASH || requestCode == REQ_DELETE) {
             if (resultCode == RESULT_OK) {
                 toast(pendingMoveOriginal ? "Déplacé" : "Fait");
@@ -566,13 +1210,27 @@ public class ViewerActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Retour de l'éditeur : recharger l'image (copie ou remplacement).
+        // Pas au premier affichage, jamais pour une vidéo (position gardée).
+        if (!resumedOnce) {
+            resumedOnce = true;
+            return;
+        }
+        if (content != null && current() != null && !current().isVideo) {
+            showCurrent();
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         saveVideoPosition();
         if (videoView != null && videoPlaying) {
             videoView.pause();
             videoPlaying = false;
-            if (playButton != null) playButton.setText("▶");
+            updatePlayIcon();
         }
     }
 
@@ -580,6 +1238,55 @@ public class ViewerActivity extends Activity {
     protected void onDestroy() {
         stopVideo();
         super.onDestroy();
+    }
+
+    // ---- Petits utilitaires -----------------------------------------------------------
+
+    private LinearLayout row() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout.LayoutParams weight(float weight) {
+        return new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, weight);
+    }
+
+    private TextView text(String value, int sizeSp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(null, android.graphics.Typeface.BOLD);
+        return view;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private GradientDrawable roundedTop(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        float r = dp(radiusDp);
+        drawable.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        return drawable;
+    }
+
+    private void clipRounded(View view, int radiusDp) {
+        view.setClipToOutline(true);
+        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(),
+                        dp(radiusDp));
+            }
+        });
     }
 
     private int dp(int value) {

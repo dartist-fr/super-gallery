@@ -6,7 +6,10 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -192,5 +195,127 @@ public final class MediaOps {
         int dot = name.lastIndexOf('.');
         if (dot <= 0) return name + " (copie)";
         return name.substring(0, dot) + " (copie)" + name.substring(dot);
+    }
+
+    // ---- Renommage --------------------------------------------------------
+    /** Renomme via MediaStore. Retourne null si OK, sinon le message d'erreur. */
+    public static String rename(Context context, MediaItem item, String newName) {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, newName);
+            int updated = context.getContentResolver()
+                    .update(Uri.parse(item.uri), values, null, null);
+            return updated > 0 ? null
+                    : "Android a refusé le renommage de ce fichier";
+        } catch (Exception e) {
+            return "Renommage refusé par Android"
+                    + (e.getMessage() != null ? " : " + e.getMessage() : "");
+        }
+    }
+
+    // ---- Enregistrement d'une image modifiée ------------------------------
+    private static final String[] EXIF_TAGS_TO_KEEP = {
+            ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME,
+            ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+            ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME,
+            ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
+            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+            ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+            ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
+            ExifInterface.TAG_IMAGE_DESCRIPTION, ExifInterface.TAG_SOFTWARE
+    };
+
+    /**
+     * Enregistre le bitmap comme NOUVELLE photo dans le même album que
+     * l'original (JPEG qualité 95, EXIF de base recopié). L'original
+     * n'est jamais touché. Retourne l'Uri créée ou null.
+     */
+    public static Uri saveEditedCopy(Context context, MediaItem original,
+                                     Bitmap bitmap, String displayName) {
+        ContentResolver resolver = context.getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.MediaColumns.DATE_TAKEN, original.dateMillis);
+        if (Build.VERSION.SDK_INT >= 29) {
+            String path = original.relativePath;
+            if (path == null || path.isEmpty()) path = "Pictures/";
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, path);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
+        Uri newUri = resolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (newUri == null) return null;
+        boolean ok = false;
+        try (OutputStream out = resolver.openOutputStream(newUri)) {
+            if (out != null) {
+                ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            }
+        } catch (Exception ignored) {
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            try { resolver.update(newUri, done, null, null); }
+            catch (Exception ignored) { }
+        }
+        if (!ok) {
+            try { resolver.delete(newUri, null, null); } catch (Exception ignored) { }
+            return null;
+        }
+        copyExif(context, original.uri, newUri);
+        return newUri;
+    }
+
+    /**
+     * Remplace le contenu de l'original par le bitmap (JPEG 95).
+     * Ne réussit que si Android autorise l'écriture (média créé par
+     * l'appli ou autorisation accordée) ; sinon retourne false et
+     * l'appelant propose la copie. Jamais d'écrasement silencieux :
+     * l'appelant demande toujours confirmation avant.
+     */
+    public static boolean replaceOriginal(Context context, MediaItem original,
+                                          Bitmap bitmap) {
+        try (OutputStream out = context.getContentResolver()
+                .openOutputStream(Uri.parse(original.uri), "wt")) {
+            if (out == null) return false;
+            boolean ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            if (ok) copyExif(context, original.uri, Uri.parse(original.uri));
+            return ok;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Recopie l'EXIF de base de la source vers la destination (best effort). */
+    private static void copyExif(Context context, String sourceUri, Uri destUri) {
+        if (sourceUri.equals(destUri.toString())) return;
+        try {
+            java.util.Map<String, String> tags = new java.util.HashMap<>();
+            try (InputStream in = context.getContentResolver()
+                    .openInputStream(Uri.parse(sourceUri))) {
+                if (in == null) return;
+                ExifInterface src = new ExifInterface(in);
+                for (String tag : EXIF_TAGS_TO_KEEP) {
+                    String value = src.getAttribute(tag);
+                    if (value != null) tags.put(tag, value);
+                }
+            }
+            if (tags.isEmpty()) return;
+            try (ParcelFileDescriptor fd = context.getContentResolver()
+                    .openFileDescriptor(destUri, "rw")) {
+                if (fd == null) return;
+                ExifInterface dest = new ExifInterface(fd.getFileDescriptor());
+                for (java.util.Map.Entry<String, String> e : tags.entrySet()) {
+                    dest.setAttribute(e.getKey(), e.getValue());
+                }
+                dest.setAttribute(ExifInterface.TAG_ORIENTATION,
+                        String.valueOf(ExifInterface.ORIENTATION_NORMAL));
+                dest.saveAttributes();
+            }
+        } catch (Exception ignored) {
+            // EXIF non recopiable : la photo reste valide sans.
+        }
     }
 }

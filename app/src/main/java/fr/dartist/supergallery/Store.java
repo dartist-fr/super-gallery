@@ -53,7 +53,6 @@ public final class Store {
         prefs.edit().putStringSet("favorites", favs).apply();
     }
 
-    // ---- Albums épinglés ----------------------------------------------
     public Set<String> pinnedAlbums() {
         return new HashSet<>(prefs.getStringSet("pinned_albums", new HashSet<String>()));
     }
@@ -234,5 +233,92 @@ public final class Store {
         } else {
             prefs.edit().putLong("vpos_" + uri.hashCode(), positionMs).apply();
         }
+    }
+
+    // ---- Coffre privé et verrouillage --------------------------------------
+    public String vaultName() {
+        String name = prefs.getString("vault_name", "Coffre");
+        return name == null || name.trim().isEmpty() ? "Coffre" : name;
+    }
+
+    public void setVaultName(String name) {
+        prefs.edit().putString("vault_name", name).apply();
+    }
+
+    public boolean hideVaultButton() {
+        return prefs.getBoolean("vault_hide_button", false);
+    }
+
+    public void setHideVaultButton(boolean hide) {
+        prefs.edit().putBoolean("vault_hide_button", hide).apply();
+    }
+
+    public boolean vaultBiometric() {
+        return prefs.getBoolean("vault_biometric", true);
+    }
+
+    public void setVaultBiometric(boolean enabled) {
+        prefs.edit().putBoolean("vault_biometric", enabled).apply();
+    }
+
+    public boolean appLock() {
+        return prefs.getBoolean("app_lock", false);
+    }
+
+    public void setAppLock(boolean enabled) {
+        prefs.edit().putBoolean("app_lock", enabled).apply();
+    }
+
+    public boolean hideInRecents() {
+        return prefs.getBoolean("hide_recents", false);
+    }
+
+    public void setHideInRecents(boolean hide) {
+        prefs.edit().putBoolean("hide_recents", hide).apply();
+    }
+
+    /** PIN stocké en empreinte salée SHA-256, jamais en clair. */
+    public boolean hasPin() {
+        return prefs.contains("pin_hash");
+    }
+
+    public void setPin(String pin) {
+        String salt = String.valueOf(System.nanoTime())
+                + android.os.Build.FINGERPRINT.hashCode();
+        prefs.edit()
+                .putString("pin_salt", salt)
+                .putString("pin_hash", hashPin(salt, pin))
+                .apply();
+    }
+
+    public boolean checkPin(String pin) {
+        String salt = prefs.getString("pin_salt", "");
+        String expected = prefs.getString("pin_hash", "");
+        return !expected.isEmpty() && expected.equals(hashPin(salt, pin));
+    }
+
+    private static String hashPin(String salt, String pin) {
+        try {
+            java.security.MessageDigest digest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest((salt + ":" + pin)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : bytes) {
+                sb.append(String.format(java.util.Locale.FRENCH, "%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // ---- Analyse locale (IA) -------------------------------------------------
+    public boolean aiEnabled() {
+        return prefs.getBoolean("ai_enabled", false);
+    }
+
+    public void setAiEnabled(boolean enabled) {
+        prefs.edit().putBoolean("ai_enabled", enabled).apply();
     }
 }

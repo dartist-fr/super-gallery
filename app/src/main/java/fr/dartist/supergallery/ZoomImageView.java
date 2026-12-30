@@ -15,6 +15,10 @@ import android.widget.ImageView;
  */
 public class ZoomImageView extends ImageView {
 
+    public interface TapListener {
+        void onTap();
+    }
+
     public interface SwipeListener {
         /** direction : +1 = média suivant, -1 = précédent. */
         void onSwipe(int direction);
@@ -30,6 +34,7 @@ public class ZoomImageView extends ImageView {
     private float lastX;
     private float lastY;
     private SwipeListener swipeListener;
+    private TapListener tapListener;
 
     public ZoomImageView(Context context) {
         super(context);
@@ -69,6 +74,12 @@ public class ZoomImageView extends ImageView {
                     }
 
                     @Override
+                    public boolean onSingleTapConfirmed(MotionEvent e) {
+                        if (tapListener != null) tapListener.onTap();
+                        return true;
+                    }
+
+                    @Override
                     public boolean onFling(MotionEvent e1, MotionEvent e2,
                                            float velocityX, float velocityY) {
                         if (userScale <= 1.01f && swipeListener != null
@@ -84,6 +95,21 @@ public class ZoomImageView extends ImageView {
 
     public void setSwipeListener(SwipeListener listener) {
         swipeListener = listener;
+    }
+
+    public void setTapListener(TapListener listener) {
+        tapListener = listener;
+    }
+
+    /** Remplace l'image sans perdre zoom/déplacement (placeholder -> nette). */
+    public void setBitmapKeepTransform(Bitmap bmp) {
+        if (bitmap == null) {
+            setBitmap(bmp);
+            return;
+        }
+        bitmap = bmp;
+        setImageBitmap(bmp);
+        applyMatrix();
     }
 
     public void setBitmap(Bitmap bmp) {

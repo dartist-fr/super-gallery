@@ -41,6 +41,23 @@ public final class IconView extends View {
     public static final int DICE = 25;
     public static final int COPY = 26;
     public static final int EXPAND = 27;
+    public static final int PENCIL = 28;
+    public static final int EYE_OFF = 29;
+    public static final int SHARE = 30;
+    public static final int MORE = 31;
+    public static final int LENS = 32;
+    public static final int ROTATE = 33;
+    public static final int WALLPAPER = 34;
+    public static final int OPEN_WITH = 35;
+    public static final int CROP = 36;
+    public static final int ADJUST = 37;
+    public static final int MARKUP = 38;
+    public static final int REDO = 39;
+    public static final int COMPARE = 40;
+    public static final int BACK = 41;
+    public static final int FULLSCREEN = 42;
+    public static final int FLIP_H = 43;
+    public static final int FLIP_V = 44;
 
     private final int type;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -356,6 +373,189 @@ public final class IconView extends View {
                 down.moveTo(7, 14.5f);
                 down.lineTo(12, 19);
                 down.lineTo(17, 14.5f);
+                canvas.drawPath(down, paint);
+                break;
+            }
+
+            case PENCIL: {
+                Path pencil = new Path();
+                pencil.moveTo(4.5f, 19.5f);
+                pencil.lineTo(5.6f, 15.4f);
+                pencil.lineTo(16.2f, 4.8f);
+                pencil.lineTo(19.2f, 7.8f);
+                pencil.lineTo(8.6f, 18.4f);
+                pencil.close();
+                canvas.drawPath(pencil, paint);
+                canvas.drawLine(14.4f, 6.6f, 17.4f, 9.6f, paint);
+                break;
+            }
+            case EYE_OFF: {
+                Path eye = new Path();
+                eye.moveTo(3, 12);
+                eye.cubicTo(6, 6.5f, 9.5f, 4.5f, 12, 4.5f);
+                eye.cubicTo(14.5f, 4.5f, 18, 6.5f, 21, 12);
+                eye.cubicTo(18, 17.5f, 14.5f, 19.5f, 12, 19.5f);
+                eye.cubicTo(9.5f, 19.5f, 6, 17.5f, 3, 12);
+                eye.close();
+                canvas.drawPath(eye, paint);
+                canvas.drawCircle(12, 12, 3.2f, paint);
+                canvas.drawLine(4.5f, 4.5f, 19.5f, 19.5f, paint);
+                break;
+            }
+            case SHARE: {
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(6, 12, 2.6f, paint);
+                canvas.drawCircle(17.5f, 5.5f, 2.6f, paint);
+                canvas.drawCircle(17.5f, 18.5f, 2.6f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawLine(8.2f, 10.8f, 15.3f, 6.7f, paint);
+                canvas.drawLine(8.2f, 13.2f, 15.3f, 17.3f, paint);
+                break;
+            }
+            case MORE: {
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(12, 5.5f, 1.9f, paint);
+                canvas.drawCircle(12, 12, 1.9f, paint);
+                canvas.drawCircle(12, 18.5f, 1.9f, paint);
+                break;
+            }
+            case LENS: {
+                canvas.drawCircle(12, 12, 8.5f, paint);
+                canvas.drawCircle(12, 12, 3.4f, paint);
+                canvas.drawLine(12, 3.5f, 12, 8.6f, paint);
+                canvas.drawLine(19.4f, 16.2f, 15, 13.7f, paint);
+                canvas.drawLine(4.6f, 16.2f, 9, 13.7f, paint);
+                break;
+            }
+            case ROTATE: {
+                Path arc = new Path();
+                arc.addArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), -40, 290);
+                canvas.drawPath(arc, paint);
+                Path head = new Path();
+                head.moveTo(19.8f, 3.8f);
+                head.lineTo(19.6f, 8.6f);
+                head.lineTo(15f, 7.2f);
+                head.close();
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawPath(head, paint);
+                break;
+            }
+            case WALLPAPER: {
+                canvas.drawRoundRect(new RectF(6.5f, 3.5f, 17.5f, 20.5f), 2f, 2f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(10.5f, 8.5f, 1.4f, paint);
+                Path m = new Path();
+                m.moveTo(7.5f, 18.5f);
+                m.lineTo(11.5f, 13.5f);
+                m.lineTo(14f, 16f);
+                m.lineTo(15.5f, 14.5f);
+                m.lineTo(16.5f, 18.5f);
+                m.close();
+                canvas.drawPath(m, paint);
+                break;
+            }
+            case OPEN_WITH: {
+                canvas.drawRoundRect(new RectF(4.5f, 9.5f, 14.5f, 19.5f), 2f, 2f, paint);
+                canvas.drawLine(13, 4.5f, 19.5f, 4.5f, paint);
+                canvas.drawLine(19.5f, 4.5f, 19.5f, 11f, paint);
+                canvas.drawLine(19.5f, 4.5f, 10.5f, 13.5f, paint);
+                break;
+            }
+            case CROP: {
+                canvas.drawLine(7, 3.5f, 7, 17f, paint);
+                canvas.drawLine(7, 17f, 20.5f, 17f, paint);
+                canvas.drawLine(17, 20.5f, 17, 7f, paint);
+                canvas.drawLine(17, 7f, 3.5f, 7f, paint);
+                break;
+            }
+            case ADJUST: {
+                canvas.drawLine(4.5f, 8f, 19.5f, 8f, paint);
+                canvas.drawCircle(15f, 8f, 2.6f, paint);
+                canvas.drawLine(4.5f, 16f, 19.5f, 16f, paint);
+                canvas.drawCircle(9f, 16f, 2.6f, paint);
+                break;
+            }
+            case MARKUP: {
+                Path nib = new Path();
+                nib.moveTo(5, 19f);
+                nib.cubicTo(7, 12f, 12, 6f, 19, 4.5f);
+                nib.cubicTo(18, 12f, 13, 17.5f, 6.5f, 19.5f);
+                nib.close();
+                canvas.drawPath(nib, paint);
+                canvas.drawLine(5, 19f, 9.5f, 14.5f, paint);
+                break;
+            }
+            case REDO: {
+                Path redo = new Path();
+                redo.moveTo(15.5f, 6.5f);
+                redo.lineTo(19.5f, 10.5f);
+                redo.lineTo(15.5f, 14.5f);
+                canvas.drawPath(redo, paint);
+                Path arc2 = new Path();
+                arc2.moveTo(19, 10.5f);
+                arc2.lineTo(10, 10.5f);
+                arc2.cubicTo(5.5f, 10.5f, 4, 13.5f, 4, 16);
+                arc2.cubicTo(4, 18.5f, 5.5f, 20, 8, 20);
+                arc2.lineTo(14, 20);
+                canvas.drawPath(arc2, paint);
+                break;
+            }
+            case COMPARE: {
+                canvas.drawRoundRect(new RectF(4, 5f, 20, 19f), 2f, 2f, paint);
+                canvas.drawLine(12, 5f, 12, 19f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawRect(new RectF(12, 5f, 20, 19f), paint);
+                break;
+            }
+            case BACK: {
+                Path back = new Path();
+                back.moveTo(14.5f, 5f);
+                back.lineTo(8, 12f);
+                back.lineTo(14.5f, 19f);
+                paint.setStrokeWidth(2.4f);
+                canvas.drawPath(back, paint);
+                break;
+            }
+            case FULLSCREEN: {
+                canvas.drawLine(4, 9f, 4, 4f, paint);
+                canvas.drawLine(4, 4f, 9, 4f, paint);
+                canvas.drawLine(15, 4f, 20, 4f, paint);
+                canvas.drawLine(20, 4f, 20, 9f, paint);
+                canvas.drawLine(20, 15f, 20, 20f, paint);
+                canvas.drawLine(20, 20f, 15, 20f, paint);
+                canvas.drawLine(9, 20f, 4, 20f, paint);
+                canvas.drawLine(4, 20f, 4, 15f, paint);
+                break;
+            }
+            case FLIP_H: {
+                canvas.drawLine(12, 4f, 12, 20f, paint);
+                Path left = new Path();
+                left.moveTo(9.5f, 7f);
+                left.lineTo(4.5f, 12f);
+                left.lineTo(9.5f, 17f);
+                left.close();
+                canvas.drawPath(left, paint);
+                Path right = new Path();
+                right.moveTo(14.5f, 7f);
+                right.lineTo(19.5f, 12f);
+                right.lineTo(14.5f, 17f);
+                right.close();
+                canvas.drawPath(right, paint);
+                break;
+            }
+            case FLIP_V: {
+                canvas.drawLine(4f, 12f, 20f, 12f, paint);
+                Path up = new Path();
+                up.moveTo(7f, 9.5f);
+                up.lineTo(12f, 4.5f);
+                up.lineTo(17f, 9.5f);
+                up.close();
+                canvas.drawPath(up, paint);
+                Path down = new Path();
+                down.moveTo(7f, 14.5f);
+                down.lineTo(12f, 19.5f);
+                down.lineTo(17f, 14.5f);
+                down.close();
                 canvas.drawPath(down, paint);
                 break;
             }
