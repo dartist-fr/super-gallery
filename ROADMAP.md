@@ -1,10 +1,13 @@
 # Feuille de route Super Gallery
 
 État au 30 décembre 2026 : **vague 1 livrée (0.1.0)**, **0.1.1** : mise à jour directe
-depuis GitHub (proposition à l'ouverture, téléchargement vérifié par
-SHA-256). Galerie, albums, visionneuse, favoris, corbeille, sélection
-multiple, thèmes.
-Les vagues ci-dessous ne sont **pas encore faites**.
+depuis GitHub. **0.2.0** : interface refaite d'après les captures
+(navigation flottante, photos par jour, albums en cartes, recherche,
+réglages en sections, icône « Moulinet violet ») et **Super Delete**
+(session swipe-and-clean, sélections rapides, mois, doublons par
+empreinte échantillonnée, similaires en rafales) — la vague 3 ci-dessous
+est donc faite. Coffre, éditeur et IA restent à faire, affichés
+« Bientôt » dans l'application.
 
 ## Vague 2 — Coffre privé et verrouillage
 
@@ -15,13 +18,14 @@ Les vagues ci-dessous ne sont **pas encore faites**.
 - Verrouillage de toute la galerie par empreinte, verrouillage automatique.
 - Masquage dans l'écran des applications récentes.
 
-## Vague 3 — Nettoyage par swipe et doublons
+## Vague 3 — Nettoyage par swipe et doublons ✅ faite en 0.2.0
 
-- Balayage : gauche supprimer, droite garder, haut favori.
-- Sessions par mois, ou départ captures d'écran / grosses vidéos /
-  grosses photos.
-- Doublons exacts : en garder un ; photos similaires côte à côte.
-- Vérification des choix avant suppression, espace libéré affiché.
+- Balayage : gauche supprimer, droite garder, haut favori, annuler.
+- Sessions par mois, sélections rapides, aléatoire 30.
+- Doublons par taille + empreinte échantillonnée en arrière-plan
+  (progression, annulable, cache) ; similaires en rafales.
+- Vérification des choix avant suppression, espace libéré affiché,
+  corbeille MediaStore.
 
 ## Vague 4 — Éditeur photo
 
@@ -42,7 +46,5 @@ Les vagues ci-dessous ne sont **pas encore faites**.
 
 ## Améliorations repérées pour plus tard
 
-- Créer un nouvel album depuis l'application (copie/déplacement vers un
-  dossier nouveau).
 - Diaporama, informations EXIF détaillées, réglage de la qualité des
   miniatures.

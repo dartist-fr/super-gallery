@@ -9,6 +9,44 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.2.0 — nouvelle interface et Super Delete
+
+- **Interface refaite** d'après les captures de référence : thème sombre
+  par défaut (fond noir, accent violet, cartes gris très foncé), navigation
+  basse flottante en pilule (Photos, Albums, Recherche, Réglages) plus
+  bouton rond Super Delete, aucun bouton « Pro » : tout est débloqué.
+- **Photos** groupées par jour (« Aujourd'hui mercredi », « Hier mardi »,
+  « 28 décembre 2026 lundi » + compteur), grille 3 colonnes par défaut,
+  pincement 2 à 6 colonnes.
+- **Albums** en cartes pleine image (nom + compteur en surimpression),
+  album « Récents » en premier, recherche, création d'album (nom puis
+  choix des photos), colonnes et tri réglables, épinglage et couverture
+  au choix (appui long).
+- **Recherche** : champ nom/album/mois, accès Favoris, Vidéos,
+  Similaires, Corbeille ; Coffre et IA affichés « Bientôt » (pas encore
+  faits, aucune fausse analyse).
+- **Réglages** en sections : Apparence (mode sombre, 12 couleurs,
+  format de date, luminosité, reprise/lecture auto/répétition vidéo),
+  Confidentialité et sécurité, Fonctions, À propos (version, mise à jour,
+  cache).
+- **Super Delete** : progression du tri, sélections rapides (7 derniers
+  jours, captures, grosses vidéos, WhatsApp, grosses photos) et mois,
+  avec compteurs et tailles réels. **Session swipe-and-clean** : carte
+  plein écran qui suit le doigt avec inclinaison, gauche = supprimer
+  (voile rouge), droite = garder (voile vert), haut ou cœur = favori
+  (voile rose), annuler, badge des suppressions en attente, écran de
+  vérification avec espace à libérer, puis corbeille MediaStore.
+- **Doublons** : candidats par taille exacte, empreinte échantillonnée
+  (début/milieu/fin) calculée en arrière-plan avec progression, annulable
+  et mise en cache — jamais de lecture des 90 Go d'une galerie entière.
+  **Similaires** : rafales (mêmes dimensions, moins d'une minute d'écart),
+  présenté comme tel, sans analyse d'image.
+- **Icône** « Moulinet violet » : 4 cercles colorés décalés et étincelle
+  blanche sur fond violet foncé (vectoriel original).
+- Corrections : plus aucun texte sous la barre de statut (insets système
+  sur tous les écrans), contrastes corrects dans les deux thèmes, plus de
+  titre/version en en-tête (version dans Réglages > À propos).
+
 ## Version 0.1.1 — mise à jour directe depuis GitHub
 
 - **Vérification à l'ouverture** : à chaque lancement, l'application lit
@@ -75,8 +113,8 @@ Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
 ### Limites connues de la vague 1
 
-- La copie/déplacement vise les albums existants (dossiers déjà connus de
-  MediaStore) ; créer un nouvel album depuis l'application viendra plus tard.
+- La copie/déplacement vise les albums existants ou un nouvel album
+  nommé (dossier `Pictures/<nom>/` créé par la copie, depuis la 0.2.0).
 - Sur Android 10 et moins, la copie peut échouer vers certains dossiers
   protégés ; l'échec est signalé, rien n'est simulé.
 - La corbeille MediaStore n'existe qu'à partir d'Android 11 ; avant,
@@ -92,7 +130,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_1_1.apk
+# -> build/Super-Gallery-0_2_0.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
@@ -109,6 +147,8 @@ Tests de la logique pure (tri, recherche, formats, mise à jour) :
 javac -encoding UTF-8 -d /tmp/sg-test \
   app/src/main/java/fr/dartist/supergallery/MediaItem.java \
   app/src/main/java/fr/dartist/supergallery/MediaLogic.java \
+  app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
+  app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
   app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
   tests/MediaLogicTest.java
 java -cp /tmp/sg-test MediaLogicTest
@@ -116,9 +156,9 @@ java -cp /tmp/sg-test MediaLogicTest
 
 ## Suite
 
-Les vagues suivantes (coffre privé, nettoyage par swipe et doublons,
-éditeur photo, recherche IA locale) sont décrites dans
-[ROADMAP.md](ROADMAP.md). Elles ne sont **pas** encore faites.
+Le coffre privé, l'éditeur photo et la recherche IA locale sont décrits
+dans [ROADMAP.md](ROADMAP.md). Ils ne sont **pas** encore faits
+(affichés « Bientôt » dans l'application).
 
 ## Licence
 
