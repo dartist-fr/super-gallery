@@ -1,0 +1,36 @@
+name: Compiler l'APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer le JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Le SDK Android est préinstallé sur les runners GitHub (ANDROID_HOME).
+      # L'artefact CI est signé avec une clé de développement générée à la
+      # volée : sa signature diffère de l'APK de release signé localement,
+      # il sert à vérifier que le code compile.
+      - name: Compiler avec build.sh
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Publier l'APK en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Super-Gallery-APK
+          path: build/Super-Gallery-0_1_1.apk
+          if-no-files-found: error
