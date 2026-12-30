@@ -1,0 +1,18 @@
+# Compilation
+build/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Clés de signature : jamais dans le dépôt
+*.keystore
+*.jks
+keystore.properties
+
+# Divers
+.gradle/
+local.properties
+.idea/
+*.iml
+.DS_Store
