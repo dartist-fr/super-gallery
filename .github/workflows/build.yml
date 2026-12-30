@@ -36,6 +36,9 @@ jobs:
             app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
             app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
             app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
+            app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
+            app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
+            app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
             tests/MediaLogicTest.java
           java -cp /tmp/sg-test MediaLogicTest
 
@@ -48,5 +51,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Super-Gallery-APK
-          path: build/Super-Gallery-0_4_1.apk
+          path: build/Super-Gallery-0_4_2.apk
           if-no-files-found: error
