@@ -202,6 +202,26 @@ public class MainActivity extends Activity {
     private final IconView[] navIcons = new IconView[4];
     private final FrameLayout[] navSlots = new FrameLayout[4];
     private LinearLayout selectionBar;
+    private boolean selectionPanelWasVisible = false;
+    private BaseAdapter vaultAdapter;
+    private TextView vaultSubtitle;
+    private List<MediaItem> currentVaultItems = new ArrayList<>();
+    // Glisser pour sélectionner une plage après appui long (0.4.3).
+    private int dragAnchorIndex = -1;
+    private int dragLastIndex = -1;
+    private boolean dragSelect = true;
+    private boolean dragVault = false;
+    private List<MediaItem> dragContext = null;
+    private Set<String> dragBaseSelection = null;
+
+    /** État d'une cellule recyclée : animation de coche + cible du glisser. */
+    private static final class CellTag {
+        String uri;
+        boolean selected;
+        List<MediaItem> context;
+        int index;
+        boolean vault;
+    }
     private LinearLayout emptyState;
     private TextView emptyTitle;
     private TextView emptyText;
@@ -563,8 +583,8 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        buildSelectionBar(root);
         buildBottomNav(root);
+        buildSelectionBar(root);
 
         // Insets système : aucun texte sous l'heure ni sous la barre gestuelle.
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -578,7 +598,7 @@ public class MainActivity extends Activity {
             bottomBar.setLayoutParams(barParams);
             FrameLayout.LayoutParams selParams =
                     (FrameLayout.LayoutParams) selectionBar.getLayoutParams();
-            selParams.topMargin = topInset + dp(8);
+            selParams.bottomMargin = bottomInset + dp(14);
             selectionBar.setLayoutParams(selParams);
             return insets;
         });
@@ -740,11 +760,21 @@ public class MainActivity extends Activity {
         if (!loading && dataLoaded) playGreeting();
     }
 
+    private boolean selectionPanelVisible() {
+        if (screen == SCR_VAULT) return !vaultSelection.isEmpty();
+        return !selection.isEmpty()
+                && (screen == SCR_PHOTOS || screen == SCR_LIST
+                || screen == SCR_SEARCH);
+    }
+
     private void updateNav() {
         boolean showNav = screen == SCR_PHOTOS || screen == SCR_ALBUMS
                 || screen == SCR_SEARCH || screen == SCR_SETTINGS
                 || screen == SCR_LIST || screen == SCR_CLEAN;
-        bottomBar.setVisibility(showNav ? View.VISIBLE : View.GONE);
+        // Pendant la sélection, le panneau bas remplace la navigation,
+        // comme sur la capture de référence.
+        bottomBar.setVisibility(showNav && !selectionPanelVisible()
+                ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 4; i++) {
             boolean active = i == screen;
             navSlots[i].setBackgroundColor(Color.TRANSPARENT);
@@ -817,6 +847,7 @@ public class MainActivity extends Activity {
         }
         lastScreenForAnim = target;
         updateNav();
+        updateSelectionBar();
         updateLoading();
         if (refreshData) refresh();
         else updateEmptyState();
@@ -834,7 +865,7 @@ public class MainActivity extends Activity {
 
         photosList = new ListView(this);
         photosList.setDivider(null);
-        photosList.setPadding(dp(3), 0, dp(3), dp(112));
+        photosList.setPadding(dp(3), 0, dp(3), dp(168));
         photosList.setClipToPadding(false);
         photosAdapter = new PhotosAdapter();
         photosList.setAdapter(photosAdapter);
@@ -1003,13 +1034,104 @@ public class MainActivity extends Activity {
                         return true;
                     }
                 });
-        view.setOnTouchListener((v, event) -> {
+        view.setOnTouchListener(selectionTouchListener(detector));
+    }
+
+    /** Glisser de sélection sans pincement (recherche, coffre). */
+    private void installDragSelection(View view) {
+        view.setOnTouchListener(selectionTouchListener(null));
+    }
+
+    /**
+     * Après un appui long, glisser le doigt sélectionne (ou désélectionne,
+     * selon l'état de la première cellule) toute la plage traversée.
+     * Hors glisser, le défilement et le pincement restent inchangés.
+     */
+    private View.OnTouchListener selectionTouchListener(
+            ScaleGestureDetector detector) {
+        return (v, event) -> {
             if (event.getPointerCount() > 1) {
-                detector.onTouchEvent(event);
-                return true;
+                endDragSelection();
+                if (detector != null) {
+                    detector.onTouchEvent(event);
+                    return true;
+                }
+                return false;
             }
-            return false;
-        });
+            if (dragAnchorIndex < 0) return false;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    CellTag tag = cellTagAt(v, event.getRawX(), event.getRawY());
+                    if (tag != null && tag.context == dragContext
+                            && tag.vault == dragVault
+                            && tag.index != dragLastIndex) {
+                        dragLastIndex = tag.index;
+                        Set<String> target = dragVault
+                                ? vaultSelection : selection;
+                        target.clear();
+                        target.addAll(dragBaseSelection);
+                        SelectionLogic.applyRange(target, dragContext,
+                                dragAnchorIndex, tag.index, dragSelect);
+                        updateSelectionBar();
+                        if (dragVault) {
+                            if (vaultAdapter != null) {
+                                vaultAdapter.notifyDataSetChanged();
+                            }
+                            updateVaultSubtitle();
+                        } else {
+                            notifyCellAdapters();
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    endDragSelection();
+                    return true;
+                default:
+                    return true;
+            }
+        };
+    }
+
+    private void beginDragSelection(List<MediaItem> context, int index,
+                                    boolean vault, boolean select,
+                                    Set<String> baseSelection) {
+        dragContext = context;
+        dragAnchorIndex = index;
+        dragLastIndex = index;
+        dragVault = vault;
+        dragSelect = select;
+        dragBaseSelection = new LinkedHashSet<>(baseSelection);
+    }
+
+    private void endDragSelection() {
+        dragAnchorIndex = -1;
+        dragLastIndex = -1;
+        dragContext = null;
+        dragBaseSelection = null;
+    }
+
+    /** Cellule visible sous le doigt (coordonnées écran), ou null. */
+    private CellTag cellTagAt(View root, float rawX, float rawY) {
+        if (root.getVisibility() != View.VISIBLE) return null;
+        if (root.getTag() instanceof CellTag) {
+            int[] loc = new int[2];
+            root.getLocationOnScreen(loc);
+            if (rawX >= loc[0] && rawX < loc[0] + root.getWidth()
+                    && rawY >= loc[1] && rawY < loc[1] + root.getHeight()) {
+                return (CellTag) root.getTag();
+            }
+            return null;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                CellTag found = cellTagAt(group.getChildAt(i), rawX, rawY);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private void setColumns(boolean photos, int cols) {
@@ -1041,16 +1163,16 @@ public class MainActivity extends Activity {
         cell.addView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        TextView check = text("✓", 15, Color.WHITE, true);
+        TextView check = text("✓", 16, theme.accent, true);
         check.setGravity(Gravity.CENTER);
         GradientDrawable checkBg = new GradientDrawable();
         checkBg.setShape(GradientDrawable.OVAL);
-        checkBg.setColor(theme.accent);
+        checkBg.setColor(Color.WHITE);
         check.setBackground(checkBg);
         FrameLayout.LayoutParams checkParams =
-                new FrameLayout.LayoutParams(dp(26), dp(26));
+                new FrameLayout.LayoutParams(dp(28), dp(28));
         checkParams.gravity = Gravity.TOP | Gravity.END;
-        checkParams.setMargins(0, dp(5), dp(5), 0);
+        checkParams.setMargins(0, dp(6), dp(6), 0);
         cell.addView(check, checkParams);
         return cell;
     }
@@ -1070,15 +1192,70 @@ public class MainActivity extends Activity {
             badge.setVisibility(View.GONE);
         }
         boolean selected = selection.contains(item.uri);
-        overlay.setBackgroundColor(selected
-                ? (theme.accent & 0x00FFFFFF) | 0x55000000 : Color.TRANSPARENT);
-        check.setVisibility(selected ? View.VISIBLE : View.GONE);
+        bindSelectionVisual(cell, overlay, check, item, context,
+                indexInContext, false, selected);
         cell.setOnClickListener(v -> onMediaClicked(item, context, indexInContext,
                 trashedContext));
         cell.setOnLongClickListener(v -> {
+            Set<String> base = new LinkedHashSet<>(selection);
             toggleSelection(item);
+            if (pickingCoverForAlbumId == null) {
+                beginDragSelection(context, indexInContext, false,
+                        selection.contains(item.uri), base);
+            }
             return true;
         });
+    }
+
+    /**
+     * Voile violet translucide + rond blanc à coche violette, comme la
+     * capture. Fondu seulement quand la même cellule change d'état
+     * (pas d'animation parasite au recyclage).
+     */
+    private void bindSelectionVisual(FrameLayout cell, View overlay, View check,
+                                     MediaItem item, List<MediaItem> context,
+                                     int indexInContext, boolean vault,
+                                     boolean selected) {
+        CellTag previous = cell.getTag() instanceof CellTag
+                ? (CellTag) cell.getTag() : null;
+        boolean sameCell = previous != null && item.uri.equals(previous.uri)
+                && previous.vault == vault;
+        boolean changed = sameCell && previous.selected != selected;
+        CellTag tag = new CellTag();
+        tag.uri = item.uri;
+        tag.selected = selected;
+        tag.context = context;
+        tag.index = indexInContext;
+        tag.vault = vault;
+        cell.setTag(tag);
+        overlay.setBackgroundColor(selected
+                ? (theme.accent & 0x00FFFFFF) | 0x66000000
+                : Color.TRANSPARENT);
+        check.setVisibility(selected ? View.VISIBLE : View.GONE);
+        overlay.animate().cancel();
+        check.animate().cancel();
+        if (changed && animationsEnabled()) {
+            overlay.setAlpha(0f);
+            overlay.animate().alpha(1f).setDuration(160).start();
+            if (selected) {
+                check.setAlpha(0f);
+                check.setScaleX(0.6f);
+                check.setScaleY(0.6f);
+                check.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(180).start();
+            } else {
+                check.setAlpha(1f);
+                check.setScaleX(1f);
+                check.setScaleY(1f);
+            }
+        } else {
+            overlay.setAlpha(1f);
+            check.setAlpha(1f);
+            check.setScaleX(1f);
+            check.setScaleY(1f);
+        }
+        cell.setContentDescription(item.name
+                + (selected ? ", sélectionné" : ""));
     }
 
     private void onMediaClicked(MediaItem item, List<MediaItem> context,
@@ -1137,27 +1314,66 @@ public class MainActivity extends Activity {
                 LinearLayout header;
                 TextView title;
                 TextView weekday;
-                TextView count;
-                if (convertView instanceof LinearLayout) {
+                FrameLayout dayButton;
+                if (convertView instanceof LinearLayout
+                        && ((LinearLayout) convertView).getChildCount() == 3
+                        && ((LinearLayout) convertView).getChildAt(2)
+                                instanceof FrameLayout) {
                     header = (LinearLayout) convertView;
                     title = (TextView) header.getChildAt(0);
                     weekday = (TextView) header.getChildAt(1);
-                    count = (TextView) header.getChildAt(2);
+                    dayButton = (FrameLayout) header.getChildAt(2);
                 } else {
                     header = row();
-                    header.setPadding(dp(16), dp(20), dp(16), dp(10));
-                    title = text("", 19, theme.text, true);
+                    header.setPadding(dp(16), dp(18), dp(12), dp(10));
+                    title = text("", 20, theme.text, true);
                     weekday = text("", 14, theme.muted, false);
-                    weekday.setPadding(dp(8), dp(3), 0, 0);
+                    weekday.setPadding(dp(8), dp(4), 0, 0);
                     weekday.setLayoutParams(weight(1f));
-                    count = text("", 14, theme.muted, false);
+                    dayButton = new FrameLayout(MainActivity.this);
+                    dayButton.setLayoutParams(
+                            new LinearLayout.LayoutParams(dp(44), dp(44)));
                     header.addView(title);
                     header.addView(weekday);
-                    header.addView(count);
+                    header.addView(dayButton);
                 }
                 title.setText(group.title);
                 weekday.setText(group.weekday);
-                count.setText(String.valueOf(group.items.size()));
+                // Grand cercle du jour, comme la capture : gris vide si le
+                // jour chargé n'est pas entièrement sélectionné (partiel
+                // compris), violet plein à coche blanche si tout l'est.
+                boolean daySelected = SelectionLogic.isGroupFullySelected(
+                        selection, group.items);
+                dayButton.removeAllViews();
+                View circle = new View(MainActivity.this);
+                GradientDrawable circleBg = new GradientDrawable();
+                circleBg.setShape(GradientDrawable.OVAL);
+                circleBg.setColor(daySelected ? theme.accent
+                        : theme.dark ? 0xFF2A2A33 : 0xFFD8D8E0);
+                circle.setBackground(circleBg);
+                FrameLayout.LayoutParams circleParams =
+                        new FrameLayout.LayoutParams(dp(38), dp(38));
+                circleParams.gravity = Gravity.CENTER;
+                dayButton.addView(circle, circleParams);
+                if (daySelected) {
+                    TextView dayCheck = text("✓", 20, Color.WHITE, true);
+                    dayCheck.setGravity(Gravity.CENTER);
+                    FrameLayout.LayoutParams checkParams =
+                            new FrameLayout.LayoutParams(dp(38), dp(38));
+                    checkParams.gravity = Gravity.CENTER;
+                    dayButton.addView(dayCheck, checkParams);
+                }
+                dayButton.setContentDescription(daySelected
+                        ? "Désélectionner tout le jour " + group.title
+                        : "Sélectionner tout le jour " + group.title);
+                dayButton.setOnClickListener(v -> {
+                    // Médias chargés/affichés du jour uniquement : en
+                    // pagination partielle, les pages non chargées ne
+                    // sont pas sélectionnées en secret.
+                    SelectionLogic.toggleGroup(selection, group.items);
+                    updateSelectionBar();
+                    notifyCellAdapters();
+                });
                 return header;
             }
             Object[] chunkData = (Object[]) rowData;
@@ -1529,7 +1745,7 @@ public class MainActivity extends Activity {
         listGrid.setNumColumns(store.gridColumns());
         listGrid.setHorizontalSpacing(dp(2));
         listGrid.setVerticalSpacing(dp(2));
-        listGrid.setPadding(dp(2), 0, dp(2), dp(112));
+        listGrid.setPadding(dp(2), 0, dp(2), dp(168));
         listGrid.setClipToPadding(false);
         listAdapter = new CellsAdapter(false);
         listGrid.setAdapter(listAdapter);
@@ -1973,71 +2189,166 @@ public class MainActivity extends Activity {
     }
 
     // ---- Sélection multiple -----------------------------------------------------
+    /**
+     * Panneau bas flottant de sélection (0.4.3), comme la capture :
+     * grande carte sombre très arrondie au-dessus de la barre gestuelle,
+     * « Sélectionnés N » + ✕, puis les actions icône + libellé.
+     * Il remplace la navigation basse pendant la sélection.
+     */
     private void buildSelectionBar(FrameLayout root) {
-        selectionBar = row();
-        selectionBar.setBackground(rounded(theme.accent, 26));
-        selectionBar.setPadding(dp(14), dp(6), dp(6), dp(6));
+        selectionBar = column();
+        selectionBar.setBackground(rounded(
+                theme.dark ? 0xF21C1C22 : 0xF2FFFFFF, 30));
+        selectionBar.setPadding(dp(18), dp(14), dp(18), dp(16));
+        selectionBar.setElevation(dp(12));
         selectionBar.setVisibility(View.GONE);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
-        params.gravity = Gravity.TOP;
-        params.setMargins(dp(12), dp(8), dp(12), 0);
+        params.gravity = Gravity.BOTTOM;
+        params.setMargins(dp(14), 0, dp(14), dp(14));
         root.addView(selectionBar, params);
     }
 
-    private Button selectionAction(String label, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(13);
-        button.setAllCaps(false);
-        button.setTextColor(theme.onAccent);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setOnClickListener(listener);
-        return button;
+    /** Une action du panneau : icône blanche + libellé dessous. */
+    private LinearLayout selectionAction(int icon, String label,
+                                         View.OnClickListener listener) {
+        LinearLayout action = column();
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(dp(2), dp(8), dp(2), dp(2));
+        action.setContentDescription(label);
+        IconView iconView = new IconView(this, icon, theme.text);
+        action.addView(iconView, new LinearLayout.LayoutParams(dp(27), dp(27)));
+        TextView labelView = text(label, 12, theme.text, false);
+        labelView.setGravity(Gravity.CENTER);
+        labelView.setSingleLine(true);
+        labelView.setPadding(0, dp(5), 0, 0);
+        action.addView(labelView);
+        action.setOnClickListener(listener);
+        return action;
+    }
+
+    private void addSelectionAction(LinearLayout actions, int icon,
+                                    String label,
+                                    View.OnClickListener listener) {
+        actions.addView(selectionAction(icon, label, listener), weight(1f));
     }
 
     private void updateSelectionBar() {
         if (selectionBar == null) return;
-        boolean visible = !selection.isEmpty()
-                && (screen == SCR_PHOTOS || screen == SCR_LIST || screen == SCR_SEARCH);
-        selectionBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (!visible) return;
+        boolean visible = selectionPanelVisible();
+        if (!visible) {
+            selectionBar.setVisibility(View.GONE);
+            selectionPanelWasVisible = false;
+            if (bottomBar != null) updateNav();
+            return;
+        }
+        boolean vault = screen == SCR_VAULT;
+        int count = vault ? vaultSelection.size() : selection.size();
         selectionBar.removeAllViews();
-        TextView count = text(selection.size() + " sélectionné"
-                + (selection.size() > 1 ? "s" : ""), 14, theme.onAccent, true);
-        selectionBar.addView(count);
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setLayoutParams(weight(1f));
-        LinearLayout actions = row();
-        if (pendingNewAlbum != null) {
-            actions.addView(selectionAction("Créer « " + pendingNewAlbum + " »",
-                    v -> finishCreateAlbum()));
-        }
-        actions.addView(selectionAction("Partager", v -> shareSelection()));
-        actions.addView(selectionAction("★ Favori", v -> favoriteSelection()));
-        actions.addView(selectionAction("Copier…", v -> chooseAlbumForSelection(false)));
-        actions.addView(selectionAction("Déplacer…", v -> chooseAlbumForSelection(true)));
-        if (!(screen == SCR_LIST && listMode == LIST_TRASH)) {
-            actions.addView(selectionAction("Coffre",
-                    v -> moveItemsToVault(selectedItems())));
-        }
-        if (screen == SCR_LIST && listMode == LIST_TRASH) {
-            actions.addView(selectionAction("Restaurer", v -> restoreSelection()));
-            actions.addView(selectionAction("Supprimer définitivement",
-                    v -> deleteSelectionPermanently()));
-        } else {
-            actions.addView(selectionAction(
-                    Build.VERSION.SDK_INT >= 30 ? "Corbeille" : "Supprimer",
-                    v -> trashSelection()));
-        }
-        scroll.addView(actions);
-        selectionBar.addView(scroll);
-        Button close = selectionAction("✕", v -> {
+
+        LinearLayout header = row();
+        TextView countView = text(SelectionLogic.label(count), 16,
+                theme.text, true);
+        countView.setLayoutParams(weight(1f));
+        header.addView(countView);
+        FrameLayout close = new FrameLayout(this);
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        close.setContentDescription("Fermer la sélection");
+        IconView closeIcon = new IconView(this, IconView.CLOSE, theme.text);
+        FrameLayout.LayoutParams closeParams =
+                new FrameLayout.LayoutParams(dp(20), dp(20));
+        closeParams.gravity = Gravity.CENTER;
+        close.addView(closeIcon, closeParams);
+        close.setOnClickListener(v -> {
             pendingNewAlbum = null;
-            clearSelection();
+            if (vault) clearVaultSelection();
+            else clearSelection();
         });
-        selectionBar.addView(close);
+        header.addView(close);
+        selectionBar.addView(header);
+
+        if (!vault && pendingNewAlbum != null) {
+            Button create = pillButton("Créer « " + pendingNewAlbum + " »",
+                    theme.accent, theme.onAccent, v -> finishCreateAlbum());
+            LinearLayout.LayoutParams createParams = matchWrap();
+            createParams.setMargins(0, dp(8), 0, dp(4));
+            selectionBar.addView(create, createParams);
+        }
+
+        LinearLayout actions = row();
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        if (vault) {
+            addSelectionAction(actions, IconView.UNDO, "Restaurer",
+                    v -> restoreVaultItems(selectedVaultItems()));
+            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+                    v -> deleteVaultItems(selectedVaultItems()));
+        } else if (screen == SCR_LIST && listMode == LIST_TRASH) {
+            addSelectionAction(actions, IconView.SHARE, "Partager",
+                    v -> shareSelection());
+            addSelectionAction(actions, IconView.UNDO, "Restaurer",
+                    v -> restoreSelection());
+            addSelectionAction(actions, IconView.HEART, "Favori",
+                    v -> favoriteSelection());
+            addSelectionAction(actions, IconView.COPY, "Copier",
+                    v -> chooseAlbumForSelection(false));
+            addSelectionAction(actions, IconView.MOVE, "Déplacer",
+                    v -> chooseAlbumForSelection(true));
+            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+                    v -> deleteSelectionPermanently());
+        } else {
+            addSelectionAction(actions, IconView.SHARE, "Partager",
+                    v -> shareSelection());
+            addSelectionAction(actions, IconView.SHIELD, "Masquer",
+                    v -> moveItemsToVault(selectedItems()));
+            addSelectionAction(actions, IconView.HEART, "Favori",
+                    v -> favoriteSelection());
+            addSelectionAction(actions, IconView.COPY, "Copier",
+                    v -> chooseAlbumForSelection(false));
+            addSelectionAction(actions, IconView.MOVE, "Déplacer",
+                    v -> chooseAlbumForSelection(true));
+            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+                    v -> trashSelection());
+        }
+        selectionBar.addView(actions);
+
+        selectionBar.setVisibility(View.VISIBLE);
+        if (!selectionPanelWasVisible && animationsEnabled()) {
+            selectionBar.setAlpha(0f);
+            selectionBar.setTranslationY(dp(28));
+            selectionBar.animate().alpha(1f).translationY(0f)
+                    .setDuration(240).start();
+        } else {
+            selectionBar.setAlpha(1f);
+            selectionBar.setTranslationY(0f);
+        }
+        selectionPanelWasVisible = true;
+        if (bottomBar != null) updateNav();
+    }
+
+    private List<MediaItem> selectedVaultItems() {
+        List<MediaItem> out = new ArrayList<>();
+        for (MediaItem item : currentVaultItems) {
+            if (vaultSelection.contains(item.uri)) out.add(item);
+        }
+        return out;
+    }
+
+    private void clearVaultSelection() {
+        vaultSelection.clear();
+        endDragSelection();
+        updateSelectionBar();
+        if (vaultAdapter != null) vaultAdapter.notifyDataSetChanged();
+        updateVaultSubtitle();
+    }
+
+    private void updateVaultSubtitle() {
+        if (vaultSubtitle == null) return;
+        vaultSubtitle.setText(vaultSelection.isEmpty()
+                ? CleanLogic.formatCount(currentVaultItems.size())
+                        + " élément(s) · "
+                        + MediaLogic.formatSize(vault.totalBytes())
+                : SelectionLogic.label(vaultSelection.size()));
     }
 
     private void toggleSelection(MediaItem item) {
@@ -2348,10 +2659,11 @@ public class MainActivity extends Activity {
         results.setNumColumns(store.gridColumns());
         results.setHorizontalSpacing(dp(2));
         results.setVerticalSpacing(dp(2));
-        results.setPadding(dp(2), 0, dp(2), dp(112));
+        results.setPadding(dp(2), 0, dp(2), dp(168));
         results.setClipToPadding(false);
         searchAdapter = new CellsAdapter(true);
         results.setAdapter(searchAdapter);
+        installDragSelection(results);
         results.setVisibility(searchQuery.trim().isEmpty() ? View.GONE : View.VISIBLE);
         scroll.setVisibility(searchQuery.trim().isEmpty() ? View.VISIBLE : View.GONE);
         content.addView(results);
@@ -2770,34 +3082,28 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.2", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.3", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.2")
-                .setMessage("• Éditeur vidéo : le crayon sur une vidéo "
-                        + "ouvre maintenant un vrai éditeur — découper "
-                        + "début/fin sur timeline, pivoter, couper le "
-                        + "son, vitesse 0,5× à 2×, extraire une image "
-                        + "en photo, copie enregistrée dans le même "
-                        + "album (original intact).\n"
-                        + "• Retouche photo inspirée de LightCraft "
-                        + "(éditeur uniquement) : panneaux Lumière, "
-                        + "Couleur, Courbe des tons glissable, Mixeur "
-                        + "8 couleurs, Étalonnage 3 zones, Effets, "
-                        + "Détail, Masque radial/linéaire, Préréglages "
-                        + "avec intensité. Avant/après maintenu.\n"
-                        + "• Anti-crash visionneuse : mémoire plafonnée, "
-                        + "voisine plus légère, décodages un par un, "
-                        + "vidéo en erreur = poster + encadré. Journal "
-                        + "des 3 derniers crashs copiable/partageable "
-                        + "(Réglages > À propos).\n"
-                        + "• Limites dites : coupe vidéo à l'image-clé "
-                        + "précédente (sans réencodage), son retiré si "
-                        + "vitesse ≠ 1×, recadrage vidéo et masque "
-                        + "pinceau en vague suivante. Tout débloqué, "
-                        + "sans publicité.")
+                .setTitle("Nouveautés 0.4.3")
+                .setMessage("• Sélection multiple comme la capture : "
+                        + "grand cercle à droite de chaque jour pour "
+                        + "tout sélectionner ou désélectionner d'un "
+                        + "toucher (médias chargés du jour), voile "
+                        + "violet et rond blanc à coche sur les "
+                        + "cellules choisies.\n"
+                        + "• Panneau bas flottant « Sélectionnés N » "
+                        + "avec Partager, Masquer, Favori, Copier, "
+                        + "Déplacer et Supprimer ; il remplace la "
+                        + "navigation pendant la sélection. Corbeille "
+                        + "et coffre ont leurs actions adaptées "
+                        + "(Restaurer / Supprimer).\n"
+                        + "• Appui long puis glisser le doigt pour "
+                        + "sélectionner toute une plage ; retour "
+                        + "arrière ou ✕ pour sortir de la sélection.\n"
+                        + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
         body.addView(news);
@@ -4786,15 +5092,14 @@ public class MainActivity extends Activity {
         back.setRotation(180f);
         header.addView(back);
         List<MediaItem> items = vault.items();
+        currentVaultItems = items;
         LinearLayout titles = column();
         titles.setPadding(dp(14), 0, 0, 0);
         titles.setLayoutParams(weight(1f));
         titles.addView(text(store.vaultName(), 24, theme.text, true));
-        titles.addView(text(vaultSelection.isEmpty()
-                        ? CleanLogic.formatCount(items.size()) + " élément(s) · "
-                        + MediaLogic.formatSize(vault.totalBytes())
-                        : vaultSelection.size() + " sélectionné(s)",
-                13, theme.muted, false));
+        vaultSubtitle = text("", 13, theme.muted, false);
+        titles.addView(vaultSubtitle);
+        updateVaultSubtitle();
         header.addView(titles);
         FrameLayout lock = circleButton(IconView.LOCK, theme.text, theme.card, 44,
                 v -> {
@@ -4820,9 +5125,10 @@ public class MainActivity extends Activity {
             grid.setNumColumns(3);
             grid.setHorizontalSpacing(dp(2));
             grid.setVerticalSpacing(dp(2));
-            grid.setPadding(dp(2), dp(4), dp(2), dp(10));
+            grid.setPadding(dp(2), dp(4), dp(2), dp(150));
             grid.setClipToPadding(false);
-            grid.setAdapter(new BaseAdapter() {
+            installDragSelection(grid);
+            vaultAdapter = new BaseAdapter() {
                 @Override public int getCount() { return items.size(); }
                 @Override public Object getItem(int position) { return items.get(position); }
                 @Override public long getItemId(int position) { return position; }
@@ -4847,10 +5153,8 @@ public class MainActivity extends Activity {
                         badge.setVisibility(View.GONE);
                     }
                     boolean selected = vaultSelection.contains(item.uri);
-                    overlay.setBackgroundColor(selected
-                            ? (theme.accent & 0x00FFFFFF) | 0x55000000
-                            : Color.TRANSPARENT);
-                    check.setVisibility(selected ? View.VISIBLE : View.GONE);
+                    bindSelectionVisual(cell, overlay, check, item, items,
+                            position, true, selected);
                     cell.setOnClickListener(v -> {
                         if (!vaultSelection.isEmpty()) {
                             toggleVaultSelection(item);
@@ -4867,41 +5171,33 @@ public class MainActivity extends Activity {
                         if (vaultSelection.isEmpty()) {
                             showVaultItemMenu(item, items, position);
                         } else {
+                            Set<String> base =
+                                    new LinkedHashSet<>(vaultSelection);
                             toggleVaultSelection(item);
+                            beginDragSelection(items, position, true,
+                                    vaultSelection.contains(item.uri), base);
                         }
                         return true;
                     });
                     return cell;
                 }
-            });
+            };
+            grid.setAdapter(vaultAdapter);
             layout.addView(grid, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
         LinearLayout footer = row();
         footer.setPadding(dp(16), dp(8), dp(16), dp(16) + bottomInset);
-        if (!vaultSelection.isEmpty()) {
-            List<MediaItem> selected = new ArrayList<>();
-            for (MediaItem item : items) {
-                if (vaultSelection.contains(item.uri)) selected.add(item);
-            }
-            Button restore = pillButton("Restaurer", theme.accent, theme.onAccent,
-                    v -> restoreVaultItems(selected));
-            LinearLayout.LayoutParams restoreParams = weight(1f);
-            restoreParams.setMargins(0, 0, dp(6), 0);
-            footer.addView(restore, restoreParams);
-            Button delete = pillButton("Supprimer", RED, Color.WHITE,
-                    v -> deleteVaultItems(selected));
-            LinearLayout.LayoutParams deleteParams = weight(1f);
-            deleteParams.setMargins(dp(6), 0, 0, 0);
-            footer.addView(delete, deleteParams);
-        } else {
+        if (vaultSelection.isEmpty()) {
             TextView hint = text("Appui long : restaurer, supprimer ou sélectionner. "
                     + "Verrouillage automatique à la sortie.",
                     12, theme.muted, false);
             hint.setGravity(Gravity.CENTER);
             footer.addView(hint, matchWrap());
         }
+        // Sélection non vide : actions dans le panneau bas flottant
+        // commun (Restaurer / Supprimer), comme les autres écrans.
         layout.addView(footer);
         return layout;
     }
@@ -4909,7 +5205,9 @@ public class MainActivity extends Activity {
     private void toggleVaultSelection(MediaItem item) {
         if (vaultSelection.contains(item.uri)) vaultSelection.remove(item.uri);
         else vaultSelection.add(item.uri);
-        showScreen(SCR_VAULT, false);
+        updateSelectionBar();
+        if (vaultAdapter != null) vaultAdapter.notifyDataSetChanged();
+        updateVaultSubtitle();
     }
 
     private void showVaultItemMenu(MediaItem item, List<MediaItem> items, int position) {
@@ -5245,6 +5543,8 @@ public class MainActivity extends Activity {
             scanning = false;
             scanGeneration++;
             showScreen(SCR_CLEAN, true);
+        } else if (screen == SCR_VAULT && !vaultSelection.isEmpty()) {
+            clearVaultSelection();
         } else if (screen == SCR_VAULT) {
             vaultUnlocked = false;
             vaultSelection.clear();

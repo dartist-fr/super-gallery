@@ -59,6 +59,7 @@ public final class IconView extends View {
     public static final int FLIP_H = 43;
     public static final int FLIP_V = 44;
     public static final int PAUSE = 45;
+    public static final int MOVE = 46;
 
     private int type;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -573,6 +574,25 @@ public final class IconView extends View {
                 down.lineTo(17f, 14.5f);
                 down.close();
                 canvas.drawPath(down, paint);
+                break;
+            }
+            case MOVE: {
+                // Dossier + flèche, comme l'action Déplacer du panneau.
+                Path folder = new Path();
+                folder.moveTo(3.5f, 6.5f);
+                folder.lineTo(9.5f, 6.5f);
+                folder.lineTo(11.5f, 9f);
+                folder.lineTo(20.5f, 9f);
+                folder.lineTo(20.5f, 18.5f);
+                folder.lineTo(3.5f, 18.5f);
+                folder.close();
+                canvas.drawPath(folder, paint);
+                canvas.drawLine(9f, 14f, 15f, 14f, paint);
+                Path arrow = new Path();
+                arrow.moveTo(13f, 11.5f);
+                arrow.lineTo(15.5f, 14f);
+                arrow.lineTo(13f, 16.5f);
+                canvas.drawPath(arrow, paint);
                 break;
             }
             default:
