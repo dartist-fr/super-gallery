@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * Tests de la logique pure (tri, recherche, formats), exécutables sur JVM :
- *   javac -d /tmp/sg-test app/src/main/java/fr/dartist/supergallery/MediaItem.java \
+ *   javac -encoding UTF-8 -d /tmp/sg-test app/src/main/java/fr/dartist/supergallery/MediaItem.java \
  *       app/src/main/java/fr/dartist/supergallery/MediaLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
@@ -244,7 +244,7 @@ public class MediaLogicTest {
                 "capture d'écran : résolution d'origine gardée");
         check(EditLogic.sampleSizeToFit(4000, 3000, 1440) == 2,
                 "aperçu éditeur échantillonné");
-        check(swipe.upcoming(3).size() == 0 || true, "préchargement borné");
+        check(swipe.upcoming(3).isEmpty(), "session terminée : rien à précharger");
         SwipeSession preload = new SwipeSession(sessionItems);
         check(preload.upcoming(2).size() == 2
                 && preload.upcoming(2).get(0) == sessionItems.get(1),
@@ -351,8 +351,8 @@ public class MediaLogicTest {
                 "progression : pas d'encart");
         check(!FeedbackLogic.isImportant("3 copié(s) dans Camera"),
                 "succès copie : pas d'encart");
-        check(!FeedbackLogic.isImportant("Suppression annulée, rien n'a été effacé"),
-                "annulation par l'utilisateur : pas d'encadré");
+        check(FeedbackLogic.isImportant("Suppression annulée, rien n'a été effacé"),
+                "annulation : encadré, pas un faux succès");
         check(FeedbackLogic.isImportant("Échec de la copie : l'original est intact"),
                 "échec : encadré");
         check(FeedbackLogic.isImportant("Code PIN incorrect"),
@@ -362,6 +362,49 @@ public class MediaLogicTest {
         check(FeedbackLogic.isImportant("Nom d'album vide"),
                 "saisie vide : encadré");
         check(!FeedbackLogic.isImportant(null), "message nul sans encadré");
+
+        // ---- Audit 0.4.0 ----
+        check(MediaLogic.formatSize(90L * 1024 * 1024 * 1024).equals("90 Go"),
+                "taille sans ,0 : 90 Go");
+        check(MediaLogic.formatSize(209L * 1024).equals("209 ko"),
+                "taille ko minuscule");
+        check(MediaLogic.formatSize(0).equals("0 o"), "taille zéro");
+        check(MediaLogic.formatSize(-5).equals("0 o"), "taille négative bornée");
+        check(FeedbackLogic.isImportant("Les deux codes ne correspondent pas"),
+                "PIN non concordant : encadré");
+        check(FeedbackLogic.isImportant("Code PIN : 4 à 8 chiffres"),
+                "PIN invalide : encadré");
+        check(FeedbackLogic.isImportant("L'éditeur concerne les photos"),
+                "éditeur vidéo : encadré");
+        check(FeedbackLogic.isImportant("Déjà dans cet album"),
+                "déjà dans l'album : encadré");
+        // Plafond mémoire plein écran en octets, panoramas compris.
+        int[][] extremes = {{8000, 1000}, {1080, 10000}, {20000, 500},
+                {12000, 9000}, {3000, 4000}};
+        for (int[] dim : extremes) {
+            int sample = PerfLogic.sharpSampleSize(dim[0], dim[1], 1080, 2400);
+            check(PerfLogic.decodedBytes(dim[0], dim[1], sample) <= 16_000_000L,
+                    "plafond 16 Mo " + dim[0] + "x" + dim[1]);
+        }
+        // Jours fusionnés même si la liste est imparfaitement triée.
+        List<MediaItem> unsorted = new ArrayList<>();
+        unsorted.add(at("u1.jpg", 2026, Calendar.DECEMBER, 30, 9, 1000, false));
+        unsorted.add(at("u2.jpg", 2026, Calendar.DECEMBER, 28, 9, 1000, false));
+        unsorted.add(at("u3.jpg", 2026, Calendar.DECEMBER, 30, 18, 1000, false));
+        List<CleanLogic.DayGroup> merged = CleanLogic.groupByDay(unsorted, nowMs);
+        check(merged.size() == 2, "jours fusionnés sans doublon d'en-tête");
+        check(merged.get(0).items.size() == 2, "même jour regroupé");
+        // Mois : items remplis en un passage.
+        check(months.get(0).items.size() == 2, "mois : items en un passage");
+        // Recherche filtrée en un passage, accents.
+        check(MediaLogic.filter(monthItems, "a.jpg").size() == 1,
+                "filtre recherche par nom");
+        check(MediaLogic.normalize(null).isEmpty(), "normalize null sûr");
+        // Mise à jour : hôte et version stricts.
+        check(parseFails(json.replace("github.com/dartist-fr/super-gallery",
+                "example.com/x")), "apkUrl hors dépôt rejetée");
+        check(parseFails(json.replace("\"0.1.1\"", "\"../0.1.1\"")),
+                "version avec traversée rejetée");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
