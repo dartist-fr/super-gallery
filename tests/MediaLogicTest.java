@@ -4,6 +4,7 @@ import fr.dartist.supergallery.MediaItem;
 import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
 import fr.dartist.supergallery.FeedbackLogic;
+import fr.dartist.supergallery.PagerLogic;
 import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 
@@ -20,6 +21,7 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/EditLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
@@ -405,6 +407,69 @@ public class MediaLogicTest {
                 "example.com/x")), "apkUrl hors dépôt rejetée");
         check(parseFails(json.replace("\"0.1.1\"", "\"../0.1.1\"")),
                 "version avec traversée rejetée");
+
+        // Pager visionneuse (0.4.1) : directions et voisines.
+        check(PagerLogic.directionForOffset(-10) == 1, "glisser gauche = suivant");
+        check(PagerLogic.directionForOffset(10) == -1, "glisser droite = précédent");
+        check(PagerLogic.directionForOffset(0) == 0, "aucun déplacement = aucune direction");
+        check(PagerLogic.hasNeighbor(0, 5, 1), "voisine suivante depuis la première");
+        check(!PagerLogic.hasNeighbor(0, 5, -1), "pas de précédente avant la première");
+        check(!PagerLogic.hasNeighbor(4, 5, 1), "pas de suivante après la dernière");
+        check(PagerLogic.hasNeighbor(4, 5, -1), "voisine précédente depuis la dernière");
+        check(!PagerLogic.hasNeighbor(0, 1, 1), "média unique sans voisine");
+        check(!PagerLogic.hasNeighbor(0, 0, 1), "bibliothèque vide sans voisine");
+        // Suivi 1:1 avec voisine, résistance plafonnée aux extrémités.
+        check(PagerLogic.resistedOffset(-300, 1080, true) == -300f,
+                "suivi 1:1 avec voisine");
+        check(PagerLogic.resistedOffset(-2000, 1080, true) == -1080f,
+                "suivi plafonné à la largeur");
+        check(Math.abs(PagerLogic.resistedOffset(-400, 1080, false) + 140f) < 0.01f,
+                "résistance élastique aux extrémités");
+        check(Math.abs(PagerLogic.resistedOffset(-2000, 1080, false) + 270f) < 0.01f,
+                "résistance plafonnée au quart de l'écran");
+        check(PagerLogic.resistedOffset(100, 0, true) == 0f,
+                "largeur nulle sans déplacement");
+        // Accrochage : distance, lancer, rejet, extrémités.
+        check(PagerLogic.shouldSettle(-270, 0, 1080, true),
+                "quart de largeur = accrochage");
+        check(!PagerLogic.shouldSettle(-269, 0, 1080, true),
+                "sous le quart = retour élastique");
+        check(PagerLogic.shouldSettle(300, 0, 1080, true),
+                "accrochage vers la précédente");
+        check(PagerLogic.shouldSettle(-40, -1200, 1080, true),
+                "lancer rapide = accrochage");
+        check(!PagerLogic.shouldSettle(-10, -1200, 1080, true),
+                "lancer sans déplacement minimal = retour");
+        check(!PagerLogic.shouldSettle(-40, -800, 1080, true),
+                "lancer trop lent = retour");
+        check(!PagerLogic.shouldSettle(-500, 1500, 1080, true),
+                "lancer inverse rejette la page");
+        check(!PagerLogic.shouldSettle(-500, -1500, 1080, false),
+                "jamais d'accrochage sans voisine");
+        check(!PagerLogic.shouldSettle(0, -2000, 1080, true),
+                "aucun déplacement = pas d'accrochage");
+        // Cibles et positions de la voisine (espace noir entre les deux).
+        check(PagerLogic.settleTarget(-300, 1080, 48, true) == -1128f,
+                "cible suivante hors écran avec espace");
+        check(PagerLogic.settleTarget(300, 1080, 48, true) == 1128f,
+                "cible précédente hors écran avec espace");
+        check(PagerLogic.settleTarget(-300, 1080, 48, false) == 0f,
+                "retour élastique à zéro");
+        check(PagerLogic.neighborOffset(-300, 1080, 48, 1) == 828f,
+                "voisine suivante entre par la droite");
+        check(PagerLogic.neighborOffset(300, 1080, 48, -1) == -828f,
+                "voisine précédente entre par la gauche");
+        check(PagerLogic.neighborOffset(-1128, 1080, 48, 1) == 0f,
+                "voisine accrochée exactement à zéro");
+        // Durées naturelles bornées, animations désactivées respectées.
+        long full = PagerLogic.settleDuration(0, -1128, 1080, true);
+        check(full >= 160 && full <= 320, "durée accrochage bornée");
+        check(PagerLogic.settleDuration(-1000, -1128, 1080, true) == 160,
+                "petite distance restante = durée minimale");
+        check(PagerLogic.settleDuration(0, -1128, 1080, false) == 0,
+                "animations désactivées = accrochage immédiat");
+        check(PagerLogic.settleDuration(-1128, -1128, 1080, true) == 0,
+                "déjà à la cible = aucune animation");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
