@@ -8,12 +8,15 @@ import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
 import fr.dartist.supergallery.FeedbackLogic;
 import fr.dartist.supergallery.PagerLogic;
+import fr.dartist.supergallery.SelectionLogic;
 import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Tests de la logique pure (tri, recherche, formats), exécutables sur JVM :
@@ -25,6 +28,7 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/EditLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/SelectionLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
@@ -602,6 +606,52 @@ public class MediaLogicTest {
         int[] exposed = LightCraftLogic.applyLocalExposurePixel(
                 100, 100, 100, 1f, 1f);
         check(exposed[0] == 200, "exposition locale +1 diaphragme");
+
+        // ---- Sélection multiple (0.4.3) ----
+        check("Sélectionnés 3".equals(SelectionLogic.label(3)),
+                "compteur panneau sélection");
+        check("Sélectionnés 0".equals(SelectionLogic.label(-2)),
+                "compteur sélection borné");
+        List<MediaItem> day = new ArrayList<>();
+        day.add(at("jour1.jpg", 2026, Calendar.DECEMBER, 28, 9, 1000, false));
+        day.add(at("jour2.jpg", 2026, Calendar.DECEMBER, 28, 10, 1000, false));
+        day.add(at("jour3.jpg", 2026, Calendar.DECEMBER, 28, 11, 1000, false));
+        Set<String> sel = new LinkedHashSet<>();
+        check(!SelectionLogic.isGroupFullySelected(sel, day),
+                "jour vide non sélectionné");
+        check(SelectionLogic.selectedCount(sel, day) == 0,
+                "jour vide compteur 0");
+        sel.add(day.get(0).uri);
+        check(!SelectionLogic.isGroupFullySelected(sel, day),
+                "jour partiel = cercle vide");
+        check(SelectionLogic.selectedCount(sel, day) == 1,
+                "jour partiel compteur 1");
+        check(SelectionLogic.toggleGroup(sel, day),
+                "toucher cercle partiel sélectionne tout le jour");
+        check(sel.size() == 3 && SelectionLogic.isGroupFullySelected(sel, day),
+                "jour entier sélectionné");
+        check(!SelectionLogic.toggleGroup(sel, day) && sel.isEmpty(),
+                "toucher cercle plein désélectionne tout le jour");
+        sel.add("content://media/autre.jpg");
+        SelectionLogic.toggleGroup(sel, day);
+        SelectionLogic.toggleGroup(sel, day);
+        check(sel.size() == 1 && sel.contains("content://media/autre.jpg"),
+                "jour ne touche pas aux autres sélections");
+        check(!SelectionLogic.toggleGroup(sel, new ArrayList<>()),
+                "groupe vide sans effet");
+        List<MediaItem> range = new ArrayList<>(day);
+        range.add(at("jour4.jpg", 2026, Calendar.DECEMBER, 28, 12, 1000, false));
+        range.add(at("jour5.jpg", 2026, Calendar.DECEMBER, 28, 13, 1000, false));
+        Set<String> drag = new LinkedHashSet<>();
+        check(SelectionLogic.applyRange(drag, range, 1, 3, true) == 3
+                && drag.size() == 3, "glisser sélectionne la plage");
+        check(SelectionLogic.applyRange(drag, range, 3, 1, false) == 3
+                && drag.isEmpty(), "glisser inverse désélectionne la plage");
+        SelectionLogic.applyRange(drag, range, -5, 99, true);
+        check(drag.size() == 5, "plage bornée à la liste");
+        SelectionLogic.applyRange(drag, range, 2, 2, false);
+        check(drag.size() == 4 && !drag.contains(range.get(2).uri),
+                "plage d'une cellule");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
