@@ -181,7 +181,8 @@ public final class AiIndex {
         if (item.isVideo) categories |= CAT_VIDEOS;
         if (isScreenshot(item)) categories |= CAT_SCREENSHOTS;
         if (!item.isVideo) {
-            Bitmap small = ThumbLoader.decodeSampled(context, item.uri, 320, 320, false);
+            Bitmap small = ThumbLoader.decodeSampled(context, item.uri, 320, 320, false,
+                    PerfLogic.NEIGHBOR_MAX_BYTES);
             if (small != null) {
                 float faceRatio = largestFaceRatio(small);
                 if (faceRatio > 0f) {
@@ -228,7 +229,7 @@ public final class AiIndex {
             }
             rgb565.recycle();
             return best;
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             return 0f;
         }
     }

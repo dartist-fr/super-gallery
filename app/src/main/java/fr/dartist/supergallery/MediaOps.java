@@ -289,8 +289,23 @@ public final class MediaOps {
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, path);
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         }
-        Uri newUri = resolver.insert(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        Uri newUri = null;
+        try {
+            newUri = resolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        } catch (Exception e) {
+            // Dossier d'origine non autorisé (Download/, Android/media/…) :
+            // repli Pictures/ plutôt qu'un crash du fil de sauvegarde.
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/");
+                try {
+                    newUri = resolver.insert(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                } catch (Exception ignored) {
+                    newUri = null;
+                }
+            }
+        }
         if (newUri == null) return null;
         boolean ok = false;
         try (OutputStream out = resolver.openOutputStream(newUri)) {

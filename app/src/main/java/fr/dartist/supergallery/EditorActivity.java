@@ -97,6 +97,20 @@ public class EditorActivity extends Activity {
         boolean flipV = false;
         int rotation = 0; // quarts de tour horaires
         float[] adjust = new float[EditLogic.ADJUST_LABELS.length];
+        // Retouche type LightCraft (0.4.2, réimplémentation originale) :
+        // courbe 5 points (sorties 0..1), mixeur 8 bandes x
+        // teinte/saturation/luminance, étalonnage 3 zones x
+        // teinte/force, préréglage + intensité, masque local.
+        float[] curve = {0f, 0.25f, 0.5f, 0.75f, 1f};
+        float[][] mixer = new float[8][3];
+        float[][] grading = new float[3][2];
+        int preset = -1;
+        float presetIntensity = 1f;
+        int maskType = 0; // 0 aucun, 1 radial, 2 linéaire
+        float maskExposure = 0f;
+        float maskSize = 0.45f;
+        float maskFeather = 0.35f;
+        float maskAngle = 0f;
         int filter = 0;
         float filterIntensity = 1f;
         List<Annotation> annotations = new ArrayList<>();
@@ -109,6 +123,18 @@ public class EditorActivity extends Activity {
             s.flipV = flipV;
             s.rotation = rotation;
             s.adjust = adjust.clone();
+            s.curve = curve.clone();
+            s.mixer = new float[8][3];
+            for (int i = 0; i < 8; i++) s.mixer[i] = mixer[i].clone();
+            s.grading = new float[3][2];
+            for (int i = 0; i < 3; i++) s.grading[i] = grading[i].clone();
+            s.preset = preset;
+            s.presetIntensity = presetIntensity;
+            s.maskType = maskType;
+            s.maskExposure = maskExposure;
+            s.maskSize = maskSize;
+            s.maskFeather = maskFeather;
+            s.maskAngle = maskAngle;
             s.filter = filter;
             s.filterIntensity = filterIntensity;
             for (Annotation a : annotations) s.annotations.add(a.copy());
@@ -131,6 +157,10 @@ public class EditorActivity extends Activity {
     private float markupWidth = 0.012f;
     private String pendingText = null;
     private boolean comparing = false;
+    private final java.util.Set<String> expandedSections =
+            new java.util.HashSet<>(java.util.Collections.singleton("Lumière"));
+    private int mixerBand = 0;
+    private int gradingZone = 0;
     private boolean dirty = false;
 
     private EditCanvas canvasView;
@@ -154,17 +184,23 @@ public class EditorActivity extends Activity {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         }
         theme = Theme.from(this, store);
-        item = MediaHolder.items.isEmpty() ? null
-                : MediaHolder.items.get(Math.max(0,
-                        Math.min(MediaHolder.index, MediaHolder.items.size() - 1)));
+        int safeIndex = PerfLogic.clampIndex(MediaHolder.index,
+                MediaHolder.items.size());
+        item = safeIndex < 0 ? null : MediaHolder.items.get(safeIndex);
+        CrashLog.setContext("éditeur", item);
         if (item == null || item.isVideo) {
             showFatal("L'éditeur concerne les photos");
             return;
         }
         buildUi();
         new Thread(() -> {
-            Bitmap bitmap = ThumbLoader.decodeSampled(this, item.uri, 1440, 1440, false);
+            Bitmap bitmap = ThumbLoader.decodeSampled(this, item.uri, 1440, 1440, false,
+                    8_000_000L);
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    if (bitmap != null) bitmap.recycle();
+                    return;
+                }
                 previewSource = bitmap;
                 if (bitmap == null) {
                     showFatal("Impossible de charger cette photo");
@@ -455,16 +491,119 @@ public class EditorActivity extends Activity {
         return String.format(Locale.FRENCH, "%.1f°", angle);
     }
 
+    // ---- Retouche en panneaux (inspiré LightCraft, original) ------------
+
+    private interface FloatSetter { void set(float value); }
+
+    private void addSlider(LinearLayout list, String label, float value,
+                           float min, float max, FloatSetter setter) {
+        LinearLayout rowLayout = row();
+        rowLayout.setPadding(0, dp(4), 0, dp(4));
+        TextView labelView = text(label, 13, Color.WHITE, false);
+        labelView.setLayoutParams(new LinearLayout.LayoutParams(dp(118),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        rowLayout.addView(labelView);
+        SeekBar seek = new SeekBar(this);
+        tintSeek(seek);
+        seek.setMax(200);
+        seek.setProgress(Math.round((value - min) / (max - min) * 200));
+        seek.setLayoutParams(weight(1f));
+        TextView valueView = text(String.valueOf(Math.round(value * 100)),
+                12, 0xFF9A9AA6, false);
+        valueView.setGravity(Gravity.END);
+        valueView.setLayoutParams(new LinearLayout.LayoutParams(dp(40),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                float v = min + progress / 200f * (max - min);
+                setter.set(v);
+                valueView.setText(String.valueOf(Math.round(v * 100)));
+                dirty = true;
+                scheduleRender();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { pushUndo(); }
+            @Override public void onStopTrackingTouch(SeekBar bar) { renderPreview(); }
+        });
+        rowLayout.addView(seek);
+        rowLayout.addView(valueView);
+        list.addView(rowLayout);
+    }
+
+    private void addAdjustSlider(LinearLayout list, int index) {
+        addSlider(list, EditLogic.ADJUST_LABELS[index], state.adjust[index],
+                -1f, 1f, v -> state.adjust[index] = v);
+    }
+
+    private LinearLayout addSection(LinearLayout list, String title) {
+        boolean expanded = expandedSections.contains(title);
+        LinearLayout header = row();
+        header.setBackground(rounded(0xFF1D1D24, 14));
+        header.setPadding(dp(14), dp(10), dp(14), dp(10));
+        TextView titleView = text(title, 14, Color.WHITE, true);
+        titleView.setLayoutParams(weight(1f));
+        header.addView(titleView);
+        header.addView(text(expanded ? "⌄" : "›", 16, theme.accent, true));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, dp(8), 0, dp(2));
+        header.setLayoutParams(params);
+        header.setOnClickListener(v -> {
+            if (expanded) expandedSections.remove(title);
+            else expandedSections.add(title);
+            buildPanel();
+        });
+        list.addView(header);
+        if (!expanded) return null;
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(4), dp(2), dp(4), dp(6));
+        list.addView(body);
+        return body;
+    }
+
+    private void addChips(LinearLayout list, String[] labels, int selected,
+                          java.util.function.IntConsumer onPick) {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = row();
+        chips.setPadding(0, dp(6), 0, dp(6));
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView chip = text(labels[i], 13,
+                    i == selected ? Color.WHITE : 0xFFC9C9D1, i == selected);
+            chip.setBackground(rounded(i == selected ? theme.accent : 0xFF1D1D24, 18));
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, dp(8), 0);
+            chip.setLayoutParams(params);
+            chip.setOnClickListener(v -> onPick.accept(index));
+            chips.addView(chip);
+        }
+        scroll.addView(chips);
+        list.addView(scroll);
+    }
+
     private void buildAdjustPanel() {
         LinearLayout header = row();
         header.setPadding(dp(16), dp(10), dp(16), dp(2));
-        TextView title = text("Ajuster", 15, Color.WHITE, true);
+        TextView title = text("Retouche", 15, Color.WHITE, true);
         title.setLayoutParams(weight(1f));
         header.addView(title);
         TextView reset = text("Réinitialiser", 13, theme.accent, true);
         reset.setOnClickListener(v -> {
             pushUndo();
             state.adjust = new float[EditLogic.ADJUST_LABELS.length];
+            state.curve = new float[]{0f, 0.25f, 0.5f, 0.75f, 1f};
+            state.mixer = new float[8][3];
+            state.grading = new float[3][2];
+            state.preset = -1;
+            state.maskType = 0;
+            state.maskExposure = 0f;
             buildPanel();
             afterChange();
         });
@@ -473,54 +612,185 @@ public class EditorActivity extends Activity {
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(196)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(252)));
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(16), dp(4), dp(16), dp(12));
-        for (int i = 0; i < EditLogic.ADJUST_LABELS.length; i++) {
-            final int index = i;
-            LinearLayout rowLayout = row();
-            rowLayout.setPadding(0, dp(5), 0, dp(5));
-            TextView label = text(EditLogic.ADJUST_LABELS[i], 13, Color.WHITE, false);
-            label.setLayoutParams(new LinearLayout.LayoutParams(dp(118),
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-            rowLayout.addView(label);
-            SeekBar seek = new SeekBar(this);
-            tintSeek(seek);
-            seek.setMax(200);
-            seek.setProgress(Math.round(state.adjust[i] * 100) + 100);
-            seek.setLayoutParams(weight(1f));
-            TextView value = text(String.valueOf(Math.round(state.adjust[i] * 100)),
-                    12, 0xFF9A9AA6, false);
-            value.setGravity(Gravity.END);
-            value.setLayoutParams(new LinearLayout.LayoutParams(dp(36),
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                    if (!fromUser) return;
-                    state.adjust[index] = (progress - 100) / 100f;
-                    value.setText(String.valueOf(progress - 100));
-                    dirty = true;
-                    scheduleRender();
-                }
 
-                @Override
-                public void onStartTrackingTouch(SeekBar bar) {
-                    pushUndo();
-                }
-
-                @Override
-                public void onStopTrackingTouch(SeekBar bar) {
-                    renderPreview();
-                }
-            });
-            rowLayout.addView(seek);
-            rowLayout.addView(value);
-            list.addView(rowLayout);
+        LinearLayout light = addSection(list, "Lumière");
+        if (light != null) {
+            for (int i : new int[]{EditLogic.ADJ_EXPOSURE, EditLogic.ADJ_CONTRAST,
+                    EditLogic.ADJ_HIGHLIGHTS, EditLogic.ADJ_SHADOWS,
+                    EditLogic.ADJ_WHITES, EditLogic.ADJ_BLACKS,
+                    EditLogic.ADJ_BRIGHTNESS, EditLogic.ADJ_GAMMA}) {
+                addAdjustSlider(light, i);
+            }
         }
+        LinearLayout color = addSection(list, "Couleur");
+        if (color != null) {
+            for (int i : new int[]{EditLogic.ADJ_TEMPERATURE, EditLogic.ADJ_TINT,
+                    EditLogic.ADJ_VIBRANCE, EditLogic.ADJ_SATURATION,
+                    EditLogic.ADJ_HUE, EditLogic.ADJ_WHITE_BALANCE}) {
+                addAdjustSlider(color, i);
+            }
+        }
+        LinearLayout curveSection = addSection(list, "Courbe des tons");
+        if (curveSection != null) {
+            CurveView curveView = new CurveView();
+            curveView.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(150)));
+            curveSection.addView(curveView);
+            TextView hint = text("Glisse les points pour modeler les tons",
+                    12, 0xFF9A9AA6, false);
+            hint.setGravity(Gravity.CENTER);
+            curveSection.addView(hint);
+        }
+        LinearLayout mixerSection = addSection(list, "Mixeur couleur");
+        if (mixerSection != null) {
+            addChips(mixerSection, LightCraftLogic.BAND_NAMES, mixerBand, index -> {
+                mixerBand = index;
+                buildPanel();
+            });
+            String[] mixerLabels = {"Teinte", "Saturation", "Luminance"};
+            for (int k = 0; k < 3; k++) {
+                final int channel = k;
+                addSlider(mixerSection, mixerLabels[k],
+                        state.mixer[mixerBand][k], -1f, 1f,
+                        v -> state.mixer[mixerBand][channel] = v);
+            }
+        }
+        LinearLayout gradingSection = addSection(list, "Étalonnage");
+        if (gradingSection != null) {
+            addChips(gradingSection,
+                    new String[]{"Ombres", "Moyens", "Hautes lumières"},
+                    gradingZone, index -> {
+                        gradingZone = index;
+                        buildPanel();
+                    });
+            addSlider(gradingSection, "Teinte",
+                    state.grading[gradingZone][0] / 360f, 0f, 1f,
+                    v -> state.grading[gradingZone][0] = v * 360f);
+            addSlider(gradingSection, "Force",
+                    state.grading[gradingZone][1], 0f, 1f,
+                    v -> state.grading[gradingZone][1] = v);
+        }
+        LinearLayout effects = addSection(list, "Effets");
+        if (effects != null) {
+            for (int i : new int[]{EditLogic.ADJ_CLARITY, EditLogic.ADJ_VIGNETTE,
+                    EditLogic.ADJ_GRAIN, EditLogic.ADJ_BLUR}) {
+                addAdjustSlider(effects, i);
+            }
+        }
+        LinearLayout detail = addSection(list, "Détail");
+        if (detail != null) {
+            addAdjustSlider(detail, EditLogic.ADJ_SHARPNESS);
+            TextView note = text("Netteté par convolution ; réduction de bruit : vague suivante",
+                    12, 0xFF9A9AA6, false);
+            detail.addView(note);
+        }
+        LinearLayout mask = addSection(list, "Masque local");
+        if (mask != null) {
+            addChips(mask, new String[]{"Aucun", "Radial", "Linéaire"},
+                    state.maskType, index -> {
+                        pushUndo();
+                        state.maskType = index;
+                        buildPanel();
+                        afterChange();
+                    });
+            if (state.maskType != 0) {
+                addSlider(mask, "Exposition locale", state.maskExposure,
+                        -1f, 1f, v -> state.maskExposure = v);
+                addSlider(mask, state.maskType == 1 ? "Taille" : "Position",
+                        state.maskSize, 0.05f, 0.95f, v -> state.maskSize = v);
+                addSlider(mask, "Plume", state.maskFeather, 0f, 1f,
+                        v -> state.maskFeather = v);
+                if (state.maskType == 2) {
+                    addSlider(mask, "Angle", state.maskAngle / 180f, 0f, 1f,
+                            v -> state.maskAngle = v * 180f);
+                }
+            }
+        }
+        LinearLayout presets = addSection(list, "Préréglages");
+        if (presets != null) {
+            String[] names = new String[LightCraftLogic.PRESET_NAMES.length + 1];
+            names[0] = "Aucun";
+            System.arraycopy(LightCraftLogic.PRESET_NAMES, 0, names, 1,
+                    LightCraftLogic.PRESET_NAMES.length);
+            addChips(presets, names, state.preset + 1, index -> {
+                pushUndo();
+                state.preset = index - 1;
+                buildPanel();
+                afterChange();
+            });
+            if (state.preset >= 0) {
+                addSlider(presets, "Intensité", state.presetIntensity,
+                        0f, 1f, v -> state.presetIntensity = v);
+            }
+        }
+
         scroll.addView(list);
         panelBox.addView(scroll);
+    }
+
+    /** Courbe des tons interactive : 5 points glissables verticalement. */
+    private final class CurveView extends View {
+        CurveView() { super(EditorActivity.this); }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
+            grid.setColor(0xFF2C2C34);
+            grid.setStrokeWidth(dp(1));
+            for (int i = 0; i <= 4; i++) {
+                canvas.drawLine(w * i / 4f, 0, w * i / 4f, h, grid);
+                canvas.drawLine(0, h * i / 4f, w, h * i / 4f, grid);
+            }
+            Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+            line.setColor(theme.accent);
+            line.setStrokeWidth(dp(3));
+            line.setStyle(Paint.Style.STROKE);
+            android.graphics.Path path = new android.graphics.Path();
+            int[] lut = curveLut();
+            for (int x = 0; x <= 64; x++) {
+                float px = w * x / 64f;
+                float py = h - lut[x * 255 / 64] / 255f * h;
+                if (x == 0) path.moveTo(px, py); else path.lineTo(px, py);
+            }
+            canvas.drawPath(path, line);
+            Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+            dot.setColor(Color.WHITE);
+            for (int i = 0; i < 5; i++) {
+                canvas.drawCircle(w * i / 4f, h - state.curve[i] * h, dp(7), dot);
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                pushUndo();
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                    || event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                int index = Math.round(event.getX() / Math.max(1, getWidth()) * 4f);
+                index = Math.max(0, Math.min(4, index));
+                float value = 1f - event.getY() / Math.max(1, getHeight());
+                float low = index == 0 ? 0f : state.curve[index - 1];
+                float high = index == 4 ? 1f : state.curve[index + 1];
+                state.curve[index] = Math.max(low, Math.min(high,
+                        Math.max(0f, Math.min(1f, value))));
+                dirty = true;
+                invalidate();
+                scheduleRender();
+                return true;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                renderPreview();
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
     }
 
     private void buildFiltersPanel() {
@@ -801,7 +1071,7 @@ public class EditorActivity extends Activity {
         Bitmap next;
         try {
             next = render(previewSource, tab == TAB_CROP);
-        } catch (OutOfMemoryError oom) {
+        } catch (OutOfMemoryError | RuntimeException e) {
             return; // garder l'aperçu précédent plutôt que crasher
         }
         Bitmap old = rendered;
@@ -827,12 +1097,22 @@ public class EditorActivity extends Activity {
     private Bitmap render(Bitmap source, boolean cropPreview) {
         Bitmap transformed = transform(source);
         Bitmap cropped = cropPreview ? transformed : cropBitmap(transformed);
+        float[] effectiveAdjust = state.adjust.clone();
+        if (state.preset >= 0) {
+            float[] preset = LightCraftLogic.blendPreset(
+                    state.preset, state.presetIntensity);
+            for (int i = 0; i < effectiveAdjust.length && i < preset.length; i++) {
+                effectiveAdjust[i] = Math.max(-1f, Math.min(1f,
+                        effectiveAdjust[i] + preset[i]));
+            }
+        }
         float[] matrix = EditLogic.multiply(
                 EditLogic.blendWithIdentity(
                         EditLogic.filterMatrix(state.filter), state.filterIntensity),
-                EditLogic.adjustMatrix(state.adjust));
+                EditLogic.adjustMatrix(effectiveAdjust));
         Bitmap colored = applyMatrix(cropped, matrix);
-        Bitmap effected = applySpatialEffects(colored);
+        Bitmap lightCraft = applyLightCraft(colored);
+        Bitmap effected = applySpatialEffects(lightCraft);
         if (!cropPreview && !state.annotations.isEmpty()) {
             if (effected == source || !effected.isMutable()) {
                 effected = effected.copy(Bitmap.Config.ARGB_8888, true);
@@ -846,7 +1126,7 @@ public class EditorActivity extends Activity {
             effected = source.copy(Bitmap.Config.ARGB_8888, false);
         }
         // Libérer les intermédiaires (jamais la source, jamais le final).
-        for (Bitmap step : new Bitmap[]{transformed, cropped, colored}) {
+        for (Bitmap step : new Bitmap[]{transformed, cropped, colored, lightCraft}) {
             if (step != null && step != source && step != effected
                     && !step.isRecycled()) {
                 step.recycle();
@@ -922,6 +1202,82 @@ public class EditorActivity extends Activity {
         return out;
     }
 
+    private int[] curveLut() {
+        float[][] points = new float[5][2];
+        for (int i = 0; i < 5; i++) {
+            points[i][0] = i / 4f;
+            points[i][1] = state.curve[i];
+        }
+        return LightCraftLogic.curveLut(points);
+    }
+
+    /**
+     * Passe pixel retouche (courbe, mixeur, étalonnage, masque local).
+     * Neutre partout = aucune copie, aucun coût. Aperçu échantillonné
+     * comme avant ; rendu final pleine résolution en arrière-plan.
+     */
+    private Bitmap applyLightCraft(Bitmap source) {
+        boolean curveActive = false;
+        float[] identityCurve = {0f, 0.25f, 0.5f, 0.75f, 1f};
+        for (int i = 0; i < 5; i++) {
+            if (Math.abs(state.curve[i] - identityCurve[i]) > 0.001f) {
+                curveActive = true;
+            }
+        }
+        boolean mixerActive = false;
+        for (float[] band : state.mixer) {
+            for (float v : band) if (Math.abs(v) > 0.001f) mixerActive = true;
+        }
+        boolean gradingActive = false;
+        for (float[] zone : state.grading) {
+            if (zone[1] > 0.001f) gradingActive = true;
+        }
+        boolean maskActive = state.maskType != 0
+                && Math.abs(state.maskExposure) > 0.001f;
+        if (!curveActive && !mixerActive && !gradingActive && !maskActive) {
+            return source;
+        }
+        int w = source.getWidth(), h = source.getHeight();
+        int[] pixels = new int[w * h];
+        source.getPixels(pixels, 0, w, 0, 0, w, h);
+        int[] lut = curveActive ? curveLut() : null;
+        for (int y = 0; y < h; y++) {
+            float ny = h <= 1 ? 0.5f : y / (float) (h - 1);
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                int pixel = pixels[i];
+                int r = Color.red(pixel), g = Color.green(pixel), b = Color.blue(pixel);
+                if (lut != null) {
+                    r = lut[r]; g = lut[g]; b = lut[b];
+                }
+                if (mixerActive) {
+                    int[] mixed = LightCraftLogic.applyMixerPixel(r, g, b, state.mixer);
+                    r = mixed[0]; g = mixed[1]; b = mixed[2];
+                }
+                if (gradingActive) {
+                    int[] graded = LightCraftLogic.applyGradingPixel(r, g, b, state.grading);
+                    r = graded[0]; g = graded[1]; b = graded[2];
+                }
+                if (maskActive) {
+                    float nx = w <= 1 ? 0.5f : x / (float) (w - 1);
+                    float weight = state.maskType == 1
+                            ? LightCraftLogic.radialMaskWeight(nx, ny, 0.5f, 0.5f,
+                                    state.maskSize, state.maskFeather)
+                            : LightCraftLogic.linearMaskWeight(nx, ny,
+                                    state.maskAngle, state.maskSize,
+                                    state.maskFeather);
+                    int[] exposed = LightCraftLogic.applyLocalExposurePixel(
+                            r, g, b, weight, state.maskExposure * 2f);
+                    r = exposed[0]; g = exposed[1]; b = exposed[2];
+                }
+                pixels[i] = Color.argb(Color.alpha(pixel), r, g, b);
+            }
+        }
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(pixels, 0, w, 0, 0, w, h);
+        return out;
+    }
+
     /** Netteté/clarté (convolution), flou, grain, vignettage. */
     private Bitmap applySpatialEffects(Bitmap source) {
         Bitmap result = source;
@@ -980,38 +1336,56 @@ public class EditorActivity extends Activity {
         return result;
     }
 
+    /** Convolution netteté par bandes : jamais deux tableaux plein cadre. */
     private Bitmap convolve(Bitmap source, float amount) {
         int w = source.getWidth();
         int h = source.getHeight();
-        int[] pixels = new int[w * h];
-        source.getPixels(pixels, 0, w, 0, 0, w, h);
-        int[] out = pixels.clone();
-        float center = 1f + 4f * amount;
-        for (int y = 1; y < h - 1; y++) {
-            for (int x = 1; x < w - 1; x++) {
-                int i = y * w + x;
-                int centerPixel = pixels[i];
-                int r = Math.round(Color.red(centerPixel) * center
-                        - amount * (Color.red(pixels[i - w])
-                                + Color.red(pixels[i + w])
-                                + Color.red(pixels[i - 1])
-                                + Color.red(pixels[i + 1])));
-                int g = Math.round(Color.green(centerPixel) * center
-                        - amount * (Color.green(pixels[i - w])
-                                + Color.green(pixels[i + w])
-                                + Color.green(pixels[i - 1])
-                                + Color.green(pixels[i + 1])));
-                int b = Math.round(Color.blue(centerPixel) * center
-                        - amount * (Color.blue(pixels[i - w])
-                                + Color.blue(pixels[i + w])
-                                + Color.blue(pixels[i - 1])
-                                + Color.blue(pixels[i + 1])));
-                out[i] = Color.argb(Color.alpha(centerPixel),
-                        clamp255(r), clamp255(g), clamp255(b));
-            }
-        }
         Bitmap result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        result.setPixels(out, 0, w, 0, 0, w, h);
+        if (w < 3 || h < 3) {
+            Canvas canvas = new Canvas(result);
+            canvas.drawBitmap(source, 0, 0, null);
+            return result;
+        }
+        float center = 1f + 4f * amount;
+        int strip = 256;
+        int[] pixels = new int[w * (strip + 2)];
+        int[] out = new int[w * strip];
+        for (int top = 0; top < h; top += strip) {
+            int rows = Math.min(strip, h - top);
+            int srcTop = Math.max(0, top - 1);
+            int srcRows = Math.min(h - srcTop, rows + (top == 0 ? 1 : 2));
+            source.getPixels(pixels, 0, w, 0, srcTop, w, srcRows);
+            for (int y = 0; y < rows; y++) {
+                int globalY = top + y;
+                int srcY = globalY - srcTop;
+                for (int x = 0; x < w; x++) {
+                    int i = srcY * w + x;
+                    int centerPixel = pixels[i];
+                    if (globalY == 0 || globalY == h - 1 || x == 0 || x == w - 1) {
+                        out[y * w + x] = centerPixel;
+                        continue;
+                    }
+                    int r = Math.round(Color.red(centerPixel) * center
+                            - amount * (Color.red(pixels[i - w])
+                                    + Color.red(pixels[i + w])
+                                    + Color.red(pixels[i - 1])
+                                    + Color.red(pixels[i + 1])));
+                    int g = Math.round(Color.green(centerPixel) * center
+                            - amount * (Color.green(pixels[i - w])
+                                    + Color.green(pixels[i + w])
+                                    + Color.green(pixels[i - 1])
+                                    + Color.green(pixels[i + 1])));
+                    int b = Math.round(Color.blue(centerPixel) * center
+                            - amount * (Color.blue(pixels[i - w])
+                                    + Color.blue(pixels[i + w])
+                                    + Color.blue(pixels[i - 1])
+                                    + Color.blue(pixels[i + 1])));
+                    out[y * w + x] = Color.argb(Color.alpha(centerPixel),
+                            clamp255(r), clamp255(g), clamp255(b));
+                }
+            }
+            result.setPixels(out, 0, w, 0, top, w, rows);
+        }
         return result;
     }
 
@@ -1176,7 +1550,9 @@ public class EditorActivity extends Activity {
         NiceDialog progress = NiceDialog.showProgress(this, "Enregistrer",
                 "Enregistrement pleine résolution…");
         new Thread(() -> {
-            Bitmap full = ThumbLoader.decodeSampled(this, item.uri, 8000, 8000, false);
+          try {
+            Bitmap full = ThumbLoader.decodeSampled(this, item.uri, 8000, 8000, false,
+                    64_000_000L);
             String result;
             boolean success = false;
             if (full == null) {
@@ -1188,7 +1564,8 @@ public class EditorActivity extends Activity {
                 } catch (OutOfMemoryError oom) {
                     // Repli résolution moitié plutôt qu'un thread mort.
                     full.recycle();
-                    full = ThumbLoader.decodeSampled(this, item.uri, 4000, 4000, false);
+                    full = ThumbLoader.decodeSampled(this, item.uri, 4000, 4000, false,
+                            32_000_000L);
                     if (full == null) {
                         runOnUiThread(() -> {
                             progress.dismiss();
@@ -1255,6 +1632,14 @@ public class EditorActivity extends Activity {
                     finish();
                 }
             });
+          } catch (Throwable e) {
+            // Jamais de thread mort silencieux ni de crash à l'enregistrement.
+            runOnUiThread(() -> {
+                progress.dismiss();
+                NiceDialog.feedback(this,
+                        "Échec de l'enregistrement de cette photo");
+            });
+          }
         }).start();
     }
 

@@ -15,6 +15,21 @@ public final class PerfLogic {
      *  au plus 81 vues créées, quel que soit le total (11 000+). */
     public static final int FILMSTRIP_RADIUS = 40;
 
+    /** Plafond dur d'une image nette affichée (courante) : 12 Mo.
+     *  Une photo 12 MP échantillonnée x2 = 1500x2000 = 12 Mo ; au-delà
+     *  on ne gagne rien de visible sur l'écran et on empile les
+     *  risques OOM (rotation EXIF = copie transitoire). */
+    public static final long SHARP_MAX_BYTES = 12_000_000L;
+
+    /** Plafond d'une voisine de pager / d'un préchargement : ~4 Mo.
+     *  La voisine glisse, elle n'a pas besoin de la pleine netteté ;
+     *  une fois accrochée, elle est rechargée au plafond courante. */
+    public static final long NEIGHBOR_MAX_BYTES = 4_000_000L;
+
+    /** Dimension maximale d'un bitmap affiché (limite texture GPU) :
+     *  panoramas et captures longues échantillonnés sous ce seuil. */
+    public static final int MAX_BITMAP_DIMENSION = 4096;
+
     private PerfLogic() {
     }
 
@@ -44,10 +59,17 @@ public final class PerfLogic {
 
     /**
      * Échantillonnage d'une image plein écran : tenir dans l'écran sans
-     * jamais décoder la pleine résolution. 3000x4000 sur écran 1080x2400
-     * -> échantillon 2 -> 1500x2000 (12 Mo) au lieu de 48 Mo.
+     * jamais décoder la pleine résolution, plafond mémoire dur en
+     * octets et dimension maximale (texture GPU) — panoramas et
+     * captures longues compris.
      */
     public static int sharpSampleSize(int srcW, int srcH, int targetW, int targetH) {
+        return sharpSampleSize(srcW, srcH, targetW, targetH, SHARP_MAX_BYTES);
+    }
+
+    /** Même règle avec plafond explicite (voisine, poster, aperçu). */
+    public static int sharpSampleSize(int srcW, int srcH, int targetW,
+                                      int targetH, long maxBytes) {
         if (srcW <= 0 || srcH <= 0 || targetW <= 0 || targetH <= 0) return 1;
         int maxPx = Math.max(targetW, targetH);
         int sample = 1;
@@ -56,12 +78,46 @@ public final class PerfLogic {
                 && (srcW / (sample * 2) > targetW || srcH / (sample * 2) > targetH)) {
             sample *= 2;
         }
-        // Plafond mémoire dur en octets : panoramas et captures longues
-        // compris, jamais plus de ~16 Mo décodés plein écran.
-        while (decodedBytes(srcW, srcH, sample) > 16_000_000L) {
-            sample *= 2;
+        return sampleSizeForCap(srcW, srcH, sample, maxBytes,
+                MAX_BITMAP_DIMENSION);
+    }
+
+    /**
+     * Augmente l'échantillonnage (puissances de 2) jusqu'à tenir dans
+     * le plafond d'octets ET la dimension maximale. Borné : au pire
+     * l'image devient minuscule, jamais une boucle infinie ni un
+     * dépassement d'entier.
+     */
+    public static int sampleSizeForCap(int srcW, int srcH, int sample,
+                                       long maxBytes, int maxDimension) {
+        if (srcW <= 0 || srcH <= 0) return 1;
+        int result = Math.max(1, sample);
+        while (result < 65536
+                && ((maxBytes > 0 && decodedBytes(srcW, srcH, result) > maxBytes)
+                || (maxDimension > 0
+                && Math.max(srcW / result, srcH / result) > maxDimension))) {
+            result *= 2;
         }
-        return sample;
+        return result;
+    }
+
+    /** Échantillonnage du repli après OOM : moitié de résolution par essai. */
+    public static int retrySampleSize(int sample, int attempt) {
+        long result = Math.max(1, sample);
+        for (int i = 0; i < Math.max(0, attempt); i++) result *= 2;
+        return (int) Math.min(result, 65536);
+    }
+
+    /** Index borné dans [0, total), ou -1 si la liste est vide. */
+    public static int clampIndex(int index, int total) {
+        if (total <= 0) return -1;
+        return Math.max(0, Math.min(index, total - 1));
+    }
+
+    /** Position vidéo bornée [0, durée] ; durée inconnue = 0. */
+    public static int clampSeek(long positionMs, long durationMs) {
+        if (durationMs <= 0 || positionMs <= 0) return 0;
+        return (int) Math.min(positionMs, durationMs);
     }
 
     /** Octets d'un bitmap ARGB_8888 décodé avec cet échantillonnage. */

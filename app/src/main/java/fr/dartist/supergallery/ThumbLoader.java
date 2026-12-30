@@ -19,9 +19,15 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +57,11 @@ public final class ThumbLoader {
     private final LruCache<String, Bitmap> cache;
     private final Set<String> inFlight =
             Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    /** Vues en attente d'une clé déjà en cours (préchargement voisine
+     *  puis ouverture : sans elles, la vue restait sur le placeholder). */
+    private final Map<String, List<WeakReference<ImageView>>> waiters =
+            new ConcurrentHashMap<>();
+    private final AtomicLong taskSequence = new AtomicLong();
 
     private ThumbLoader(Context context) {
         appContext = context.getApplicationContext();
@@ -65,9 +76,19 @@ public final class ThumbLoader {
                     }
                     if (!pool.isShutdown()) pool.execute(task);
                 });
-        sharpExecutor = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<Runnable>(32),
-                new ThreadPoolExecutor.DiscardOldestPolicy());
+        // UN seul fil pour les images nettes (0.4.2) : deux décodages
+        // plein écran en parallèle, chacun avec sa copie de rotation
+        // EXIF, doublaient le pic mémoire à l'ouverture. File à
+        // priorité : la photo affichée passe avant les voisines, et
+        // une tâche jetée libère sa clé (DiscardOldestPolicy la
+        // laissait bloquée dans inFlight pour toujours).
+        sharpExecutor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+                new PriorityBlockingQueue<Runnable>(32),
+                (task, pool) -> {
+                    if (task instanceof KeyedTask) {
+                        ((KeyedTask) task).discarded();
+                    }
+                });
         // Purge du cache disque en arrière-plan, une fois par processus.
         sharpExecutor.execute(this::pruneDiskCache);
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 8);
@@ -84,18 +105,45 @@ public final class ThumbLoader {
         return instance;
     }
 
-    private static final class KeyedTask implements Runnable {
+    private final class KeyedTask implements Runnable, Comparable<KeyedTask> {
         final String key;
         final Runnable body;
+        final int priority; // 0 = affiché, 1 = voisine/préchargement
+        final long sequence = taskSequence.incrementAndGet();
 
         KeyedTask(String key, Runnable body) {
+            this(key, body, 1);
+        }
+
+        KeyedTask(String key, Runnable body, int priority) {
             this.key = key;
             this.body = body;
+            this.priority = priority;
         }
 
         @Override
         public void run() {
-            body.run();
+            try {
+                body.run();
+            } catch (Throwable ignored) {
+                // Un décodage raté (OOM, format) ne tue jamais le processus :
+                // la cellule garde son placeholder, la clé est libérée.
+                inFlight.remove(key);
+                waiters.remove(key);
+            }
+        }
+
+        @Override
+        public int compareTo(KeyedTask other) {
+            int byPriority = Integer.compare(priority, other.priority);
+            return byPriority != 0 ? byPriority
+                    : Long.compare(sequence, other.sequence);
+        }
+
+        /** Tâche jamais exécutée : libérer clé et vues en attente. */
+        void discarded() {
+            inFlight.remove(key);
+            waiters.remove(key);
         }
     }
 
@@ -107,11 +155,43 @@ public final class ThumbLoader {
         }
     }
 
-    private void submitSharp(String key, Runnable task) {
+    private void submitSharp(String key, Runnable task, int priority) {
         try {
-            sharpExecutor.execute(new KeyedTask(key, task));
+            // File bornée : au-delà de 32, jeter la plus ancienne des
+            // moins prioritaires plutôt que d'empiler sans fin.
+            if (sharpExecutor.getQueue().size() >= 32) {
+                Runnable[] queued = sharpExecutor.getQueue()
+                        .toArray(new Runnable[0]);
+                KeyedTask victim = null;
+                for (Runnable runnable : queued) {
+                    if (runnable instanceof KeyedTask) {
+                        KeyedTask candidate = (KeyedTask) runnable;
+                        if (victim == null
+                                || candidate.compareTo(victim) > 0) {
+                            victim = candidate;
+                        }
+                    }
+                }
+                if (victim != null && sharpExecutor.getQueue().remove(victim)) {
+                    victim.discarded();
+                }
+            }
+            sharpExecutor.execute(new KeyedTask(key, task, priority));
         } catch (Exception ignored) {
             inFlight.remove(key);
+            waiters.remove(key);
+        }
+    }
+
+    /** Réveille toutes les vues qui attendaient cette clé. */
+    private void deliverToWaiters(String key, Bitmap bitmap) {
+        List<WeakReference<ImageView>> views = waiters.remove(key);
+        if (views == null || bitmap == null) return;
+        for (WeakReference<ImageView> ref : views) {
+            ImageView view = ref.get();
+            if (view != null && key.equals(view.getTag())) {
+                setBitmap(view, bitmap);
+            }
         }
     }
 
@@ -129,6 +209,7 @@ public final class ThumbLoader {
 
     private void loadInternal(String uriString, ImageView imageView,
                               int sizePx, boolean useDisk) {
+        if (uriString == null || imageView == null) return;
         final String key = uriString + "@" + sizePx;
         if (key.equals(imageView.getTag()) && inFlight.contains(key)) {
             return; // déjà en cours pour cette cellule : pas de clignotement
@@ -140,7 +221,14 @@ public final class ThumbLoader {
             return;
         }
         imageView.setImageBitmap(null);
-        inFlight.add(key);
+        if (!inFlight.add(key)) {
+            // Déjà en cours pour une autre cellule : s'inscrire en
+            // attente au lieu de rester vide.
+            waiters.computeIfAbsent(key,
+                    k -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(new WeakReference<>(imageView));
+            return;
+        }
         submit(key, () -> {
             try {
                 // Cellule recyclée entre-temps : ne rien décoder hors écran.
@@ -156,6 +244,7 @@ public final class ThumbLoader {
                     if (key.equals(imageView.getTag())) {
                         setBitmap(imageView, result);
                     }
+                    deliverToWaiters(key, result);
                 });
             } finally {
                 inFlight.remove(key);
@@ -174,8 +263,10 @@ public final class ThumbLoader {
     private Bitmap decodeThumbnail(Uri uri, int sizePx) {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                return appContext.getContentResolver()
+                Bitmap thumb = appContext.getContentResolver()
                         .loadThumbnail(uri, new Size(sizePx, sizePx), null);
+                return capBitmap(thumb, Math.max(sizePx * 2, 64),
+                        PerfLogic.NEIGHBOR_MAX_BYTES);
             }
         } catch (Exception | OutOfMemoryError ignored) {
             // Repli sur le décodage manuel échantillonné ci-dessous.
@@ -207,8 +298,17 @@ public final class ThumbLoader {
             File file = diskFile(key);
             if (file == null || !file.exists()) return null;
             Bitmap bitmap;
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
             try (InputStream in = new FileInputStream(file)) {
-                bitmap = BitmapFactory.decodeStream(in);
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = PerfLogic.sampleSizeForCap(
+                    bounds.outWidth, bounds.outHeight, 1,
+                    PerfLogic.NEIGHBOR_MAX_BYTES, 1440);
+            try (InputStream in = new FileInputStream(file)) {
+                bitmap = BitmapFactory.decodeStream(in, null, opts);
             }
             if (bitmap == null) {
                 // Fichier corrompu : le retirer, il sera régénéré.
@@ -297,7 +397,7 @@ public final class ThumbLoader {
                     file.delete();
                 }
             }
-        });
+        }, 1);
     }
 
     /** Réduit le cache mémoire sous pression (onTrimMemory). */
@@ -314,9 +414,24 @@ public final class ThumbLoader {
      * Image nette plein écran (visionneuse, cartes swipe) : échantillonnée
      * pour l'écran, placeholder miniature si déjà en cache, jamais la
      * pleine résolution. Vidéos : poster à la taille demandée.
+     * Deux qualités (0.4.2) : affichée (plafond 12 Mo) et voisine
+     * (~4 Mo, loadSharpNeighbor/preloadSharp) pour que courante +
+     * voisine + poster ne cumulent plus trois pleins écrans.
      */
     public void loadSharp(MediaItem item, ImageView imageView, int targetW, int targetH) {
-        final String key = item.uri + "#sharp@" + targetW + "x" + targetH;
+        loadSharp(item, imageView, targetW, targetH, true);
+    }
+
+    /** Voisine de pager : nette mais plafonnée, promue ensuite. */
+    public void loadSharpNeighbor(MediaItem item, ImageView imageView,
+                                  int targetW, int targetH) {
+        loadSharp(item, imageView, targetW, targetH, false);
+    }
+
+    private void loadSharp(MediaItem item, ImageView imageView,
+                           int targetW, int targetH, boolean fullQuality) {
+        if (item == null || item.uri == null || imageView == null) return;
+        final String key = sharpKey(item.uri, targetW, targetH, fullQuality);
         imageView.setTag(key);
         Bitmap cached = cache.get(key);
         if (cached != null) {
@@ -324,79 +439,151 @@ public final class ThumbLoader {
             return;
         }
         Bitmap placeholder = null;
+        if (fullQuality) {
+            placeholder = cache.get(sharpKey(item.uri, targetW, targetH, false));
+        }
         for (int size : new int[]{720, 420, 360, 180}) {
-            placeholder = cache.get(item.uri + "@" + size);
             if (placeholder != null) break;
+            placeholder = cache.get(item.uri + "@" + size);
         }
         if (placeholder != null) setBitmap(imageView, placeholder);
-        if (!inFlight.add(key)) return; // déjà en cours
+        if (!inFlight.add(key)) {
+            // Préchargement déjà en cours : attendre son résultat au
+            // lieu de rester sur le placeholder (bug 0.4.1).
+            waiters.computeIfAbsent(key,
+                    k -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(new WeakReference<>(imageView));
+            return;
+        }
         submitSharp(key, () -> {
             try {
-                if (!key.equals(imageView.getTag())) return;
-                Bitmap bitmap = decodeSharp(item, targetW, targetH);
+                Bitmap bitmap = decodeSharp(item, targetW, targetH, fullQuality);
                 if (bitmap != null) cache.put(key, bitmap);
                 final Bitmap result = bitmap;
                 mainHandler.post(() -> {
                     if (key.equals(imageView.getTag()) && result != null) {
                         setBitmap(imageView, result);
                     }
+                    deliverToWaiters(key, result);
                 });
+            } catch (Throwable ignored) {
+                // Un décodage ne doit jamais tuer le processus.
+                waiters.remove(key);
             } finally {
                 inFlight.remove(key);
             }
-        });
+        }, fullQuality ? 0 : 1);
     }
 
-    /** Précharge borné : voisins immédiats seulement (appelant responsable). */
+    private static String sharpKey(String uri, int targetW, int targetH,
+                                   boolean fullQuality) {
+        return uri + (fullQuality ? "#sharp@" : "#neighbor@")
+                + targetW + "x" + targetH;
+    }
+
+    /** Précharge borné, qualité voisine : voisins immédiats seulement. */
     public void preloadSharp(MediaItem item, int targetW, int targetH) {
-        final String key = item.uri + "#sharp@" + targetW + "x" + targetH;
+        if (item == null || item.uri == null) return;
+        final String key = sharpKey(item.uri, targetW, targetH, false);
         if (cache.get(key) != null) return;
         if (!inFlight.add(key)) return;
         submitSharp(key, () -> {
             try {
-                Bitmap bitmap = decodeSharp(item, targetW, targetH);
+                Bitmap bitmap = decodeSharp(item, targetW, targetH, false);
                 if (bitmap != null) cache.put(key, bitmap);
+                final Bitmap result = bitmap;
+                mainHandler.post(() -> deliverToWaiters(key, result));
+            } catch (Throwable ignored) {
+                waiters.remove(key);
             } finally {
                 inFlight.remove(key);
             }
-        });
+        }, 1);
     }
 
-    private Bitmap decodeSharp(MediaItem item, int targetW, int targetH) {
+    private Bitmap decodeSharp(MediaItem item, int targetW, int targetH,
+                               boolean fullQuality) {
+        long maxBytes = fullQuality
+                ? PerfLogic.SHARP_MAX_BYTES : PerfLogic.NEIGHBOR_MAX_BYTES;
         Uri uri = Uri.parse(item.uri);
         if (item.isVideo) {
+            int posterW = fullQuality ? targetW : Math.max(1, targetW / 2);
+            int posterH = fullQuality ? targetH : Math.max(1, targetH / 2);
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
-                    return appContext.getContentResolver().loadThumbnail(
-                            uri, new Size(targetW, targetH), null);
+                    Bitmap poster = appContext.getContentResolver().loadThumbnail(
+                            uri, new Size(posterW, posterH), null);
+                    return capBitmap(poster, PerfLogic.MAX_BITMAP_DIMENSION,
+                            maxBytes);
                 }
             } catch (Exception | OutOfMemoryError ignored) {
             }
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(appContext, uri);
-                Bitmap frame = retriever.getFrameAtTime(0,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                if (frame != null && (frame.getWidth() > targetW
-                        || frame.getHeight() > targetH)) {
-                    float ratio = Math.min(
-                            (float) targetW / frame.getWidth(),
-                            (float) targetH / frame.getHeight());
-                    Bitmap scaled = Bitmap.createScaledBitmap(frame,
-                            Math.max(1, Math.round(frame.getWidth() * ratio)),
-                            Math.max(1, Math.round(frame.getHeight() * ratio)),
-                            true);
-                    if (scaled != frame) frame.recycle();
-                    return scaled;
+                Bitmap frame = null;
+                try {
+                    frame = retriever.getFrameAtTime(0,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } catch (Exception | OutOfMemoryError ignored) {
+                    frame = null;
                 }
-                return frame;
+                if (frame == null) {
+                    try {
+                        frame = retriever.getFrameAtTime(-1,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    } catch (Exception | OutOfMemoryError ignored) {
+                        frame = null;
+                    }
+                }
+                return capBitmap(frame, PerfLogic.MAX_BITMAP_DIMENSION, maxBytes);
             } catch (Exception | OutOfMemoryError e) {
                 return null;
             } finally {
                 try { retriever.release(); } catch (Exception ignored) { }
             }
         }
-        return decodeSampled(appContext, item.uri, targetW, targetH, true);
+        return decodeSampled(appContext, item.uri, targetW, targetH, true,
+                maxBytes);
+    }
+
+    /**
+     * Ramène un bitmap déjà décodé (poster vidéo, miniature plateforme)
+     * sous les plafonds dimension/octets, repli moitié sur OOM.
+     */
+    static Bitmap capBitmap(Bitmap bitmap, int maxDimension, long maxBytes) {
+        if (bitmap == null) return null;
+        Bitmap current = bitmap;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            long bytes = (long) current.getWidth() * current.getHeight() * 4L;
+            boolean tooBig = Math.max(current.getWidth(), current.getHeight())
+                    > maxDimension || (maxBytes > 0 && bytes > maxBytes);
+            if (!tooBig) return current;
+            double ratio = Math.min(
+                    (double) maxDimension
+                            / Math.max(current.getWidth(), current.getHeight()),
+                    maxBytes > 0 ? Math.sqrt((double) maxBytes / bytes) : 1.0);
+            if (attempt > 0) ratio = Math.min(ratio, 0.5);
+            int newW = Math.max(1, (int) Math.floor(current.getWidth() * ratio));
+            int newH = Math.max(1, (int) Math.floor(current.getHeight() * ratio));
+            try {
+                Bitmap scaled = Bitmap.createScaledBitmap(current, newW, newH, true);
+                if (scaled != current) current.recycle();
+                current = scaled;
+            } catch (OutOfMemoryError oom) {
+                // Réessayer plus petit au tour suivant.
+                try {
+                    Bitmap scaled = Bitmap.createScaledBitmap(current,
+                            Math.max(1, current.getWidth() / 2),
+                            Math.max(1, current.getHeight() / 2), true);
+                    if (scaled != current) current.recycle();
+                    current = scaled;
+                } catch (OutOfMemoryError oom2) {
+                    return current;
+                }
+            }
+        }
+        return current;
     }
 
     /**
@@ -406,6 +593,16 @@ public final class ThumbLoader {
      */
     public static Bitmap decodeSampled(Context context, String uriString,
                                        int targetW, int targetH, boolean cover) {
+        return decodeSampled(context, uriString, targetW, targetH, cover,
+                cover ? PerfLogic.SHARP_MAX_BYTES : 0);
+    }
+
+    /** Décodage échantillonné avec plafond d'octets explicite (0 = aucun,
+     *  réservé au rendu final éditeur qui a son propre repli). */
+    public static Bitmap decodeSampled(Context context, String uriString,
+                                       int targetW, int targetH, boolean cover,
+                                       long maxBytes) {
+        if (context == null || uriString == null) return null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -417,10 +614,14 @@ public final class ThumbLoader {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
             int sample = cover
                     ? PerfLogic.sharpSampleSize(bounds.outWidth, bounds.outHeight,
-                            targetW, targetH)
-                    : EditLogic.sampleSizeToFit(bounds.outWidth, bounds.outHeight,
-                            Math.max(targetW, targetH));
-            for (int attempt = 0; attempt < 3; attempt++) {
+                            targetW, targetH,
+                            maxBytes > 0 ? maxBytes : PerfLogic.SHARP_MAX_BYTES)
+                    : PerfLogic.sampleSizeForCap(bounds.outWidth,
+                            bounds.outHeight,
+                            EditLogic.sampleSizeToFit(bounds.outWidth,
+                                    bounds.outHeight, Math.max(targetW, targetH)),
+                            maxBytes, cover ? PerfLogic.MAX_BITMAP_DIMENSION : 8192);
+            for (int attempt = 0; attempt < 4; attempt++) {
                 try {
                     BitmapFactory.Options opts = new BitmapFactory.Options();
                     opts.inSampleSize = sample;
@@ -430,13 +631,36 @@ public final class ThumbLoader {
                         if (in == null) return null;
                         bitmap = BitmapFactory.decodeStream(in, null, opts);
                     }
-                    if (bitmap == null) return null;
+                    if (bitmap == null) {
+                        // Format non décodable (HEIC/RAW/corrompu selon
+                        // l'appareil) : miniature plateforme en repli,
+                        // jamais un écran noir ni un crash.
+                        return platformThumbnail(context, uriString,
+                                targetW, targetH, maxBytes);
+                    }
                     return applyExifOrientation(context, uriString, bitmap);
                 } catch (OutOfMemoryError oom) {
-                    sample *= 2; // repli résolution inférieure
+                    sample = PerfLogic.retrySampleSize(sample, 1);
                 }
             }
             return null;
+        } catch (Exception | OutOfMemoryError e) {
+            return platformThumbnail(context, uriString, targetW, targetH,
+                    maxBytes);
+        }
+    }
+
+    /** Miniature plateforme bornée, repli des formats non décodables. */
+    private static Bitmap platformThumbnail(Context context, String uriString,
+                                            int targetW, int targetH,
+                                            long maxBytes) {
+        try {
+            if (Build.VERSION.SDK_INT < 29) return null;
+            Bitmap thumb = context.getContentResolver().loadThumbnail(
+                    Uri.parse(uriString),
+                    new Size(Math.max(1, targetW), Math.max(1, targetH)), null);
+            return capBitmap(thumb, PerfLogic.MAX_BITMAP_DIMENSION,
+                    maxBytes > 0 ? maxBytes : PerfLogic.SHARP_MAX_BYTES);
         } catch (Exception | OutOfMemoryError e) {
             return null;
         }
@@ -485,6 +709,15 @@ public final class ThumbLoader {
             return rotated;
         } catch (Exception | OutOfMemoryError e) {
             return bitmap;
+        }
+    }
+
+    /** Avant la visionneuse : rendre de la mémoire à la photo affichée
+     *  sans jeter tout le cache de grille (disque conservé). */
+    public void trimForViewer() {
+        try {
+            cache.trimToSize(cache.maxSize() / 2);
+        } catch (Exception ignored) {
         }
     }
 

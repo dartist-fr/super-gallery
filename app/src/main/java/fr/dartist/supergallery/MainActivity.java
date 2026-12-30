@@ -143,7 +143,8 @@ public class MainActivity extends Activity {
     // Pagination (0.3.1) : première page immédiate, suivantes au
     // défilement ; métadonnées complètes seulement à la demande
     // (albums, recherche, Super Delete, tris non-date).
-    private boolean fullLoaded = false;
+    private volatile boolean fullLoaded = false;
+    private boolean openingViewer = false;
     private boolean loadingPage = false;
     private boolean hasMorePages = true;
 
@@ -264,6 +265,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        openingViewer = false;
         if (store.appLock() && store.hasPin() && appUnlocked
                 && store.backgroundAt() > 0
                 && System.currentTimeMillis() - store.backgroundAt() > 30_000L) {
@@ -325,7 +327,21 @@ public class MainActivity extends Activity {
 
     /** Ouvre la visionneuse avec un fondu doux (retour idem côté visionneuse). */
     private void openViewer() {
-        startActivity(new Intent(this, ViewerActivity.class));
+        if (openingViewer) return; // double tap : une seule visionneuse
+        int index = PerfLogic.clampIndex(MediaHolder.index,
+                MediaHolder.items.size());
+        if (index < 0) return;
+        MediaHolder.index = index;
+        CrashLog.setContext("visionneuse (ouverture)",
+                MediaHolder.items.get(index));
+        openingViewer = true;
+        try {
+            startActivity(new Intent(this, ViewerActivity.class));
+        } catch (Exception e) {
+            openingViewer = false;
+            toast("Impossible d'ouvrir ce média");
+            return;
+        }
         if (animationsEnabled()) {
             overridePendingTransition(android.R.anim.fade_in,
                     android.R.anim.fade_out);
@@ -1079,7 +1095,8 @@ public class MainActivity extends Activity {
             return;
         }
         MediaHolder.items = new ArrayList<>(context);
-        MediaHolder.index = Math.max(0, indexInContext);
+        MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
+                indexInContext, MediaHolder.items.size()));
         MediaHolder.trashed = trashedContext;
         openViewer();
     }
@@ -2753,25 +2770,34 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.1", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.2", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.1")
-                .setMessage("• Balayage animé dans la visionneuse : "
-                        + "la photo suit le doigt, la voisine entre en "
-                        + "glissant à côté, accrochage doux ou retour "
-                        + "élastique selon la distance et la vitesse.\n"
-                        + "• Zoomé, le doigt déplace d'abord dans la "
-                        + "photo ; au bord, continuer de pousser change "
-                        + "de photo. Vidéos : balayage aussi, pause et "
-                        + "reprise propres.\n"
-                        + "• Ouverture et retour de la visionneuse en "
-                        + "fondu, éditeur en glissement, menu en fondu.\n"
-                        + "• Tout le reste de l'audit 0.4.0 est conservé : "
-                        + "animations, barre centrée, copies vérifiées, "
-                        + "fluidité. Tout reste débloqué, sans publicité.")
+                .setTitle("Nouveautés 0.4.2")
+                .setMessage("• Éditeur vidéo : le crayon sur une vidéo "
+                        + "ouvre maintenant un vrai éditeur — découper "
+                        + "début/fin sur timeline, pivoter, couper le "
+                        + "son, vitesse 0,5× à 2×, extraire une image "
+                        + "en photo, copie enregistrée dans le même "
+                        + "album (original intact).\n"
+                        + "• Retouche photo inspirée de LightCraft "
+                        + "(éditeur uniquement) : panneaux Lumière, "
+                        + "Couleur, Courbe des tons glissable, Mixeur "
+                        + "8 couleurs, Étalonnage 3 zones, Effets, "
+                        + "Détail, Masque radial/linéaire, Préréglages "
+                        + "avec intensité. Avant/après maintenu.\n"
+                        + "• Anti-crash visionneuse : mémoire plafonnée, "
+                        + "voisine plus légère, décodages un par un, "
+                        + "vidéo en erreur = poster + encadré. Journal "
+                        + "des 3 derniers crashs copiable/partageable "
+                        + "(Réglages > À propos).\n"
+                        + "• Limites dites : coupe vidéo à l'image-clé "
+                        + "précédente (sans réencodage), son retiré si "
+                        + "vitesse ≠ 1×, recadrage vidéo et masque "
+                        + "pinceau en vague suivante. Tout débloqué, "
+                        + "sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
         body.addView(news);
@@ -3001,9 +3027,9 @@ public class MainActivity extends Activity {
                         .show()));
         aboutCard.addView(divider());
         String crash = CrashLog.read(this);
-        aboutCard.addView(settingRow(IconView.INFO, "Journal du dernier crash",
+        aboutCard.addView(settingRow(IconView.INFO, "Journal des crashs",
                 crash == null ? "Aucun crash enregistré"
-                        : "Toucher pour voir et copier le journal",
+                        : "Toucher pour voir, copier ou partager le journal",
                 null, true, v -> showCrashLog()));
         if (hasPartialPermission()) {
             aboutCard.addView(divider());
@@ -3045,7 +3071,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(view);
         new NiceDialog.Builder(this)
-                .setTitle("Dernier crash")
+                .setTitle("Journal des crashs")
                 .setView(scroll)
                 .setNegativeButton("Effacer", (d, w) -> {
                     CrashLog.clear(this);
@@ -3063,7 +3089,19 @@ public class MainActivity extends Activity {
                                 .setPositiveButton("OK", null).show();
                     }
                 })
-                .setPositiveButton("Fermer", null)
+                .setPositiveButton("Partager", (d, w) -> {
+                    try {
+                        Intent share = new Intent(Intent.ACTION_SEND);
+                        share.setType("text/plain");
+                        share.putExtra(Intent.EXTRA_SUBJECT,
+                                "Super Gallery — journal de crash");
+                        share.putExtra(Intent.EXTRA_TEXT, crash);
+                        startActivity(Intent.createChooser(share,
+                                "Partager le journal"));
+                    } catch (Exception e) {
+                        toast("Aucune application pour partager le journal");
+                    }
+                })
                 .show();
     }
 
@@ -4200,7 +4238,8 @@ public class MainActivity extends Activity {
                     final int indexInGroup = i;
                     thumbBox.setOnClickListener(v -> {
                         MediaHolder.items = new ArrayList<>(group);
-                        MediaHolder.index = indexInGroup;
+                        MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
+                                indexInGroup, MediaHolder.items.size()));
                         MediaHolder.trashed = false;
                         openViewer();
                     });
@@ -4426,8 +4465,10 @@ public class MainActivity extends Activity {
                     });
                 }
             }
+            // Snapshot : allMedia est mutée par le fil UI (pagination),
+            // l'itérer ici pouvait lever ConcurrentModificationException.
             Set<String> alive = new HashSet<>();
-            for (MediaItem item : allMedia) alive.add(item.uri);
+            for (MediaItem item : snapshot) alive.add(item.uri);
             if (fullLoaded) aiIndex.purge(alive);
             aiIndex.save();
             aiRunning = false;
@@ -4815,7 +4856,8 @@ public class MainActivity extends Activity {
                             toggleVaultSelection(item);
                         } else {
                             MediaHolder.items = new ArrayList<>(items);
-                            MediaHolder.index = position;
+                            MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
+                                position, MediaHolder.items.size()));
                             MediaHolder.trashed = false;
                             expectingVaultReturn = true;
                             openViewer();
@@ -4878,7 +4920,8 @@ public class MainActivity extends Activity {
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
                         MediaHolder.items = new ArrayList<>(items);
-                        MediaHolder.index = position;
+                        MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
+                                position, MediaHolder.items.size()));
                         MediaHolder.trashed = false;
                         expectingVaultReturn = true;
                         openViewer();

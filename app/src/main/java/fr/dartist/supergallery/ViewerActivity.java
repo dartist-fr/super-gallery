@@ -4,7 +4,6 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -61,6 +60,7 @@ public class ViewerActivity extends Activity {
 
     private Store store;
     private boolean resumedOnce = false;
+    private boolean openingEditor = false;
     private Theme theme;
     private VaultStore vault;
     private FrameLayout root;
@@ -143,13 +143,20 @@ public class ViewerActivity extends Activity {
         @Override
         public void run() {
             if (videoView != null && seekBar != null) {
-                int pos = videoView.getCurrentPosition();
-                int dur = videoView.getDuration();
-                if (dur > 0) {
-                    seekBar.setMax(dur);
-                    seekBar.setProgress(pos);
-                    timeView.setText(MediaLogic.formatDuration(pos)
-                            + " / " + MediaLogic.formatDuration(dur));
+                try {
+                    int pos = videoView.getCurrentPosition();
+                    int dur = videoView.getDuration();
+                    if (dur > 0) {
+                        seekBar.setMax(dur);
+                        seekBar.setProgress(PerfLogic.clampSeek(pos, dur));
+                        if (timeView != null) {
+                            timeView.setText(MediaLogic.formatDuration(pos)
+                                    + " / " + MediaLogic.formatDuration(dur));
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Lecteur en cours de libération : ne pas boucler.
+                    return;
                 }
                 handler.postDelayed(this, 500);
             }
@@ -167,6 +174,8 @@ public class ViewerActivity extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
         applyBrightness();
+        CrashLog.setScreen("visionneuse (ouverture)");
+        ThumbLoader.get(this).trimForViewer();
         buildUi();
         buildFilmstrip();
         showCurrent();
@@ -390,8 +399,9 @@ public class ViewerActivity extends Activity {
     // ---- Média courant -----------------------------------------------------------
 
     private MediaItem current() {
-        if (MediaHolder.items.isEmpty()) return null;
-        int index = Math.max(0, Math.min(MediaHolder.index, MediaHolder.items.size() - 1));
+        int index = PerfLogic.clampIndex(MediaHolder.index,
+                MediaHolder.items.size());
+        if (index < 0) return null;
         MediaHolder.index = index;
         return MediaHolder.items.get(index);
     }
@@ -425,6 +435,7 @@ public class ViewerActivity extends Activity {
             finish();
             return;
         }
+        CrashLog.setContext("visionneuse", item);
         updateChrome(item);
         currentPage = createPage(MediaHolder.index, false);
         content.addView(currentPage.root, matchParent());
@@ -471,7 +482,12 @@ public class ViewerActivity extends Activity {
      * n'est créé ni démarré tant que la page n'est pas accrochée.
      */
     private Page createPage(int index, boolean preview) {
+        int safe = PerfLogic.clampIndex(index, MediaHolder.items.size());
+        if (safe < 0) safe = 0;
+        index = safe;
         MediaItem item = MediaHolder.items.get(index);
+        CrashLog.setContext(preview ? "visionneuse (voisine)" : "visionneuse",
+                item);
         Page page = new Page(index, item, preview && item.isVideo);
         if (item.isVideo && preview) {
             FrameLayout layout = new FrameLayout(this);
@@ -479,7 +495,7 @@ public class ViewerActivity extends Activity {
             ImageView poster = new ImageView(this);
             poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
             layout.addView(poster, matchParent());
-            ThumbLoader.get(this).loadSharp(item, poster,
+            ThumbLoader.get(this).loadSharpNeighbor(item, poster,
                     displayWidth(), displayHeight());
             FrameLayout playBox = new FrameLayout(this);
             playBox.setBackground(rounded(0xAA1C1C22, 36));
@@ -503,8 +519,15 @@ public class ViewerActivity extends Activity {
             image.setTapListener(() -> setUiVisible(!uiVisible));
             page.image = image;
             page.root = image;
-            ThumbLoader.get(this).loadSharp(item, image,
-                    displayWidth(), displayHeight());
+            // Voisine plafonnée (~4 Mo), courante nette (~12 Mo) :
+            // jamais deux pleins écrans + poster cumulés (0.4.2).
+            if (preview) {
+                ThumbLoader.get(this).loadSharpNeighbor(item, image,
+                        displayWidth(), displayHeight());
+            } else {
+                ThumbLoader.get(this).loadSharp(item, image,
+                        displayWidth(), displayHeight());
+            }
         }
         return page;
     }
@@ -532,7 +555,7 @@ public class ViewerActivity extends Activity {
             videoPoster.setAlpha(1f);
             // Au-dessus du lecteur, sous les contrôles (dernier enfant).
             videoLayout.addView(videoPoster, 1, matchParent());
-            ThumbLoader.get(this).loadSharp(current(), videoPoster,
+            ThumbLoader.get(this).loadSharpNeighbor(current(), videoPoster,
                     displayWidth(), displayHeight());
         }
     }
@@ -559,8 +582,7 @@ public class ViewerActivity extends Activity {
             freezeVideoPoster();
             if (videoPlaying && videoView != null) {
                 saveVideoPosition();
-                videoView.pause();
-                videoPlaying = false;
+                safePause();
                 updatePlayIcon();
             }
         }
@@ -672,6 +694,13 @@ public class ViewerActivity extends Activity {
                 // Le poster laisse place au vrai lecteur (reprise incluse).
                 showCurrent();
             } else {
+                // Promue : passer de la qualité voisine à la nette,
+                // sans clignotement (placeholder = voisine affichée).
+                if (promoted.image != null) {
+                    ThumbLoader.get(this).loadSharp(promoted.item,
+                            promoted.image, displayWidth(), displayHeight());
+                }
+                CrashLog.setContext("visionneuse", promoted.item);
                 preloadNeighbors(displayWidth(), displayHeight());
             }
             return;
@@ -682,8 +711,12 @@ public class ViewerActivity extends Activity {
         unfreezeVideoPoster();
         if (wasVideoPlayingBeforeDrag && videoView != null
                 && current() != null && current().isVideo) {
-            videoView.start();
-            videoPlaying = true;
+            try {
+                videoView.start();
+                videoPlaying = true;
+            } catch (Exception e) {
+                videoPlaying = false;
+            }
             updatePlayIcon();
         }
         wasVideoPlayingBeforeDrag = false;
@@ -705,8 +738,7 @@ public class ViewerActivity extends Activity {
             freezeVideoPoster();
             if (videoPlaying && videoView != null) {
                 saveVideoPosition();
-                videoView.pause();
-                videoPlaying = false;
+                safePause();
                 updatePlayIcon();
             }
             startSettle(true);
@@ -832,17 +864,37 @@ public class ViewerActivity extends Activity {
     }
 
     private void openEditor() {
+        if (openingEditor) return;
         MediaItem item = current();
         if (item == null) return;
+        openingEditor = true;
         if (item.isVideo) {
-            toast("L'éditeur concerne les photos");
+            CrashLog.setContext("éditeur vidéo (ouverture)", item);
+            try {
+                startActivity(new Intent(this, VideoEditorActivity.class));
+                if (animationsEnabled()) {
+                    overridePendingTransition(android.R.anim.fade_in,
+                            android.R.anim.fade_out);
+                }
+            } catch (Exception e) {
+                openingEditor = false;
+                toast("Impossible d'ouvrir l'éditeur vidéo");
+            }
             return;
         }
         if (MediaHolder.trashed) {
+            openingEditor = false;
             toast("Restaurez d'abord ce média pour le modifier");
             return;
         }
-        startActivity(new Intent(this, EditorActivity.class));
+        CrashLog.setContext("éditeur (ouverture)", item);
+        try {
+            startActivity(new Intent(this, EditorActivity.class));
+        } catch (Exception e) {
+            openingEditor = false;
+            toast("Impossible d'ouvrir l'éditeur");
+            return;
+        }
         if (animationsEnabled()) {
             overridePendingTransition(android.R.anim.fade_in,
                     android.R.anim.fade_out);
@@ -854,8 +906,8 @@ public class ViewerActivity extends Activity {
     private View buildVideoLayout(MediaItem item) {
         FrameLayout layout = new FrameLayout(this);
         layout.setBackgroundColor(Color.BLACK);
-        videoView = new VideoView(this);
-        videoView.setVideoURI(Uri.parse(item.uri));
+        final VideoView player = new VideoView(this);
+        videoView = player;
         FrameLayout.LayoutParams videoParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT);
@@ -869,7 +921,7 @@ public class ViewerActivity extends Activity {
         layout.addView(poster, matchParent());
         videoLayout = layout;
         videoPoster = poster;
-        ThumbLoader.get(this).loadSharp(item, poster,
+        ThumbLoader.get(this).loadSharpNeighbor(item, poster,
                 displayWidth(), displayHeight());
         layout.setOnTouchListener(this::onVideoTouch);
         videoView.setOnTouchListener(this::onVideoTouch);
@@ -896,7 +948,7 @@ public class ViewerActivity extends Activity {
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser && videoView != null) videoView.seekTo(progress);
+                if (fromUser && videoView != null) safeSeek(videoView, progress);
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) { }
@@ -913,7 +965,13 @@ public class ViewerActivity extends Activity {
         layout.addView(controls, controlsParams);
 
         final long resume = store.resumeVideo() ? store.videoPosition(item.uri) : 0;
-        videoView.setOnPreparedListener(mp -> {
+        // Écouteurs AVANT setVideoURI (0.4.2) : une erreur de codec ou
+        // de permission immédiate ne doit pas arriver sans gestionnaire,
+        // et chaque rappel vérifie qu'il concerne encore LE lecteur
+        // affiché (changement rapide photo<->vidéo, retour arrière
+        // pendant la préparation).
+        player.setOnPreparedListener(mp -> {
+            if (videoView != player || isFinishing() || isDestroyed()) return;
             if (poster.getParent() != null) {
                 if (animationsEnabled()) {
                     poster.animate().alpha(0f).setDuration(180)
@@ -923,38 +981,68 @@ public class ViewerActivity extends Activity {
                     layout.removeView(poster);
                 }
             }
-            if (resume > 0 && resume < mp.getDuration() - 2000) {
-                videoView.seekTo((int) resume);
-                toast("Reprise à " + MediaLogic.formatDuration(resume));
-            }
-            if (store.autoplayVideo()) {
-                videoView.start();
-                videoPlaying = true;
-            } else {
+            try {
+                int duration = mp.getDuration();
+                if (resume > 0 && duration > 0 && resume < duration - 2000) {
+                    safeSeek(player, PerfLogic.clampSeek(resume, duration));
+                    toast("Reprise à " + MediaLogic.formatDuration(resume));
+                }
+                if (store.autoplayVideo()) {
+                    player.start();
+                    videoPlaying = true;
+                } else {
+                    videoPlaying = false;
+                }
+            } catch (Exception e) {
                 videoPlaying = false;
             }
             updatePlayIcon();
             handler.removeCallbacks(seekUpdater);
             handler.post(seekUpdater);
         });
-        videoView.setOnCompletionListener(mp -> {
+        player.setOnCompletionListener(mp -> {
+            if (videoView != player) return;
             store.setVideoPosition(item.uri, 0);
-            if (store.repeatVideo()) {
-                videoView.seekTo(0);
-                videoView.start();
-                videoPlaying = true;
-            } else {
+            try {
+                if (store.repeatVideo()) {
+                    safeSeek(player, 0);
+                    player.start();
+                    videoPlaying = true;
+                } else {
+                    videoPlaying = false;
+                }
+            } catch (Exception e) {
                 videoPlaying = false;
             }
             updatePlayIcon();
         });
-        videoView.setOnErrorListener((mp, what, extra) -> {
-            layout.removeView(poster);
-            videoPlaying = false;
-            updatePlayIcon();
-            toast("Impossible de lire cette vidéo");
+        player.setOnErrorListener((mp, what, extra) -> {
+            // Codec non supporté, fichier corrompu/disparu : poster
+            // conservé + encadré, jamais de crash ni d'écran noir.
+            if (videoView == player) {
+                handler.removeCallbacks(seekUpdater);
+                videoPlaying = false;
+                updatePlayIcon();
+                if (poster.getParent() == null) {
+                    poster.setAlpha(1f);
+                    layout.addView(poster, 1, matchParent());
+                    ThumbLoader.get(this).loadSharpNeighbor(item, poster,
+                            displayWidth(), displayHeight());
+                }
+                if (!isFinishing() && !isDestroyed()) {
+                    toast("Impossible de lire cette vidéo");
+                }
+            }
             return true;
         });
+        try {
+            player.setVideoURI(Uri.parse(item.uri));
+        } catch (Exception e) {
+            videoPlaying = false;
+            if (!isFinishing() && !isDestroyed()) {
+                toast("Impossible de lire cette vidéo");
+            }
+        }
         return layout;
     }
 
@@ -1031,15 +1119,37 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private void safeSeek(VideoView player, int positionMs) {
+        try {
+            int duration = player.getDuration();
+            player.seekTo(PerfLogic.clampSeek(positionMs,
+                    duration > 0 ? duration : positionMs));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void safePause() {
+        try {
+            if (videoView != null && videoView.isPlaying()) videoView.pause();
+        } catch (Exception ignored) {
+        }
+        videoPlaying = false;
+    }
+
     private void togglePlay() {
         if (videoView == null) return;
-        if (videoPlaying) {
-            videoView.pause();
+        try {
+            if (videoPlaying) {
+                videoView.pause();
+                videoPlaying = false;
+                saveVideoPosition();
+            } else {
+                videoView.start();
+                videoPlaying = true;
+            }
+        } catch (Exception e) {
             videoPlaying = false;
-            saveVideoPosition();
-        } else {
-            videoView.start();
-            videoPlaying = true;
+            toast("Impossible de lire cette vidéo");
         }
         updatePlayIcon();
     }
@@ -1047,12 +1157,15 @@ public class ViewerActivity extends Activity {
     private void saveVideoPosition() {
         MediaItem item = current();
         if (item != null && item.isVideo && videoView != null) {
-            int pos = videoView.getCurrentPosition();
-            int dur = videoView.getDuration();
-            if (dur > 0 && pos > 0 && pos < dur - 2000) {
-                store.setVideoPosition(item.uri, pos);
-            } else if (dur > 0) {
-                store.setVideoPosition(item.uri, 0);
+            try {
+                int pos = videoView.getCurrentPosition();
+                int dur = videoView.getDuration();
+                if (dur > 0 && pos > 0 && pos < dur - 2000) {
+                    store.setVideoPosition(item.uri, pos);
+                } else if (dur > 0) {
+                    store.setVideoPosition(item.uri, 0);
+                }
+            } catch (Exception ignored) {
             }
         }
     }
@@ -1061,11 +1174,18 @@ public class ViewerActivity extends Activity {
         handler.removeCallbacks(seekUpdater);
         videoLayout = null;
         videoPoster = null;
-        if (videoView != null) {
-            videoView.stopPlayback();
-            videoView = null;
-        }
+        VideoView player = videoView;
+        videoView = null; // les rappels tardifs se reconnaissent périmés
         videoPlaying = false;
+        if (player != null) {
+            try {
+                player.setOnPreparedListener(null);
+                player.setOnCompletionListener(null);
+                player.setOnErrorListener(null);
+                player.stopPlayback();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     // ---- Menu ⋮ -------------------------------------------------------------------
@@ -1196,7 +1316,7 @@ public class ViewerActivity extends Activity {
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(intent);
                 return;
-            } catch (ActivityNotFoundException ignored) {
+            } catch (Exception ignored) {
             }
         }
         toast("Google Lens n'est pas installé sur cet appareil");
@@ -1219,33 +1339,49 @@ public class ViewerActivity extends Activity {
                         "Remplacer l'original"}, (dialog, which) -> {
                     boolean replace = which == 1;
                     new Thread(() -> {
-                        android.graphics.Bitmap full = ThumbLoader.decodeSampled(
-                                this, item.uri, 8000, 8000, false);
-                        String message;
+                        // Plafonds décroissants (0.4.2) : avant, une
+                        // photo 12 MP décodée pleine taille + sa copie
+                        // pivotée = ~96 Mo, OOM non rattrapé = crash.
+                        String message = "Impossible de relire cette photo";
                         boolean ok = false;
-                        if (full == null) {
-                            message = "Impossible de relire cette photo";
-                        } else {
-                            android.graphics.Matrix matrix =
-                                    new android.graphics.Matrix();
-                            matrix.postRotate(90);
-                            android.graphics.Bitmap rotated =
-                                    android.graphics.Bitmap.createBitmap(full, 0, 0,
-                                            full.getWidth(), full.getHeight(),
-                                            matrix, true);
-                            if (replace && !vault.isVaultItem(item)) {
-                                ok = MediaOps.replaceOriginal(this, item, rotated);
-                                message = ok ? "Photo pivotée"
-                                        : "Android a refusé d'écraser l'original";
-                            } else {
-                                Uri created = MediaOps.saveEditedCopy(this, item,
-                                        rotated, EditLogic.rotatedName(item.name));
-                                ok = created != null;
-                                message = ok ? "Copie pivotée enregistrée"
-                                        : "Échec de l'enregistrement";
+                        long[] caps = {32_000_000L, 16_000_000L, 8_000_000L};
+                        for (long cap : caps) {
+                            android.graphics.Bitmap full = null;
+                            android.graphics.Bitmap rotated = null;
+                            try {
+                                full = ThumbLoader.decodeSampled(
+                                        this, item.uri, 8000, 8000, false, cap);
+                                if (full == null) break;
+                                android.graphics.Matrix matrix =
+                                        new android.graphics.Matrix();
+                                matrix.postRotate(90);
+                                rotated = android.graphics.Bitmap.createBitmap(
+                                        full, 0, 0, full.getWidth(),
+                                        full.getHeight(), matrix, true);
+                                if (replace && !vault.isVaultItem(item)) {
+                                    ok = MediaOps.replaceOriginal(this, item, rotated);
+                                    message = ok ? "Photo pivotée"
+                                            : "Android a refusé d'écraser l'original";
+                                } else {
+                                    Uri created = MediaOps.saveEditedCopy(this, item,
+                                            rotated, EditLogic.rotatedName(item.name));
+                                    ok = created != null;
+                                    message = ok ? "Copie pivotée enregistrée"
+                                            : "Échec de l'enregistrement";
+                                }
+                                break;
+                            } catch (OutOfMemoryError oom) {
+                                message = "Photo trop grande pour pivoter ici";
+                                // Réessayer au plafond inférieur.
+                            } catch (Exception e) {
+                                message = "Échec de l'enregistrement";
+                                break;
+                            } finally {
+                                if (rotated != null && rotated != full) {
+                                    rotated.recycle();
+                                }
+                                if (full != null) full.recycle();
                             }
-                            rotated.recycle();
-                            full.recycle();
                         }
                         final String result = message;
                         final boolean success = ok;
@@ -1309,7 +1445,7 @@ public class ViewerActivity extends Activity {
             intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(intent, "Fond d'écran ou contact"));
-        } catch (ActivityNotFoundException e) {
+        } catch (Exception e) {
             toast("Aucune application pour définir un fond d'écran");
         }
     }
@@ -1325,7 +1461,7 @@ public class ViewerActivity extends Activity {
             intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(intent, "Ouvrir avec"));
-        } catch (ActivityNotFoundException e) {
+        } catch (Exception e) {
             toast("Aucune application pour ouvrir ce média");
         }
     }
@@ -1547,7 +1683,7 @@ public class ViewerActivity extends Activity {
                     EditLogic.formatExposure(exposure),
                     iso > 0 ? "ISO " + iso : null
             };
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             return null;
         }
     }
@@ -1829,6 +1965,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        openingEditor = false;
         if (store.appLock() && store.hasPin()
                 && store.backgroundAt() > 0
                 && System.currentTimeMillis() - store.backgroundAt() > 30_000L
@@ -1850,14 +1987,32 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (pageAnimator != null) pageAnimator.end();
+        // Ne pas end() l'animation : cela déclenchait finishSettle,
+        // donc reconstruction d'écran et redémarrage vidéo en pleine
+        // pause (0.4.2). Annuler proprement et recentrer.
+        if (pageAnimator != null) {
+            pageAnimator.removeAllListeners();
+            pageAnimator.removeAllUpdateListeners();
+            pageAnimator.cancel();
+            pageAnimator = null;
+        }
+        pageAnimating = false;
+        pageDragging = false;
+        removeNeighborPage();
+        pageOffset = 0f;
+        if (currentPage != null) currentPage.root.setTranslationX(0f);
         store.setBackgroundAt(System.currentTimeMillis());
         saveVideoPosition();
         if (videoView != null && videoPlaying) {
-            videoView.pause();
-            videoPlaying = false;
+            safePause();
             updatePlayIcon();
         }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        ThumbLoader.get(this).trimMemory(level);
     }
 
     @Override
