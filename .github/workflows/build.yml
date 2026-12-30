@@ -35,6 +35,7 @@ jobs:
             app/src/main/java/fr/dartist/supergallery/EditLogic.java \
             app/src/main/java/fr/dartist/supergallery/PerfLogic.java \
             app/src/main/java/fr/dartist/supergallery/PagerLogic.java \
+            app/src/main/java/fr/dartist/supergallery/SelectionLogic.java \
             app/src/main/java/fr/dartist/supergallery/FeedbackLogic.java \
             app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
             app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
@@ -51,5 +52,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Super-Gallery-APK
-          path: build/Super-Gallery-0_4_2.apk
+          path: build/Super-Gallery-0_4_3.apk
           if-no-files-found: error
