@@ -4,8 +4,18 @@
 directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
 **0.3.0** cartes de tri nettes à fond flouté, visionneuse et éditeur
 complets, coffre privé réel, IA locale v1, écrans de scan et
-vérification de suppression comme la vidéo de référence. Tout est
+vérification de suppression comme la vidéo de référence, **0.3.1**
+fluidité/stabilité (chargement paginé au défilement, caches
+miniatures, visionneuse fenêtrée, journal de crash local). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.3.1
+
+- Pagination MediaStore (240/page, LIMIT/OFFSET), miniatures
+  visibles seulement, cache disque, file de décodage bornée.
+- Bande de miniatures visionneuse fenêtrée (81 max), plein écran
+  échantillonné, préchargement voisins immédiats / 2 cartes swipe.
+- Journal du dernier crash local copiable depuis les réglages.
 
 ## Fait en 0.3.0
 

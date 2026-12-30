@@ -5,7 +5,7 @@
 #
 # Prérequis : JDK 17 (JAVA_HOME) et SDK Android (ANDROID_HOME ou
 # ANDROID_SDK_ROOT) avec une plateforme et des build-tools récents.
-# Produit : build/Super-Gallery-0_3_0.apk
+# Produit : build/Super-Gallery-0_3_1.apk
 #
 # Signature : clé stable conservée HORS du dépôt pour que chaque version
 # s'installe par-dessus la précédente. Emplacement choisi par
@@ -16,12 +16,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="0.3.0"
-VERSION_CODE=4
+VERSION_NAME="0.3.1"
+VERSION_CODE=5
 MIN_SDK=26
 TARGET_SDK=35
 PACKAGE="fr.dartist.supergallery"
-APK_NAME="Super-Gallery-0_3_0.apk"
+APK_NAME="Super-Gallery-0_3_1.apk"
 
 JAVA_HOME="${JAVA_HOME:?Définis JAVA_HOME vers un JDK 17}"
 export PATH="$JAVA_HOME/bin:$PATH"

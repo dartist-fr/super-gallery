@@ -9,12 +9,30 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.3.1 — fluidité et stabilité
+
+- **Chargement au fur et à mesure** : première page de 240 médias
+  affichée tout de suite, pages suivantes chargées en approchant du
+  bas du défilement (une page d'avance maximum). Les métadonnées
+  complètes ne sont chargées qu'à la demande (albums, recherche,
+  Super Delete, tris nom/taille) — jamais les bitmaps hors écran.
+- **Miniatures** : cache mémoire + cache disque persistant, décodage à
+  la taille de la cellule, tâches abandonnées dès qu'une cellule sort
+  de l'écran, file bornée. Principes inspirés de ReFra (galerie
+  Android open source, Apache-2.0), réimplémentés en Java framework.
+- **Visionneuse sans crash** : bande de miniatures fenêtrée (81 vues
+  maximum au lieu d'une par média), photo plein écran échantillonnée
+  pour l'écran (12 Mo au lieu de 48 Mo pour du 12 MP), voisins
+  immédiats seulement, repli automatique si la mémoire manque.
+- **Journal du dernier crash** local, consultable et copiable dans
+  Réglages > À propos, aucun envoi automatique.
+
 ## Version 0.3.0 — visionneuse, éditeur, coffre et IA locale
 
 - **Cartes de tri nettes** : fond flouté de la même image et photo nette
   au centre, décodée à la résolution de l'écran (plus de miniature de
   grille étirée, cause du flou des captures d'écran en 0.2.0).
-  Préchargement des 3 prochaines cartes, poster vidéo net.
+  Préchargement des 2 prochaines cartes, poster vidéo net.
 - **Visionneuse** comme les captures : fond noir, date et heure locale,
   bande de miniatures défilante, pilule cœur / crayon / œil barré /
   partage / corbeille, tap pour masquer l'interface, plein écran
@@ -176,7 +194,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_3_0.apk
+# -> build/Super-Gallery-0_3_1.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
