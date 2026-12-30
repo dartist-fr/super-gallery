@@ -9,6 +9,36 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.3 — sélection multiple comme la capture
+
+Retour sur l'appareil avec capture de la référence : la sélection
+multiple est refaite à l'identique, en français, réimplémentation
+originale.
+
+- **Cercle de jour** : à droite de chaque en-tête de jour de Photos,
+  un grand cercle gris vide ; toucher sélectionne tout le jour
+  chargé/affiché, le cercle devient violet plein à coche blanche,
+  retoucher désélectionne tout le jour. Jour partiellement
+  sélectionné = cercle vide, comme la capture. En pagination
+  partielle, seuls les médias déjà chargés du jour sont touchés —
+  rien n'est sélectionné en secret dans les pages non chargées.
+- **Cellules** : voile violet translucide sur toute la miniature et
+  rond blanc à coche violette en haut à droite ; rien sur les
+  cellules non sélectionnées. Fondu doux au changement d'état.
+- **Panneau bas flottant** : grande carte sombre très arrondie
+  au-dessus de la barre gestuelle, « Sélectionnés N » et ✕ en haut,
+  puis Partager, Masquer (coffre), Favori, Copier, Déplacer,
+  Supprimer en icône + libellé. Il remplace la navigation basse
+  pendant la sélection et apparaît en montée + fondu. Même panneau
+  dans les albums ouverts, les favoris, les vidéos, la recherche et
+  le coffre (Restaurer / Supprimer) ; la corbeille garde Partager,
+  Restaurer, Favori, Copier, Déplacer, Supprimer définitivement.
+  La création d'album par sélection garde son bouton « Créer ».
+- **Gestes** : appui long puis taps, appui long puis glisser pour
+  sélectionner/désélectionner toute une plage, retour arrière ou ✕
+  pour sortir. Compteur toujours égal au nombre réellement
+  sélectionné. Animations désactivées Android respectées.
+
 ## Version 0.4.2 — éditeur vidéo, retouche type LightCraft, anti-crash
 
 Retours sur l'appareil : crashs signalés à l'ouverture (puis
@@ -317,7 +347,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_4_2.apk
+# -> build/Super-Gallery-0_4_3.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`

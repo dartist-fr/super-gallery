@@ -1,11 +1,13 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
 corrections appliquées en 0.4.0, puis balayage animé de la visionneuse
 en 0.4.1 (retour utilisateur : aucune animation de droite à gauche sur
 une photo), puis durcissement anti-crash en 0.4.2 (retour appareil :
-crashs encore à l'ouverture de photos et de vidéos). Code et assets
+crashs encore à l'ouverture de photos et de vidéos), puis sélection
+multiple refaite en 0.4.3 d'après une capture de la référence
+(cercle de jour, voile + coche, panneau bas flottant). Code et assets
 originaux, interface en
 français, tout débloqué sans publicité ni écran « Pro ».
 
@@ -177,6 +179,27 @@ poster + encadré, libération systématique, gardes index/URI,
 journal des 3 derniers crashs avec contexte (sans nom de fichier)
 copiable et partageable. Reste à confirmer sur l'appareil ; si un
 crash subsiste, le journal dira l'écran, le média et la pile.
+
+## Ajouté en 0.4.3 : sélection multiple comme la capture
+
+Capture de référence envoyée par l'utilisateur : grille Photos par
+jour en sélection, cercle de jour gris vide ou violet plein à coche
+blanche à droite de l'en-tête, voile violet + rond blanc à coche sur
+les cellules, panneau bas flottant « Selected 3 » avec six actions.
+Reproduit en français (« Sélectionnés N », Partager, Masquer,
+Favori, Copier, Déplacer, Supprimer), réimplémentation originale :
+cercle de jour sur les médias chargés/affichés uniquement (en
+pagination partielle, les pages non chargées ne sont pas
+sélectionnées en secret ; un jour qui continue sur la page suivante
+redevient partiel, donc cercle vide, après chargement), partiel =
+cercle vide comme la capture, panneau remplaçant la navigation,
+même panneau dans albums ouverts/favoris/vidéos/recherche, actions
+adaptées corbeille (Restaurer + suppression définitive) et coffre
+(Restaurer/Supprimer), appui long + glisser en plage, retour arrière
+et ✕, animations douces respectant le réglage Android. Logique
+SelectionLogic testée sur JVM. Reste à confirmer sur l'appareil :
+rendu exact du panneau, geste de glisser en plage au doigt, cercle
+de jour sur un jour à cheval sur deux pages.
 
 ## Limites restantes assumées
 

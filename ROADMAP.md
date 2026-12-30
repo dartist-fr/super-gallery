@@ -16,8 +16,27 @@ balayage animé suivi au doigt dans la visionneuse (pager, accrochage
 ou retour élastique, vidéos comprises), **0.4.2** éditeur vidéo (coupe/pivoter/son/vitesse/extraction,
 copie même album sans réencodage), retouche photo en panneaux
 inspirée LightCraft (courbe, mixeur 8 couleurs, étalonnage, masques
-radial/linéaire, préréglages) et anti-crash visionneuse. Tout est débloqué, sans
+radial/linéaire, préréglages) et anti-crash visionneuse, **0.4.3**
+sélection multiple comme la capture (cercle de jour, voile + coche
+blanche, panneau bas flottant, glisser en plage). Tout est débloqué, sans
 publicité ni badge « Pro ».
+
+## Fait en 0.4.3
+
+- Sélection multiple refaite d'après la capture de référence, en
+  français : cercle de jour gris vide / violet plein à coche blanche
+  (partiel = vide), sélection du jour chargé uniquement en
+  pagination partielle, voile violet + rond blanc à coche violette.
+- Panneau bas flottant « Sélectionnés N » + ✕, actions icône +
+  libellé Partager/Masquer/Favori/Copier/Déplacer/Supprimer,
+  navigation basse masquée pendant la sélection, apparition
+  montée + fondu. Même panneau albums ouverts/favoris/vidéos/
+  recherche ; corbeille et coffre en actions adaptées
+  (Restaurer/Supprimer), création d'album par sélection conservée.
+- Appui long + taps, appui long + glisser en plage
+  (sélection/désélection selon la première cellule), retour arrière
+  et ✕ sortent de la sélection, compteur exact, logique
+  SelectionLogic testée sur JVM.
 
 ## Fait en 0.4.2
 
