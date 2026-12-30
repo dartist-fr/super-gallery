@@ -3,6 +3,7 @@ import fr.dartist.supergallery.EditLogic;
 import fr.dartist.supergallery.MediaItem;
 import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
+import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 
 import java.util.ArrayList;
@@ -16,7 +17,8 @@ import java.util.List;
  *       app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
  *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/EditLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/EditLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/PerfLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -308,6 +310,34 @@ public class MediaLogicTest {
                 "nom de copie éditée");
         check("photo (pivoté).jpg".equals(EditLogic.rotatedName("photo.png")),
                 "nom de copie pivotée");
+
+        // Chargement paresseux (0.3.1).
+        check(PerfLogic.PAGE_SIZE == 240, "page de 240 médias");
+        check(PerfLogic.shouldLoadNextPage(90, 100, false, true),
+                "page suivante à l'approche du bas");
+        check(!PerfLogic.shouldLoadNextPage(10, 100, false, true),
+                "pas de page suivante en haut");
+        check(!PerfLogic.shouldLoadNextPage(99, 100, true, true),
+                "pas de doublon pendant un chargement");
+        check(!PerfLogic.shouldLoadNextPage(99, 100, false, false),
+                "plus de page à charger");
+        int[] window = PerfLogic.filmstripWindow(5000, 11056);
+        check(window[1] - window[0] == 81, "bande miniatures fenêtrée à 81");
+        check(PerfLogic.filmstripWindow(0, 11056)[0] == 0, "fenêtre début");
+        check(PerfLogic.filmstripWindow(11055, 11056)[1] == 11056,
+                "fenêtre fin");
+        check(PerfLogic.filmstripCovers(4960, 5041, 5000, 11056),
+                "fenêtre couvre avec marge");
+        check(!PerfLogic.filmstripCovers(4960, 5041, 5038, 11056),
+                "recentrage près du bord");
+        int sharp = PerfLogic.sharpSampleSize(3000, 4000, 1080, 2400);
+        check(sharp == 2, "12 MP plein écran échantillonné x2");
+        check(PerfLogic.decodedBytes(3000, 4000, sharp) == 12_000_000L,
+                "12 Mo décodés au lieu de 48");
+        check(PerfLogic.decodedBytes(3000, 4000, 1) == 48_000_000L,
+                "pleine résolution 48 Mo (avant)");
+        check(PerfLogic.sharpSampleSize(1080, 2400, 1080, 2400) == 1,
+                "capture d'écran à taille écran non réduite");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
