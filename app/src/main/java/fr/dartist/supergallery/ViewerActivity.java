@@ -87,6 +87,12 @@ public class ViewerActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean videoPlaying = false;
     private boolean pendingMoveOriginal = false;
+    // Média visé par l'opération système en cours (corbeille/déplacement) :
+    // le callback retire CELUI-CI, pas le média affiché entre-temps.
+    private String pendingTrashUri = null;
+    // Média du lecteur vidéo : la position se sauvegarde sous SON uri,
+    // même si l'index a déjà basculé vers la voisine.
+    private MediaItem videoItem = null;
     private boolean uiVisible = true;
     private boolean immersive = false;
     // Pager suivi au doigt (0.4.1).
@@ -106,7 +112,7 @@ public class ViewerActivity extends Activity {
     private VelocityTracker videoVelocityTracker;
 
     private static final class Page {
-        final int index;
+        int index; // réaligné si un média avant lui est retiré
         final MediaItem item;
         final boolean videoPreview;
         View root;
@@ -562,15 +568,17 @@ public class ViewerActivity extends Activity {
 
     private void unfreezeVideoPoster() {
         if (videoPoster == null || videoPoster.getParent() == null) return;
+        // Captures locales : l'animation ne doit pas retirer le poster
+        // d'une autre vidéo affichée entre-temps.
+        final FrameLayout layout = videoLayout;
+        final ImageView poster = videoPoster;
         if (animationsEnabled()) {
-            videoPoster.animate().alpha(0f).setDuration(160)
+            poster.animate().alpha(0f).setDuration(160)
                     .withEndAction(() -> {
-                        if (videoLayout != null) {
-                            videoLayout.removeView(videoPoster);
-                        }
+                        if (layout != null) layout.removeView(poster);
                     }).start();
-        } else if (videoLayout != null) {
-            videoLayout.removeView(videoPoster);
+        } else if (layout != null) {
+            layout.removeView(poster);
         }
     }
 
@@ -868,6 +876,18 @@ public class ViewerActivity extends Activity {
         MediaItem item = current();
         if (item == null) return;
         openingEditor = true;
+        if (MediaHolder.trashed) {
+            openingEditor = false;
+            toast("Restaurez d'abord ce média pour le modifier");
+            return;
+        }
+        if (vault.isVaultItem(item)) {
+            // Sinon l'export vidéo réapparaîtrait dans la galerie,
+            // contournant le coffre.
+            openingEditor = false;
+            toast("Restaurez d'abord ce média hors du coffre pour le modifier");
+            return;
+        }
         if (item.isVideo) {
             CrashLog.setContext("éditeur vidéo (ouverture)", item);
             try {
@@ -880,11 +900,6 @@ public class ViewerActivity extends Activity {
                 openingEditor = false;
                 toast("Impossible d'ouvrir l'éditeur vidéo");
             }
-            return;
-        }
-        if (MediaHolder.trashed) {
-            openingEditor = false;
-            toast("Restaurez d'abord ce média pour le modifier");
             return;
         }
         CrashLog.setContext("éditeur (ouverture)", item);
@@ -908,6 +923,7 @@ public class ViewerActivity extends Activity {
         layout.setBackgroundColor(Color.BLACK);
         final VideoView player = new VideoView(this);
         videoView = player;
+        videoItem = item;
         FrameLayout.LayoutParams videoParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT);
@@ -1155,7 +1171,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void saveVideoPosition() {
-        MediaItem item = current();
+        MediaItem item = videoItem != null ? videoItem : current();
         if (item != null && item.isVideo && videoView != null) {
             try {
                 int pos = videoView.getCurrentPosition();
@@ -1176,6 +1192,7 @@ public class ViewerActivity extends Activity {
         videoPoster = null;
         VideoView player = videoView;
         videoView = null; // les rappels tardifs se reconnaissent périmés
+        videoItem = null;
         videoPlaying = false;
         if (player != null) {
             try {
@@ -1706,7 +1723,7 @@ public class ViewerActivity extends Activity {
                                     toast(ok ? "Restauré dans la galerie"
                                             : "Restauration impossible, "
                                             + "l'élément reste au coffre");
-                                    if (ok) removeCurrentAndContinue();
+                                    if (ok) removeUriAndContinue(item.uri);
                                 });
                             }).start())
                     .show();
@@ -1736,6 +1753,7 @@ public class ViewerActivity extends Activity {
                 }
                 pendingVaultCopy = copy;
                 pendingVaultOriginal = item;
+                pendingTrashUri = item.uri;
                 boolean requested = Build.VERSION.SDK_INT >= 30
                         && MediaOps.requestTrash(this,
                         Collections.singletonList(item), true, REQ_VAULT_TRASH);
@@ -1747,7 +1765,7 @@ public class ViewerActivity extends Activity {
                         pendingVaultCopy = null;
                         pendingVaultOriginal = null;
                         toast("Mis au coffre");
-                        removeCurrentAndContinue();
+                        removeUriAndContinue(item.uri);
                     } else {
                         vault.remove(copy);
                         pendingVaultCopy = null;
@@ -1774,7 +1792,7 @@ public class ViewerActivity extends Activity {
                     .setPositiveButton("Supprimer", (dialog, which) -> {
                         boolean ok = vault.remove(item);
                         toast(ok ? "Supprimé du coffre" : "Suppression impossible");
-                        if (ok) removeCurrentAndContinue();
+                        if (ok) removeUriAndContinue(item.uri);
                     })
                     .show();
             return;
@@ -1786,6 +1804,7 @@ public class ViewerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) {
             // Dialogue système « Autoriser … à placer cette photo dans
             // la corbeille ? » Refuser/Autoriser, comme la vidéo.
+            pendingTrashUri = item.uri;
             if (!MediaOps.requestTrash(this,
                     Collections.singletonList(item), true, REQ_TRASH)) {
                 toast("Corbeille indisponible");
@@ -1828,6 +1847,7 @@ public class ViewerActivity extends Activity {
                                             return;
                                         }
                                         pendingMoveOriginal = true;
+                                        pendingTrashUri = item.uri;
                                         boolean requested = Build.VERSION.SDK_INT >= 30
                                                 && MediaOps.requestTrash(this,
                                                 Collections.singletonList(item),
@@ -1841,7 +1861,7 @@ public class ViewerActivity extends Activity {
                                                     ? "Déplacé dans " + target.name
                                                     : "Copié, mais l'original n'a pas "
                                                     + "pu être retiré");
-                                            if (deleted > 0) removeCurrentAndContinue();
+                                            if (deleted > 0) removeUriAndContinue(item.uri);
                                         }
                                     });
                         })
@@ -1856,12 +1876,13 @@ public class ViewerActivity extends Activity {
                 .setMessage("« " + item.name + " » sera effacé pour de bon.")
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Supprimer", (dialog, which) -> {
+                    pendingTrashUri = item.uri;
                     if (!MediaOps.requestDelete(this,
                             Collections.singletonList(item), REQ_DELETE)) {
                         int deleted = MediaOps.deleteDirect(this,
                                 Collections.singletonList(item));
                         toast(deleted > 0 ? "Supprimé" : "Suppression impossible");
-                        if (deleted > 0) removeCurrentAndContinue();
+                        if (deleted > 0) removeUriAndContinue(item.uri);
                     }
                 })
                 .show();
@@ -1878,12 +1899,14 @@ public class ViewerActivity extends Activity {
                             Collections.singletonList(item));
                     toast(deleted > 0 ? "Supprimé"
                             : "Suppression impossible (média protégé)");
-                    if (deleted > 0) removeCurrentAndContinue();
+                    if (deleted > 0) removeUriAndContinue(item.uri);
                 })
                 .show();
     }
 
     private void removeUriAndContinue(String uri) {
+        boolean removedDisplayed = currentPage != null
+                && currentPage.item.uri.equals(uri);
         for (int i = 0; i < MediaHolder.items.size(); i++) {
             if (MediaHolder.items.get(i).uri.equals(uri)) {
                 MediaHolder.items.remove(i);
@@ -1895,8 +1918,17 @@ public class ViewerActivity extends Activity {
             MediaHolder.index = Math.max(0, MediaHolder.items.size() - 1);
         }
         buildFilmstrip();
-        if (MediaHolder.items.isEmpty()) finish();
-        else showCurrent();
+        if (MediaHolder.items.isEmpty()) {
+            finish();
+        } else if (removedDisplayed || currentPage == null
+                || currentPage.index != MediaHolder.index) {
+            showCurrent();
+        } else {
+            // Média retiré ailleurs dans la liste : l'écran affiché
+            // (et une éventuelle vidéo en lecture) ne bouge pas.
+            currentPage.index = MediaHolder.index;
+            updateChrome(current());
+        }
     }
 
     private void removeCurrentAndContinue() {
@@ -1922,9 +1954,13 @@ public class ViewerActivity extends Activity {
         if (requestCode == REQ_VAULT_TRASH) {
             if (resultCode == RESULT_OK) {
                 toast("Mis au coffre");
+                String uri = pendingVaultOriginal != null
+                        ? pendingVaultOriginal.uri : pendingTrashUri;
                 pendingVaultCopy = null;
                 pendingVaultOriginal = null;
-                removeCurrentAndContinue();
+                pendingTrashUri = null;
+                if (uri != null) removeUriAndContinue(uri);
+                else removeCurrentAndContinue();
             } else {
                 // Refus : on annule la copie, l'original n'a pas bougé.
                 if (pendingVaultCopy != null) {
@@ -1941,9 +1977,13 @@ public class ViewerActivity extends Activity {
             if (resultCode == RESULT_OK) {
                 toast(pendingMoveOriginal ? "Déplacé" : "Fait");
                 pendingMoveOriginal = false;
-                removeCurrentAndContinue();
+                String uri = pendingTrashUri;
+                pendingTrashUri = null;
+                if (uri != null) removeUriAndContinue(uri);
+                else removeCurrentAndContinue();
             } else {
                 pendingMoveOriginal = false;
+                pendingTrashUri = null;
                 toast("Opération annulée");
             }
         }
@@ -1979,7 +2019,14 @@ public class ViewerActivity extends Activity {
             resumedOnce = true;
             return;
         }
-        if (content != null && current() != null && !current().isVideo) {
+        MediaItem cur = current();
+        if (content != null && cur != null
+                && (!cur.isVideo || currentPage == null
+                || currentPage.index != MediaHolder.index
+                || videoView == null)) {
+            // Photo : recharger (copie/remplacement éditeur). Vidéo :
+            // seulement si l'écran ne correspond plus à l'index
+            // (pause pendant l'accrochage) ou sans lecteur.
             showCurrent();
         }
     }
@@ -1998,6 +2045,7 @@ public class ViewerActivity extends Activity {
         }
         pageAnimating = false;
         pageDragging = false;
+        unfreezeVideoPoster();
         removeNeighborPage();
         pageOffset = 0f;
         if (currentPage != null) currentPage.root.setTranslationX(0f);

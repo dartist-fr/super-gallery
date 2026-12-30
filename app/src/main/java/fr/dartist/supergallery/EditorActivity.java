@@ -111,6 +111,7 @@ public class EditorActivity extends Activity {
         float maskSize = 0.45f;
         float maskFeather = 0.35f;
         float maskAngle = 0f;
+        int cropRatioIndex = 1; // Libre, dans l'état annuler/refaire
         int filter = 0;
         float filterIntensity = 1f;
         List<Annotation> annotations = new ArrayList<>();
@@ -135,6 +136,7 @@ public class EditorActivity extends Activity {
             s.maskSize = maskSize;
             s.maskFeather = maskFeather;
             s.maskAngle = maskAngle;
+            s.cropRatioIndex = cropRatioIndex;
             s.filter = filter;
             s.filterIntensity = filterIntensity;
             for (Annotation a : annotations) s.annotations.add(a.copy());
@@ -151,7 +153,6 @@ public class EditorActivity extends Activity {
     private final List<State> undoStack = new ArrayList<>();
     private final List<State> redoStack = new ArrayList<>();
     private int tab = TAB_CROP;
-    private int cropRatioIndex = 1; // Libre
     private int tool = TOOL_DRAW;
     private int markupColor = MARKUP_COLORS[2];
     private float markupWidth = 0.012f;
@@ -433,7 +434,7 @@ public class EditorActivity extends Activity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER);
-            boolean selected = index == cropRatioIndex;
+            boolean selected = index == state.cropRatioIndex;
             card.setBackground(rounded(selected ? Color.WHITE : 0xFF1D1D24, 16));
             card.setPadding(dp(10), dp(10), dp(10), dp(8));
             // Aperçu du ratio : rectangle proportionné.
@@ -469,7 +470,7 @@ public class EditorActivity extends Activity {
             card.setLayoutParams(cardParams);
             card.setOnClickListener(v -> {
                 pushUndo();
-                cropRatioIndex = index;
+                state.cropRatioIndex = index;
                 float r = EditLogic.resolveRatio(index,
                         transformedWidth() / (float) transformedHeight(),
                         getResources().getDisplayMetrics().widthPixels
@@ -602,8 +603,12 @@ public class EditorActivity extends Activity {
             state.mixer = new float[8][3];
             state.grading = new float[3][2];
             state.preset = -1;
+            state.presetIntensity = 1f;
             state.maskType = 0;
             state.maskExposure = 0f;
+            state.maskSize = 0.45f;
+            state.maskFeather = 0.35f;
+            state.maskAngle = 0f;
             buildPanel();
             afterChange();
         });
@@ -1112,7 +1117,7 @@ public class EditorActivity extends Activity {
                 EditLogic.adjustMatrix(effectiveAdjust));
         Bitmap colored = applyMatrix(cropped, matrix);
         Bitmap lightCraft = applyLightCraft(colored);
-        Bitmap effected = applySpatialEffects(lightCraft);
+        Bitmap effected = applySpatialEffects(lightCraft, effectiveAdjust);
         if (!cropPreview && !state.annotations.isEmpty()) {
             if (effected == source || !effected.isMutable()) {
                 effected = effected.copy(Bitmap.Config.ARGB_8888, true);
@@ -1279,16 +1284,16 @@ public class EditorActivity extends Activity {
     }
 
     /** Netteté/clarté (convolution), flou, grain, vignettage. */
-    private Bitmap applySpatialEffects(Bitmap source) {
+    private Bitmap applySpatialEffects(Bitmap source, float[] adjust) {
         Bitmap result = source;
-        float sharp = state.adjust[EditLogic.ADJ_SHARPNESS]
-                + state.adjust[EditLogic.ADJ_CLARITY] * 0.7f;
+        float sharp = adjust[EditLogic.ADJ_SHARPNESS]
+                + adjust[EditLogic.ADJ_CLARITY] * 0.7f;
         if (Math.abs(sharp) > 0.02f) {
             Bitmap sharpened = convolve(result, sharp);
             if (result != source) result.recycle();
             result = sharpened;
         }
-        float blur = state.adjust[EditLogic.ADJ_BLUR];
+        float blur = adjust[EditLogic.ADJ_BLUR];
         if (blur > 0.02f) {
             int factor = Math.max(2, Math.round(2 + blur * 14));
             Bitmap small = Bitmap.createScaledBitmap(result,
@@ -1300,8 +1305,8 @@ public class EditorActivity extends Activity {
             if (result != source) result.recycle();
             result = back;
         }
-        float grain = state.adjust[EditLogic.ADJ_GRAIN];
-        float vignette = state.adjust[EditLogic.ADJ_VIGNETTE];
+        float grain = adjust[EditLogic.ADJ_GRAIN];
+        float vignette = adjust[EditLogic.ADJ_VIGNETTE];
         if (grain > 0.02f || Math.abs(vignette) > 0.02f) {
             if (result == source) {
                 result = source.copy(Bitmap.Config.ARGB_8888, true);
@@ -1530,6 +1535,37 @@ public class EditorActivity extends Activity {
                         "Remplacer l'original"}, (dialog, which) -> {
                     if (which == 0) {
                         save(false);
+                    } else if (item.mimeType != null
+                            && !item.mimeType.equals("image/jpeg")
+                            && !item.mimeType.equals("image/jpg")) {
+                        new NiceDialog.Builder(this)
+                                .setTitle("Remplacement impossible")
+                                .setMessage("Le remplacement ne concerne que "
+                                        + "les photos JPEG, pour ne pas "
+                                        + "convertir silencieusement ce "
+                                        + "format. Enregistrer une copie "
+                                        + "à la place ?")
+                                .setNegativeButton("Non", null)
+                                .setPositiveButton("Enregistrer une copie",
+                                        (d, w) -> save(false))
+                                .show();
+                    } else if (item.width > 8000 || item.height > 8000
+                            || (long) item.width * item.height > 16_000_000L) {
+                        // Le rendu est plafonné en mémoire : remplacer
+                        // réduirait la résolution de façon irréversible.
+                        new NiceDialog.Builder(this)
+                                .setTitle("Photo très haute résolution")
+                                .setMessage("Cette photo dépasse la taille "
+                                        + "que l'éditeur peut rendre sans "
+                                        + "la réduire. Remplacer "
+                                        + "l'original la réduirait "
+                                        + "définitivement : seul "
+                                        + "l'enregistrement en copie est "
+                                        + "proposé.")
+                                .setNegativeButton("Non", null)
+                                .setPositiveButton("Enregistrer une copie",
+                                        (d, w) -> save(false))
+                                .show();
                     } else {
                         new NiceDialog.Builder(this)
                                 .setTitle("Remplacer l'original ?")
@@ -1811,7 +1847,7 @@ public class EditorActivity extends Activity {
             float dx = dxPx / Math.max(1f, imageRect.width());
             float dy = dyPx / Math.max(1f, imageRect.height());
             float[] r = state.crop.clone();
-            float ratio = EditLogic.resolveRatio(cropRatioIndex,
+            float ratio = EditLogic.resolveRatio(state.cropRatioIndex,
                     transformedWidth() / (float) transformedHeight(),
                     getResources().getDisplayMetrics().widthPixels
                             / (float) getResources().getDisplayMetrics().heightPixels);

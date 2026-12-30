@@ -17,10 +17,15 @@ public final class Store {
     private static final String PREFS = "super_gallery";
 
     private final SharedPreferences prefs;
-    // Caches mémoire : isFavorite() est appelé pour chaque cellule de la
-    // grille, il ne doit pas recopier l'ensemble à chaque fois.
-    private Set<String> favoritesCache = null;
-    private Set<String> pinnedCache = null;
+    // Caches mémoire PARTAGÉS par toutes les instances (statiques) :
+    // isFavorite() est appelé pour chaque cellule de la grille, il ne
+    // doit pas recopier l'ensemble à chaque fois. Surtout, un cache par
+    // instance rendait la liste Favoris périmée quand la visionneuse
+    // (autre instance) retirait un favori : l'écran principal relisait
+    // son ancienne copie. Un seul processus, un seul cache, verrouillé.
+    private static final Object CACHE_LOCK = new Object();
+    private static Set<String> favoritesCache = null;
+    private static Set<String> pinnedCache = null;
 
     public Store(Context context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -28,68 +33,67 @@ public final class Store {
 
     // ---- Favoris -------------------------------------------------------
     public Set<String> favorites() {
-        if (favoritesCache == null) {
-            favoritesCache = new HashSet<>(
-                    prefs.getStringSet("favorites", new HashSet<String>()));
+        synchronized (CACHE_LOCK) {
+            if (favoritesCache == null) {
+                favoritesCache = new HashSet<>(
+                        prefs.getStringSet("favorites", new HashSet<String>()));
+            }
+            return new HashSet<>(favoritesCache);
         }
-        return new HashSet<>(favoritesCache);
     }
 
     public boolean isFavorite(String uri) {
-        if (favoritesCache == null) favorites();
-        return favoritesCache.contains(uri);
+        synchronized (CACHE_LOCK) {
+            if (favoritesCache == null) favorites();
+            return favoritesCache.contains(uri);
+        }
     }
 
     /** Bascule le favori, retourne le nouvel état. */
     public boolean toggleFavorite(String uri) {
-        Set<String> favs = favorites();
-        boolean now;
-        if (favs.contains(uri)) {
-            favs.remove(uri);
-            now = false;
-        } else {
-            favs.add(uri);
-            now = true;
+        synchronized (CACHE_LOCK) {
+            Set<String> favs = favorites();
+            boolean now = FavoritesLogic.toggle(favs, uri);
+            favoritesCache = new HashSet<>(favs);
+            prefs.edit().putStringSet("favorites", favs).apply();
+            return now;
         }
-        favoritesCache = new HashSet<>(favs);
-        prefs.edit().putStringSet("favorites", favs).apply();
-        return now;
     }
 
     public void setFavorites(Set<String> uris, boolean favorite) {
-        Set<String> favs = favorites();
-        if (favorite) favs.addAll(uris);
-        else favs.removeAll(uris);
-        favoritesCache = new HashSet<>(favs);
-        prefs.edit().putStringSet("favorites", favs).apply();
+        synchronized (CACHE_LOCK) {
+            Set<String> favs = favorites();
+            FavoritesLogic.apply(favs, uris, favorite);
+            favoritesCache = new HashSet<>(favs);
+            prefs.edit().putStringSet("favorites", favs).apply();
+        }
     }
 
     public Set<String> pinnedAlbums() {
-        if (pinnedCache == null) {
-            pinnedCache = new HashSet<>(
-                    prefs.getStringSet("pinned_albums", new HashSet<String>()));
+        synchronized (CACHE_LOCK) {
+            if (pinnedCache == null) {
+                pinnedCache = new HashSet<>(
+                        prefs.getStringSet("pinned_albums", new HashSet<String>()));
+            }
+            return new HashSet<>(pinnedCache);
         }
-        return new HashSet<>(pinnedCache);
     }
 
     public boolean isPinned(String bucketId) {
-        if (pinnedCache == null) pinnedAlbums();
-        return pinnedCache.contains(bucketId);
+        synchronized (CACHE_LOCK) {
+            if (pinnedCache == null) pinnedAlbums();
+            return pinnedCache.contains(bucketId);
+        }
     }
 
     public boolean togglePinned(String bucketId) {
-        Set<String> pinned = pinnedAlbums();
-        boolean now;
-        if (pinned.contains(bucketId)) {
-            pinned.remove(bucketId);
-            now = false;
-        } else {
-            pinned.add(bucketId);
-            now = true;
+        synchronized (CACHE_LOCK) {
+            Set<String> pinned = pinnedAlbums();
+            boolean now = FavoritesLogic.toggle(pinned, bucketId);
+            pinnedCache = new HashSet<>(pinned);
+            prefs.edit().putStringSet("pinned_albums", pinned).apply();
+            return now;
         }
-        pinnedCache = new HashSet<>(pinned);
-        prefs.edit().putStringSet("pinned_albums", pinned).apply();
-        return now;
     }
 
     // ---- Couvertures d'album choisies (bucketId -> uri) ----------------
@@ -338,11 +342,11 @@ public final class Store {
         prefs.edit().putInt("pin_failures", failures)
                 .putLong("pin_locked_until",
                         delay == 0 ? 0L : System.currentTimeMillis() + delay)
-                .apply();
+                .commit();
     }
 
     public void recordPinSuccess() {
-        prefs.edit().remove("pin_failures").remove("pin_locked_until").apply();
+        prefs.edit().remove("pin_failures").remove("pin_locked_until").commit();
     }
 
     public boolean hideInRecents() {
@@ -368,11 +372,12 @@ public final class Store {
         byte[] salt = new byte[16];
         new java.security.SecureRandom().nextBytes(salt);
         String saltHex = toHex(salt);
+        String hash = pbkdf2Hex(pin, salt, PIN_ITERATIONS);
+        if (hash.length() != 64) return; // ne jamais stocker un hash vide
         prefs.edit()
                 .putString("pin_salt", saltHex)
-                .putString("pin_hash", "pbkdf2$" + PIN_ITERATIONS + "$"
-                        + pbkdf2Hex(pin, salt, PIN_ITERATIONS))
-                .apply();
+                .putString("pin_hash", "pbkdf2$" + PIN_ITERATIONS + "$" + hash)
+                .commit();
     }
 
     public boolean checkPin(String pin) {
@@ -389,6 +394,8 @@ public final class Store {
             } catch (NumberFormatException e) {
                 return false;
             }
+            if (iterations < 10_000 || iterations > 1_000_000
+                    || parts[2].length() != 64) return false;
             String actual = pbkdf2Hex(pin, fromHex(salt), iterations);
             return constantTimeEquals(parts[2], actual);
         }

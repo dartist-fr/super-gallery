@@ -82,8 +82,10 @@ public final class AiIndex {
 
     public synchronized void load() {
         if (loaded) return;
-        loaded = true;
-        if (!indexFile.exists()) return;
+        if (!indexFile.exists()) {
+            loaded = true;
+            return;
+        }
         try (BufferedReader reader = new BufferedReader(new FileReader(indexFile))) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -95,13 +97,18 @@ public final class AiIndex {
                 } catch (NumberFormatException ignored) {
                 }
             }
+            loaded = true;
         } catch (Exception ignored) {
-            // Index illisible : on réanalysera.
+            // Lecture ratée : ne pas marquer chargé, sinon le save()
+            // suivant écraserait l'index avec une map partielle.
+            categoriesByUri.clear();
+            signatureByUri.clear();
         }
     }
 
     private static String signature(MediaItem item) {
-        return item.sizeBytes + "|" + item.dateMillis;
+        return item.sizeBytes + "|" + item.dateMillis + "|" + item.name
+                + "|" + item.bucketId;
     }
 
     public synchronized boolean isIndexed(MediaItem item) {
@@ -111,6 +118,7 @@ public final class AiIndex {
 
     public synchronized int categoriesOf(MediaItem item) {
         load();
+        if (!signature(item).equals(signatureByUri.get(item.uri))) return 0;
         Integer value = categoriesByUri.get(item.uri);
         return value == null ? 0 : value;
     }
@@ -134,6 +142,8 @@ public final class AiIndex {
     }
 
     public synchronized void save() {
+        load();
+        if (!loaded) return;
         File tmp = new File(indexFile.getParentFile(), indexFile.getName() + ".tmp");
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(tmp))) {
             for (Map.Entry<String, Integer> entry : categoriesByUri.entrySet()) {
@@ -157,6 +167,7 @@ public final class AiIndex {
     }
 
     public synchronized void clear() {
+        loaded = true;
         categoriesByUri.clear();
         signatureByUri.clear();
         //noinspection ResultOfMethodCallIgnored

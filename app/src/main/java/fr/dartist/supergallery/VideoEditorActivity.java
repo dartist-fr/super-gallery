@@ -72,6 +72,8 @@ public class VideoEditorActivity extends Activity {
     private long startMs;
     private long endMs;
     private int sourceRotation;
+    private volatile boolean metadataReady = false;
+    private final AtomicBoolean extracting = new AtomicBoolean(false);
     private int addedRotation;
     private double speed = 1.0d;
     private boolean mute;
@@ -175,7 +177,15 @@ public class VideoEditorActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        handler.removeCallbacks(tick);
         pausePreview();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.removeCallbacks(tick);
+        handler.post(tick);
     }
 
     @Override
@@ -721,6 +731,21 @@ public class VideoEditorActivity extends Activity {
                 }
                 final long finalDuration = duration;
                 final int finalRotation = rotation;
+                // Orientation publiée AVANT les miniatures : enregistrer
+                // vite ne doit pas composer avec une rotation par défaut.
+                runOnUiThread(() -> {
+                    sourceRotation = VideoEditLogic.normalizeRotation(
+                            finalRotation);
+                    if (finalDuration > 0) {
+                        durationMs = finalDuration;
+                        if (endMs <= 0 || endMs > durationMs) {
+                            endMs = durationMs;
+                        }
+                        if (startMs >= endMs) startMs = 0L;
+                    }
+                    metadataReady = true;
+                    refreshAll();
+                });
                 final long[] times = VideoEditLogic.frameTimes(
                         finalDuration, TIMELINE_FRAMES);
                 final List<Bitmap> frames = new ArrayList<>();
@@ -740,10 +765,7 @@ public class VideoEditorActivity extends Activity {
                         return;
                     }
                     sourceRotation = VideoEditLogic.normalizeRotation(finalRotation);
-                    if (finalDuration > 0 && durationMs <= 0) {
-                        durationMs = finalDuration;
-                        if (endMs <= 0) endMs = durationMs;
-                    }
+                    metadataReady = true;
                     thumbTimes = times;
                     for (int i = 0; i < thumbViews.size()
                             && i < frames.size(); i++) {
@@ -756,6 +778,7 @@ public class VideoEditorActivity extends Activity {
                     refreshAll();
                 });
             } catch (Exception ignored) {
+                metadataReady = true;
                 // Miniatures indisponibles : l'éditeur reste utilisable.
             } finally {
                 releaseRetriever(retriever);
@@ -802,7 +825,7 @@ public class VideoEditorActivity extends Activity {
     // ---- Extraction de l'image actuelle -------------------------------------------
 
     private void extractFrame() {
-        if (saving.get()) return;
+        if (saving.get() || !extracting.compareAndSet(false, true)) return;
         pausePreview();
         final long positionMs = currentPosition();
         final int rotation = addedRotation;
@@ -856,6 +879,7 @@ public class VideoEditorActivity extends Activity {
             final Uri finalCreated = created;
             final String finalError = error;
             runOnUiThread(() -> {
+                extracting.set(false);
                 try {
                     progress.dismiss();
                 } catch (Exception ignored) {
@@ -877,6 +901,13 @@ public class VideoEditorActivity extends Activity {
 
     private void confirmSave() {
         if (saving.get()) return;
+        if (!metadataReady) {
+            showInfo("Un instant",
+                    "Les informations de la vidéo se chargent encore. "
+                            + "Réessayez dans une seconde pour que "
+                            + "l'orientation de la copie soit juste.");
+            return;
+        }
         String error = VideoEditLogic.validate(durationMs, startMs, endMs,
                 speed, addedRotation);
         if (error != null) {

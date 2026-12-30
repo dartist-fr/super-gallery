@@ -66,16 +66,39 @@ public final class CrashLog {
                         .append(" Mo\n");
                 if (contextLine != null) entry.append(contextLine).append("\n");
                 entry.append("Thread : ").append(thread.getName()).append("\n\n");
-                entry.append(trace);
-                String stored = read(app);
-                try (FileWriter writer = new FileWriter(file(app), false)) {
-                    writer.write(CrashLogic.appendEntry(stored, entry.toString()));
+                entry.append(sanitize(trace.toString()));
+                synchronized (CrashLog.class) {
+                    String stored = read(app);
+                    File tmp = new File(app.getFilesDir(),
+                            "dernier-crash.txt.tmp");
+                    try (FileWriter writer = new FileWriter(tmp, false)) {
+                        writer.write(CrashLogic.appendEntry(stored,
+                                entry.toString()));
+                    }
+                    if (!tmp.renameTo(file(app))) {
+                        try (FileWriter writer =
+                                     new FileWriter(file(app), false)) {
+                            writer.write(CrashLogic.appendEntry(stored,
+                                    entry.toString()));
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
                 }
             } catch (Throwable ignored) {
                 // Le journal ne doit jamais masquer le crash d'origine.
             }
             if (previous != null) previous.uncaughtException(thread, error);
         });
+    }
+
+    /** Retire URI et chemins des messages d'exception de la pile. */
+    private static String sanitize(String trace) {
+        return trace
+                .replaceAll("content://[^\\s\")]+", "content://…")
+                .replaceAll("file://[^\\s\")]+", "file://…")
+                .replaceAll("/storage/[^\\s\")]+", "/storage/…")
+                .replaceAll("/data/[^\\s\")]+", "/data/…");
     }
 
     private static String versionLabel(Context context) {

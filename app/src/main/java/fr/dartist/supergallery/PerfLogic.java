@@ -117,12 +117,14 @@ public final class PerfLogic {
     /** Position vidéo bornée [0, durée] ; durée inconnue = 0. */
     public static int clampSeek(long positionMs, long durationMs) {
         if (durationMs <= 0 || positionMs <= 0) return 0;
-        return (int) Math.min(positionMs, durationMs);
+        return (int) Math.min(Math.min(positionMs, durationMs),
+                Integer.MAX_VALUE);
     }
 
     /** Octets d'un bitmap ARGB_8888 décodé avec cet échantillonnage. */
     public static long decodedBytes(int srcW, int srcH, int sample) {
         if (srcW <= 0 || srcH <= 0 || sample <= 0) return 0;
-        return (long) (srcW / sample) * (srcH / sample) * 4L;
+        return (long) ((srcW + sample - 1) / sample)
+                * ((srcH + sample - 1) / sample) * 4L;
     }
 }

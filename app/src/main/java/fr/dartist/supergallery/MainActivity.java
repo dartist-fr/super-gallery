@@ -309,9 +309,12 @@ public class MainActivity extends Activity {
             loadMedia();
         } else if (dataLoaded && screen != SCR_SESSION
                 && screen != SCR_REVIEW && screen != SCR_GROUPS) {
-            // Retour de la visionneuse/éditeur : simple rafraîchissement
-            // d'affichage (favoris, badges), sans recharger MediaStore.
-            refresh();
+            // Retour caméra/visionneuse/éditeur/arrière-plan : relire
+            // MediaStore en arrière-plan, sinon nouvelle photo, copie
+            // éditée, renommage ou suppression externe restent invisibles
+            // jusqu'au redémarrage. L'affichage courant reste en place
+            // pendant la relecture.
+            loadMedia();
         }
     }
 
@@ -960,6 +963,7 @@ public class MainActivity extends Activity {
                     store.setSortMode(which);
                     dialog.dismiss();
                     refresh();
+                    if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
                 })
                 .show();
     }
@@ -972,6 +976,7 @@ public class MainActivity extends Activity {
                     store.setMediaFilter(which);
                     dialog.dismiss();
                     refresh();
+                    if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
                 })
                 .show();
     }
@@ -985,6 +990,7 @@ public class MainActivity extends Activity {
                     store.setGridColumns(which + 2);
                     dialog.dismiss();
                     refresh();
+                    if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
                 })
                 .show();
     }
@@ -1271,6 +1277,7 @@ public class MainActivity extends Activity {
             toggleSelection(item);
             return;
         }
+        if (openingViewer) return;
         MediaHolder.items = new ArrayList<>(context);
         MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
                 indexInContext, MediaHolder.items.size()));
@@ -1884,6 +1891,13 @@ public class MainActivity extends Activity {
                 hasMorePages = page.size() >= PerfLogic.PAGE_SIZE;
                 albums = MediaStoreHelper.albumsOf(allMedia);
                 refresh();
+                if (fullLoadRequested) {
+                    fullLoadRequested = false;
+                    ensureFullMedia();
+                } else if (reloadRequested) {
+                    reloadRequested = false;
+                    loadMedia();
+                }
             });
         }).start();
     }
@@ -1924,6 +1938,10 @@ public class MainActivity extends Activity {
                     showScreen(screen, false);
                 }
                 maybeStartAi();
+                if (reloadRequested) {
+                    reloadRequested = false;
+                    loadMedia();
+                }
             });
         }).start();
     }
@@ -2148,7 +2166,7 @@ public class MainActivity extends Activity {
                 if (displayedList.isEmpty()) {
                     if (listMode == LIST_FAVORITES) {
                         showEmpty("Aucun favori",
-                                "Touchez l'étoile ☆ dans la visionneuse, ou glissez "
+                                "Touchez le cœur dans la visionneuse, ou glissez "
                                         + "une carte vers le haut dans Super Delete.",
                                 null, null);
                     } else if (listMode == LIST_TRASH) {
@@ -2376,11 +2394,16 @@ public class MainActivity extends Activity {
 
     private List<MediaItem> selectedItems() {
         List<MediaItem> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for (MediaItem item : allMedia) {
-            if (selection.contains(item.uri)) out.add(item);
+            if (selection.contains(item.uri) && seen.add(item.uri)) {
+                out.add(item);
+            }
         }
         for (MediaItem item : trashedMedia) {
-            if (selection.contains(item.uri) && !out.contains(item)) out.add(item);
+            if (selection.contains(item.uri) && seen.add(item.uri)) {
+                out.add(item);
+            }
         }
         return out;
     }
@@ -2472,9 +2495,11 @@ public class MainActivity extends Activity {
     private void chooseAlbumForSelection(boolean move) {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
+        final List<MediaStoreHelper.Album> shownAlbums =
+                new ArrayList<>(albums);
         List<String> names = new ArrayList<>();
         names.add("Nouvel album…");
-        for (MediaStoreHelper.Album album : albums) names.add(album.name);
+        for (MediaStoreHelper.Album album : shownAlbums) names.add(album.name);
         new NiceDialog.Builder(this)
                 .setTitle(move ? "Déplacer vers…" : "Copier vers…")
                 .setItems(names.toArray(new String[0]), (dialog, which) -> {
@@ -2500,13 +2525,26 @@ public class MainActivity extends Activity {
                                 .show();
                         return;
                     }
-                    copyOrMove(items, albums.get(which - 1), move);
+                    copyOrMove(items, shownAlbums.get(which - 1), move);
                 })
                 .show();
     }
 
     private void copyOrMove(List<MediaItem> items, MediaStoreHelper.Album target,
                             boolean move) {
+        if (move && !target.bucketId.isEmpty()) {
+            boolean allSame = true;
+            for (MediaItem item : items) {
+                if (!item.bucketId.equals(target.bucketId)) {
+                    allSame = false;
+                    break;
+                }
+            }
+            if (allSame) {
+                toast("Déjà dans cet album");
+                return;
+            }
+        }
         toast("Copie en cours…");
         MediaOps.copyToAlbum(this, items, target, (verified, error) -> {
             if (verified.isEmpty()) {
@@ -2563,7 +2601,9 @@ public class MainActivity extends Activity {
                 // Suppressions confirmées : marquer triés, vider la vérification.
                 Set<String> done = new HashSet<>();
                 for (MediaItem item : reviewItems) {
-                    if (!reviewKept.contains(item.uri)) done.add(item.uri);
+                    // Supprimés ET épargnés en vérification sont triés :
+                    // les épargnés ne doivent pas revenir à trier.
+                    done.add(item.uri);
                 }
                 store.setCleanDone(done, true);
                 long freed = 0;
@@ -2572,7 +2612,7 @@ public class MainActivity extends Activity {
                         freed += Math.max(0, item.sizeBytes);
                     }
                 }
-                toast(done.size() + " élément(s) à la corbeille · "
+                toast((done.size() - reviewKept.size()) + " élément(s) à la corbeille · "
                         + MediaLogic.formatSize(freed)
                         + " libérables (récupérables 30 jours)");
                 reviewItems = new ArrayList<>();
@@ -2614,8 +2654,11 @@ public class MainActivity extends Activity {
                         : "Opération annulée");
             }
             pendingMoveOriginals = null;
-            clearSelectionQuietly();
-            loadMedia();
+            if (resultCode == RESULT_OK) {
+                clearSelectionQuietly();
+                loadMedia();
+            }
+            // Annulation du dialogue système : la sélection est gardée.
         }
     }
 
@@ -3082,27 +3125,22 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.3", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.4", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.3")
-                .setMessage("• Sélection multiple comme la capture : "
-                        + "grand cercle à droite de chaque jour pour "
-                        + "tout sélectionner ou désélectionner d'un "
-                        + "toucher (médias chargés du jour), voile "
-                        + "violet et rond blanc à coche sur les "
-                        + "cellules choisies.\n"
-                        + "• Panneau bas flottant « Sélectionnés N » "
-                        + "avec Partager, Masquer, Favori, Copier, "
-                        + "Déplacer et Supprimer ; il remplace la "
-                        + "navigation pendant la sélection. Corbeille "
-                        + "et coffre ont leurs actions adaptées "
-                        + "(Restaurer / Supprimer).\n"
-                        + "• Appui long puis glisser le doigt pour "
-                        + "sélectionner toute une plage ; retour "
-                        + "arrière ou ✕ pour sortir de la sélection.\n"
+                .setTitle("Nouveautés 0.4.4")
+                .setMessage("• Favori retiré : il disparaît maintenant "
+                        + "tout de suite de la liste Favoris.\n"
+                        + "• Test complet de l'application et "
+                        + "corrections : retour caméra, mauvais média "
+                        + "après copie coffre, position vidéo, "
+                        + "éditeur vidéo depuis le coffre bloqué, "
+                        + "préréglages photo complets, remplacement "
+                        + "sans réduction silencieuse, coffre et PIN "
+                        + "durcis, IA sans purge abusive.\n"
+                        + "• Rapport détaillé dans TESTS.md du dépôt.\n"
                         + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
@@ -3797,7 +3835,7 @@ public class MainActivity extends Activity {
         bottom.setPadding(dp(16), dp(10), dp(16), dp(18 + bottomInset / Math.max(1, dp(1))));
         FrameLayout trashBox = new FrameLayout(this);
         FrameLayout trashButton = circleButton(IconView.TRASH, RED, 0xFF1C1C22, 60,
-                v -> openReviewFromSession());
+                v -> { if (!decisionInFlight) openReviewFromSession(); });
         trashButton.setContentDescription("Vérifier les suppressions en attente");
         trashBox.addView(trashButton, new FrameLayout.LayoutParams(dp(60), dp(60)));
         int pending = session.pendingDeleteCount();
@@ -4085,6 +4123,7 @@ public class MainActivity extends Activity {
     }
 
     private void undoDecision() {
+        if (decisionInFlight) return;
         if (session == null || !session.canUndo()) return;
         Object[] undone = session.undo();
         if (undone == null) return;
@@ -4104,6 +4143,7 @@ public class MainActivity extends Activity {
     }
 
     private void exitSession() {
+        if (decisionInFlight) return;
         if (session != null && session.pendingDeleteCount() > 0) {
             openReviewFromSession();
         } else {
@@ -4543,6 +4583,7 @@ public class MainActivity extends Activity {
                     thumbBox.setLayoutParams(thumbParams);
                     final int indexInGroup = i;
                     thumbBox.setOnClickListener(v -> {
+                        if (openingViewer) return;
                         MediaHolder.items = new ArrayList<>(group);
                         MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
                                 indexInGroup, MediaHolder.items.size()));
@@ -4748,6 +4789,7 @@ public class MainActivity extends Activity {
         aiRunning = true;
         aiCancelled = false;
         final List<MediaItem> snapshot = new ArrayList<>(allMedia);
+        final boolean snapshotComplete = fullLoaded;
         aiTotal = snapshot.size();
         new Thread(() -> {
             int done = 0;
@@ -4775,7 +4817,7 @@ public class MainActivity extends Activity {
             // l'itérer ici pouvait lever ConcurrentModificationException.
             Set<String> alive = new HashSet<>();
             for (MediaItem item : snapshot) alive.add(item.uri);
-            if (fullLoaded) aiIndex.purge(alive);
+            if (snapshotComplete && !aiCancelled) aiIndex.purge(alive);
             aiIndex.save();
             aiRunning = false;
             runOnUiThread(() -> {
@@ -5159,6 +5201,7 @@ public class MainActivity extends Activity {
                         if (!vaultSelection.isEmpty()) {
                             toggleVaultSelection(item);
                         } else {
+                            if (openingViewer) return;
                             MediaHolder.items = new ArrayList<>(items);
                             MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
                                 position, MediaHolder.items.size()));
@@ -5217,6 +5260,7 @@ public class MainActivity extends Activity {
                 .setTitle(item.name)
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
+                        if (openingViewer) return;
                         MediaHolder.items = new ArrayList<>(items);
                         MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
                                 position, MediaHolder.items.size()));
@@ -5383,7 +5427,8 @@ public class MainActivity extends Activity {
     private int installedVersionCode() {
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return (int) info.getLongVersionCode();
+            return Build.VERSION.SDK_INT >= 28
+                    ? (int) info.getLongVersionCode() : info.versionCode;
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }

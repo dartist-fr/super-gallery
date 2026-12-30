@@ -16,7 +16,6 @@ public final class FeedbackLogic {
     public static boolean isImportant(String message) {
         if (message == null) return false;
         String m = message.toLowerCase(Locale.FRENCH);
-        if (m.endsWith("…") || m.endsWith("...")) return false;
         String[] important = {
                 "échec", "impossible", "indisponible", "incorrect", "refus",
                 "aucun", "aucune", "vide", "n'est pas", "non copié",
@@ -25,11 +24,14 @@ public final class FeedbackLogic {
                 "ne correspondent pas", "4 à 8 chiffres", "rien à",
                 "déjà dans", "concerne les photos", "n'ont pas pu",
                 "0 élément", "annulé", "annulée", "ne peut pas",
-                "mémoire insuffisante", "corrompu"
+                "mémoire insuffisante", "corrompu", "trop d'essais", "désactivé",
+                "restaurez d'abord", "concerne les vidéos"
         };
         for (String keyword : important) {
             if (m.contains(keyword)) return true;
         }
+        // Progression (« Copie en cours… ») : silencieuse, sauf erreur
+        // déjà captée par les mots-clés ci-dessus.
         return false;
     }
 }

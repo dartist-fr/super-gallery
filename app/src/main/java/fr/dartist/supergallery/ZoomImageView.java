@@ -221,6 +221,19 @@ public class ZoomImageView extends ImageView {
                 }
                 edgeOverscroll = 0f;
                 break;
+            case MotionEvent.ACTION_POINTER_UP: {
+                // Recaler l'origine sur le doigt restant : sinon le
+                // déplacement d'avant pincement déclenche d'un coup un
+                // balayage de page quand on lève un doigt.
+                int remaining = event.getActionIndex() == 0 ? 1 : 0;
+                if (remaining < event.getPointerCount()) {
+                    downX = lastX = event.getX(remaining);
+                    downY = lastY = event.getY(remaining);
+                    pageDx = 0f;
+                    edgeOverscroll = 0f;
+                }
+                break;
+            }
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() == 1) {
                     handleMove(event);
