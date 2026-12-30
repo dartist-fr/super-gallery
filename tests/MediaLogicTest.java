@@ -1,4 +1,6 @@
+import fr.dartist.supergallery.CleanLogic;
 import fr.dartist.supergallery.MediaItem;
+import fr.dartist.supergallery.SwipeSession;
 import fr.dartist.supergallery.MediaLogic;
 import fr.dartist.supergallery.UpdateLogic;
 
@@ -10,6 +12,8 @@ import java.util.List;
  * Tests de la logique pure (tri, recherche, formats), exécutables sur JVM :
  *   javac -d /tmp/sg-test app/src/main/java/fr/dartist/supergallery/MediaItem.java \
  *       app/src/main/java/fr/dartist/supergallery/MediaLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
  *       app/src/main/java/fr/dartist/supergallery/UpdateLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
@@ -107,7 +111,141 @@ public class MediaLogicTest {
                 "versionCode 0 rejeté");
         check(parseFails(null), "contenu null rejeté");
 
+        // ---- Refonte 0.2.0 : regroupement par jour ----
+        Calendar now = Calendar.getInstance();
+        now.set(2026, Calendar.DECEMBER, 30, 14, 0, 0);
+        now.set(Calendar.MILLISECOND, 0);
+        long nowMs = now.getTimeInMillis();
+        MediaItem today = at("today.jpg", 2026, Calendar.DECEMBER, 30, 9, 1000, false);
+        MediaItem yesterday = at("yesterday.jpg", 2026, Calendar.DECEMBER, 29, 9, 1000, false);
+        MediaItem older = at("older.jpg", 2026, Calendar.DECEMBER, 28, 9, 1000, false);
+        List<MediaItem> byDay = new ArrayList<>();
+        byDay.add(today);
+        byDay.add(yesterday);
+        byDay.add(older);
+        List<CleanLogic.DayGroup> dayGroups = CleanLogic.groupByDay(byDay, nowMs);
+        check(dayGroups.size() == 3, "3 groupes de jours");
+        check("Aujourd'hui".equals(dayGroups.get(0).title), "en-tête Aujourd'hui");
+        check("mercredi".equals(dayGroups.get(0).weekday), "30 déc. 2026 = mercredi");
+        check("Hier".equals(dayGroups.get(1).title), "en-tête Hier");
+        check("28 décembre 2026".equals(dayGroups.get(2).title), "en-tête date complète");
+        check("lundi".equals(dayGroups.get(2).weekday), "28 déc. 2026 = lundi");
+
+        // ---- Mois du Super Delete ----
+        List<MediaItem> monthItems = new ArrayList<>();
+        monthItems.add(at("a.jpg", 2026, Calendar.DECEMBER, 2, 9, 2_000_000, false));
+        monthItems.add(at("b.jpg", 2026, Calendar.DECEMBER, 20, 9, 3_000_000, false));
+        monthItems.add(at("c.jpg", 2026, Calendar.NOVEMBER, 5, 9, 1_000_000, false));
+        monthItems.add(at("d.jpg", 2025, Calendar.DECEMBER, 5, 9, 1_000_000, false));
+        List<CleanLogic.MonthGroup> months = CleanLogic.monthsOf(monthItems, nowMs);
+        check(months.size() == 3, "3 mois");
+        check("décembre".equals(months.get(0).label), "mois courant sans année");
+        check(months.get(0).count == 2
+                && months.get(0).totalBytes == 5_000_000, "compteur et taille du mois");
+        check("novembre".equals(months.get(1).label), "novembre ensuite");
+        check("décembre 2025".equals(months.get(2).label), "année passée affichée");
+        check(CleanLogic.itemsOfMonth(monthItems, 2026, Calendar.DECEMBER).size() == 2,
+                "médias du mois");
+
+        // ---- Sélections rapides ----
+        List<MediaItem> picks = new ArrayList<>();
+        picks.add(at("recent.jpg", 2026, Calendar.DECEMBER, 28, 9, 1000, false));
+        picks.add(at("old.jpg", 2026, Calendar.NOVEMBER, 1, 9, 1000, false));
+        picks.add(new MediaItem("content://x/shot", "Screenshot_1.png", "b1",
+                "Screenshots", "Pictures/Screenshots/", "image/png", nowMs,
+                500_000, 1080, 2400, 0, false, false));
+        picks.add(at("big.mp4", 2026, Calendar.DECEMBER, 1, 9,
+                60L * 1024 * 1024, true));
+        picks.add(at("small.mp4", 2026, Calendar.DECEMBER, 1, 9,
+                5L * 1024 * 1024, true));
+        picks.add(new MediaItem("content://x/wa", "IMG-wa.jpg", "b2",
+                "WhatsApp Images", "WhatsApp/Media/WhatsApp Images/",
+                "image/jpeg", nowMs, 300_000, 1600, 1200, 0, false, false));
+        picks.add(at("huge.jpg", 2026, Calendar.DECEMBER, 1, 9,
+                12L * 1024 * 1024, false));
+        check(CleanLogic.quickPick(picks, CleanLogic.PICK_LAST7, nowMs).size() == 3,
+                "7 derniers jours");
+        check(CleanLogic.quickPick(picks, CleanLogic.PICK_SCREENSHOTS, nowMs).size() == 1,
+                "captures d'écran");
+        check(CleanLogic.quickPick(picks, CleanLogic.PICK_BIG_VIDEOS, nowMs).size() == 1,
+                "grosses vidéos seulement");
+        check(CleanLogic.quickPick(picks, CleanLogic.PICK_WHATSAPP, nowMs).size() == 1,
+                "WhatsApp");
+        check(CleanLogic.quickPick(picks, CleanLogic.PICK_BIG_PHOTOS, nowMs).size() == 1,
+                "grosses photos seulement");
+        check("11 048".equals(CleanLogic.formatCount(11048)), "compteur formaté");
+
+        // ---- Doublons : candidats par taille, puis empreinte ----
+        List<MediaItem> dupItems = new ArrayList<>();
+        dupItems.add(at("d1.jpg", 2026, Calendar.DECEMBER, 1, 9, 1000, false));
+        dupItems.add(at("d2.jpg", 2026, Calendar.DECEMBER, 2, 9, 1000, false));
+        dupItems.add(at("d3.jpg", 2026, Calendar.DECEMBER, 3, 9, 1000, false));
+        dupItems.add(at("unique.jpg", 2026, Calendar.DECEMBER, 4, 9, 2000, false));
+        dupItems.add(at("zero.jpg", 2026, Calendar.DECEMBER, 5, 9, 0, false));
+        List<List<MediaItem>> candidates = CleanLogic.duplicateCandidates(dupItems);
+        check(candidates.size() == 1 && candidates.get(0).size() == 3,
+                "candidats doublons par taille");
+        List<List<MediaItem>> dupGroups = CleanLogic.groupByHash(candidates.get(0),
+                item -> item.name.equals("d3.jpg") ? "autre" : "meme");
+        check(dupGroups.size() == 1 && dupGroups.get(0).size() == 2,
+                "doublons confirmés par empreinte");
+
+        // ---- Similaires : rafales ----
+        List<MediaItem> burst = new ArrayList<>();
+        burst.add(atSecond("burst1.jpg", nowMs, 1000));
+        burst.add(atSecond("burst2.jpg", nowMs + 5_000, 1100));
+        burst.add(atSecond("burst3.jpg", nowMs + 9_000, 1050));
+        burst.add(atSecond("loin.jpg", nowMs + 3_600_000, 1000));
+        List<List<MediaItem>> similar = CleanLogic.similarGroups(burst);
+        check(similar.size() == 1 && similar.get(0).size() == 3,
+                "rafale de 3 similaires");
+
+        // ---- Session swipe-and-clean ----
+        List<MediaItem> sessionItems = new ArrayList<>();
+        sessionItems.add(at("s1.jpg", 2026, Calendar.DECEMBER, 1, 9, 1000, false));
+        sessionItems.add(at("s2.jpg", 2026, Calendar.DECEMBER, 2, 9, 2000, false));
+        sessionItems.add(at("s3.jpg", 2026, Calendar.DECEMBER, 3, 9, 3000, false));
+        SwipeSession swipe = new SwipeSession(sessionItems);
+        check(swipe.position() == 1 && swipe.total() == 3, "session : position");
+        swipe.decide(SwipeSession.Decision.DELETE);
+        swipe.decide(SwipeSession.Decision.FAVORITE);
+        check(swipe.pendingDeleteCount() == 1, "session : 1 suppression en attente");
+        check(swipe.pendingDeleteBytes() == 1000, "session : espace à libérer");
+        check(swipe.position() == 3, "session : 3 sur 3");
+        Object[] undone = swipe.undo();
+        check(undone != null
+                && undone[1] == SwipeSession.Decision.FAVORITE, "session : annuler");
+        check(swipe.position() == 2, "session : retour à la carte précédente");
+        swipe.decide(SwipeSession.Decision.KEEP);
+        swipe.decide(SwipeSession.Decision.DELETE);
+        check(swipe.isFinished(), "session : terminée");
+        check(swipe.pendingDeleteCount() == 2, "session : 2 suppressions");
+        check(swipe.unmarkDelete(sessionItems.get(0).uri), "vérification : garder");
+        check(swipe.pendingDeleteCount() == 1, "vérification : compteur à jour");
+        check(swipe.remarkDelete(sessionItems.get(0).uri),
+                "vérification : re-marquer à supprimer");
+        check(swipe.pendingDeleteCount() == 2, "vérification : compteur restauré");
+        swipe.keepAllPending();
+        check(swipe.pendingDeleteCount() == 0, "vérification : tout garder");
+
         System.out.println("OK — " + checks + " vérifications réussies");
+    }
+
+    private static MediaItem at(String name, int year, int month, int day,
+                                int hour, long size, boolean video) {
+        Calendar cal = Calendar.getInstance();
+        cal.set(year, month, day, hour, 0, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        return new MediaItem("content://media/" + name, name, "bucket", "Camera",
+                "DCIM/Camera/", video ? "video/mp4" : "image/jpeg",
+                cal.getTimeInMillis(), size, 4000, 3000, video ? 83000 : 0,
+                video, false);
+    }
+
+    private static MediaItem atSecond(String name, long millis, long size) {
+        return new MediaItem("content://media/" + name, name, "bucket", "Camera",
+                "DCIM/Camera/", "image/jpeg", millis, size, 4000, 3000, 0,
+                false, false);
     }
 
     private static boolean parseFails(String json) {
