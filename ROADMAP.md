@@ -1,50 +1,43 @@
 # Feuille de route Super Gallery
 
-État au 30 décembre 2026 : **vague 1 livrée (0.1.0)**, **0.1.1** : mise à jour directe
-depuis GitHub. **0.2.0** : interface refaite d'après les captures
-(navigation flottante, photos par jour, albums en cartes, recherche,
-réglages en sections, icône « Moulinet violet ») et **Super Delete**
-(session swipe-and-clean, sélections rapides, mois, doublons par
-empreinte échantillonnée, similaires en rafales) — la vague 3 ci-dessous
-est donc faite. Coffre, éditeur et IA restent à faire, affichés
-« Bientôt » dans l'application.
+État au 30 décembre 2026 : **0.1.0** vague 1, **0.1.1** mise à jour
+directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
+**0.3.0** cartes de tri nettes à fond flouté, visionneuse et éditeur
+complets, coffre privé réel, IA locale v1, écrans de scan et
+vérification de suppression comme la vidéo de référence. Tout est
+débloqué, sans publicité ni badge « Pro ».
 
-## Vague 2 — Coffre privé et verrouillage
+## Fait en 0.3.0
 
-- Cacher photos, vidéos ou albums entiers hors de la galerie
-  (stockage privé chiffré AES-GCM, clé Android Keystore).
-- Ouverture par empreinte ou code PIN de secours.
-- Coffre masquable : bouton disparu, triple tap pour entrer.
-- Verrouillage de toute la galerie par empreinte, verrouillage automatique.
-- Masquage dans l'écran des applications récentes.
+- **Visionneuse** : en-tête date/heure locale, miniatures défilantes,
+  pilule d'actions, plein écran immersif, menu Google Lens / Pivoter /
+  Renommer / Fond d'écran ou contact / Ouvrir avec, feuille d'infos
+  EXIF (appareil, ouverture, vitesse, ISO quand présents).
+- **Éditeur** : recadrage 15 ratios + redressement + retournements +
+  rotations, 19 curseurs, 30 filtres à intensité, annoter (dessin,
+  néon, texte, formes, emoji, flou/pixelisation), copie ou remplacement
+  explicite.
+- **Coffre** : espace privé de l'application, copie vérifiée SHA-256
+  avant corbeille système des originaux, restauration, empreinte ou PIN
+  salé, nom personnalisable, bouton masquable (appui long sur le titre
+  « Recherche »), verrouillage auto et de l'application, masquage
+  multitâche. Albums et sélection multiple déplaçables.
+- **IA locale v1** : interrupteur, indexation incrémentale annulable
+  avec progression et cache, catégories Personnes et visages,
+  Portraits et selfies, Captures d'écran, Documents, Vidéos.
+- **Super Delete** : fond flouté, vérification « Supprimer ces N ? »,
+  scans plein écran annulables, « Aléatoire, 1 sur 30 ».
 
-## Vague 3 — Nettoyage par swipe et doublons ✅ faite en 0.2.0
+## Reste à faire / limites assumées
 
-- Balayage : gauche supprimer, droite garder, haut favori, annuler.
-- Sessions par mois, sélections rapides, aléatoire 30.
-- Doublons par taille + empreinte échantillonnée en arrière-plan
-  (progression, annulable, cache) ; similaires en rafales.
-- Vérification des choix avant suppression, espace libéré affiché,
-  corbeille MediaStore.
-
-## Vague 4 — Éditeur photo
-
-- Filtres à intensité réglable (viser les 30 annoncés).
-- Curseurs : luminosité, contraste, ombres, chaleur, etc. (viser 19).
-- Recadrage, rotation, redressement, retournement.
-- Texte, dessin, formes, emoji.
-- Floutage / pixelisation (visages, numéros…).
-
-## Vague 5 — Recherche IA locale
-
-- Recherche par mot (« chien », « plage », « nourriture », un mois).
-- Albums automatiques : personnes, selfies, animaux, nature, nourriture,
-  documents, captures d'écran…
-- Tout sur l'appareil, aucune photo envoyée ; indexation incrémentale
-  en cache et interrupteur pour couper l'IA (pas de réanalyse complète
-  à chaque fermeture).
-
-## Améliorations repérées pour plus tard
-
-- Diaporama, informations EXIF détaillées, réglage de la qualité des
-  miniatures.
+- Schéma de déverrouillage du coffre (PIN et empreinte seulement).
+- Catégories Nature / Animaux / Nourriture : seulement avec un modèle
+  local fiable et léger, sans envoi réseau ; pas affichées en attendant.
+- Similaires = rafales par métadonnées (mêmes dimensions, moins d'une
+  minute), pas une comparaison visuelle.
+- Doublons = empreinte échantillonnée début/milieu/fin, pas lecture
+  intégrale des fichiers.
+- Ombres / hautes lumières / noirs / blancs de l'éditeur : approximations
+  gain + décalage (matrice couleur), pas de courbe sélective.
+- Diaporama, informations EXIF encore plus détaillées, réglage de la
+  qualité des miniatures.

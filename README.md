@@ -9,6 +9,53 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.3.0 — visionneuse, éditeur, coffre et IA locale
+
+- **Cartes de tri nettes** : fond flouté de la même image et photo nette
+  au centre, décodée à la résolution de l'écran (plus de miniature de
+  grille étirée, cause du flou des captures d'écran en 0.2.0).
+  Préchargement des 3 prochaines cartes, poster vidéo net.
+- **Visionneuse** comme les captures : fond noir, date et heure locale,
+  bande de miniatures défilante, pilule cœur / crayon / œil barré /
+  partage / corbeille, tap pour masquer l'interface, plein écran
+  immersif. Menu ⋮ : Google Lens (si présent), Pivoter, Renommer, Fond
+  d'écran ou contact, Ouvrir avec, Copier/Déplacer, luminosité.
+  Feuille d'infos : nom et dossier, taille, pixels, mégapixels, appareil
+  et pastilles EXIF (ouverture, vitesse, ISO) quand elles existent.
+- **Éditeur** complet, tout débloqué : Recadrer (cadre grille des tiers,
+  15 ratios défilants, règle de redressement, retournements, rotations),
+  Ajuster (**19 curseurs**), Filtres (**30 filtres** originaux à
+  intensité réglable, aperçus sur la photo), Annoter (dessin, néon,
+  texte, formes, emoji, floutage/pixelisation au doigt), annuler/refaire,
+  comparer en maintenant, enregistrement en copie ou remplacement
+  explicite, JPEG qualité élevée, EXIF de base préservé.
+- **Coffre privé réel** : copie vérifiée par empreinte SHA-256 dans
+  l'espace privé de l'application, originaux à la corbeille Android avec
+  confirmation système, restauration vers l'album d'origine. Ouverture
+  par empreinte ou code PIN (empreinte salée, jamais en clair), nom
+  personnalisable, bouton masquable (réouverture : appui long sur le
+  titre « Recherche »), verrouillage automatique à la sortie,
+  verrouillage de toute l'application en option, masquage dans les
+  applications récentes en option. Albums entiers et sélection multiple
+  déplaçables au coffre. Pas de schéma de déverrouillage.
+- **IA locale v1, honnête** : interrupteur (désactivée = aucune analyse,
+  aucune batterie), indexation incrémentale en arrière-plan avec
+  progression, annulable, reprise par cache sans tout réanalyser.
+  Catégories calculées sur l'appareil : Personnes et visages (détection
+  de visages Android), Portraits et selfies (visage occupant une grande
+  part de l'image), Captures d'écran, Documents (heuristique prudente),
+  Vidéos. Nature, animaux et nourriture ne sont **pas** affichés : sans
+  modèle externe, rien de fiable ne les distingue sur l'appareil.
+  Recherche par mot-clé sur les catégories, le nom, l'album et le mois.
+  Aucun envoi réseau.
+- **Super Delete comme la vidéo** : vérification « Supprimer ces N ?
+  Touche une photo pour la garder » avec ✕ sur chaque vignette et
+  boutons « Tout garder » / « Supprimer · taille », écrans de scan
+  plein écran pour Doublons et Similaires (anneau violet, pourcentage,
+  photo qui change, Annuler effectif), session « Aléatoire, 1 sur 30 ».
+- Sauvegarde Android désactivée (`allowBackup=false`) pour que le coffre
+  reste dans l'espace privé de l'appareil.
+
 ## Version 0.2.0 — nouvelle interface et Super Delete
 
 - **Interface refaite** d'après les captures de référence : thème sombre
@@ -23,8 +70,7 @@ Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
   choix des photos), colonnes et tri réglables, épinglage et couverture
   au choix (appui long).
 - **Recherche** : champ nom/album/mois, accès Favoris, Vidéos,
-  Similaires, Corbeille ; Coffre et IA affichés « Bientôt » (pas encore
-  faits, aucune fausse analyse).
+  Similaires, Corbeille ; Coffre et IA livrés en 0.3.0.
 - **Réglages** en sections : Apparence (mode sombre, 12 couleurs,
   format de date, luminosité, reprise/lecture auto/répétition vidéo),
   Confidentialité et sécurité, Fonctions, À propos (version, mise à jour,
@@ -130,7 +176,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_2_0.apk
+# -> build/Super-Gallery-0_3_0.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
@@ -150,15 +196,16 @@ javac -encoding UTF-8 -d /tmp/sg-test \
   app/src/main/java/fr/dartist/supergallery/CleanLogic.java \
   app/src/main/java/fr/dartist/supergallery/SwipeSession.java \
   app/src/main/java/fr/dartist/supergallery/UpdateLogic.java \
+  app/src/main/java/fr/dartist/supergallery/EditLogic.java \
   tests/MediaLogicTest.java
 java -cp /tmp/sg-test MediaLogicTest
 ```
 
 ## Suite
 
-Le coffre privé, l'éditeur photo et la recherche IA locale sont décrits
-dans [ROADMAP.md](ROADMAP.md). Ils ne sont **pas** encore faits
-(affichés « Bientôt » dans l'application).
+Coffre, éditeur et IA locale v1 sont livrés en 0.3.0. Restent décrits
+dans [ROADMAP.md](ROADMAP.md) : schéma de déverrouillage, catégories
+nature/animaux/nourriture (modèle local fiable à trouver), diaporama.
 
 ## Licence
 
