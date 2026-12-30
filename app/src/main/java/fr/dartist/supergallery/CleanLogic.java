@@ -28,7 +28,7 @@ public final class CleanLogic {
     };
 
     // Seuils des sélections rapides (affichés tels quels, compteurs réels).
-    public static final long BIG_VIDEO_BYTES = 50L * 1024 * 1024;
+    public static final long BIG_VIDEO_BYTES = 25L * 1024 * 1024;
     public static final long BIG_PHOTO_BYTES = 8L * 1024 * 1024;
 
     // ---- Regroupement par jour -------------------------------------------
@@ -80,20 +80,26 @@ public final class CleanLogic {
     /** Regroupe une liste déjà triée par date décroissante, par jour. */
     public static List<DayGroup> groupByDay(List<MediaItem> items, long nowMillis) {
         List<DayGroup> groups = new ArrayList<>();
+        // Fusion par jour même si la liste n'est pas parfaitement triée
+        // (date de prise de vue vs date de modification MediaStore) :
+        // jamais deux en-têtes pour le même jour.
+        Map<Long, DayGroup> byDay = new LinkedHashMap<>();
         DayGroup current = null;
         long currentDay = Long.MIN_VALUE;
         long nextDay = Long.MIN_VALUE;
         for (MediaItem item : items) {
-            // Liste triée décroissante : un seul calcul Calendar par jour,
-            // pas par média (11 000 médias = 11 000 Calendar avant).
             if (current == null || item.dateMillis < currentDay
                     || item.dateMillis >= nextDay) {
                 currentDay = dayStart(item.dateMillis);
                 Calendar cal = calOf(currentDay);
                 cal.add(Calendar.DAY_OF_MONTH, 1);
                 nextDay = cal.getTimeInMillis();
-                current = headerFor(item.dateMillis, nowMillis);
-                groups.add(current);
+                current = byDay.get(currentDay);
+                if (current == null) {
+                    current = headerFor(item.dateMillis, nowMillis);
+                    byDay.put(currentDay, current);
+                    groups.add(current);
+                }
             }
             current.items.add(item);
         }
@@ -108,6 +114,8 @@ public final class CleanLogic {
         public int count;
         public long totalBytes;
         public String coverUri;
+        /** Médias du mois, remplis en un seul passage par monthsOf(). */
+        public final List<MediaItem> items = new ArrayList<>();
 
         MonthGroup(int year, int month, String label) {
             this.year = year;
@@ -137,15 +145,22 @@ public final class CleanLogic {
             }
             group.count++;
             group.totalBytes += Math.max(0, item.sizeBytes);
+            group.items.add(item);
         }
         return new ArrayList<>(map.values());
     }
 
     public static List<MediaItem> itemsOfMonth(List<MediaItem> items, int year, int month) {
+        // Bornes du mois calculées une fois, comparaison d'entiers ensuite.
+        Calendar cal = Calendar.getInstance();
+        cal.clear();
+        cal.set(year, month, 1);
+        long start = cal.getTimeInMillis();
+        cal.add(Calendar.MONTH, 1);
+        long end = cal.getTimeInMillis();
         List<MediaItem> out = new ArrayList<>();
         for (MediaItem item : items) {
-            Calendar cal = calOf(item.dateMillis);
-            if (cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month) {
+            if (item.dateMillis >= start && item.dateMillis < end) {
                 out.add(item);
             }
         }

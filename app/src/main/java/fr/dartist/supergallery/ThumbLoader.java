@@ -45,6 +45,8 @@ public final class ThumbLoader {
 
     private final Context appContext;
     private final ThreadPoolExecutor executor;
+    /** File prioritaire images nettes : jamais derrière 81 miniatures. */
+    private final ThreadPoolExecutor sharpExecutor;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final LruCache<String, Bitmap> cache;
     private final Set<String> inFlight =
@@ -54,7 +56,20 @@ public final class ThumbLoader {
         appContext = context.getApplicationContext();
         executor = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<Runnable>(96),
+                (task, pool) -> {
+                    // File pleine : jeter la plus ancienne ET libérer sa
+                    // clé, sinon inFlight grandit sans borne.
+                    Runnable oldest = pool.getQueue().poll();
+                    if (oldest instanceof KeyedTask) {
+                        inFlight.remove(((KeyedTask) oldest).key);
+                    }
+                    if (!pool.isShutdown()) pool.execute(task);
+                });
+        sharpExecutor = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<Runnable>(32),
                 new ThreadPoolExecutor.DiscardOldestPolicy());
+        // Purge du cache disque en arrière-plan, une fois par processus.
+        sharpExecutor.execute(this::pruneDiskCache);
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024 / 8);
         cache = new LruCache<String, Bitmap>(Math.max(4096, maxKb)) {
             @Override
@@ -69,17 +84,55 @@ public final class ThumbLoader {
         return instance;
     }
 
-    private void submit(Runnable task) {
-        try {
-            executor.execute(task);
-        } catch (Exception ignored) {
-            // File pleine : la cellule redemandera au prochain affichage.
+    private static final class KeyedTask implements Runnable {
+        final String key;
+        final Runnable body;
+
+        KeyedTask(String key, Runnable body) {
+            this.key = key;
+            this.body = body;
         }
+
+        @Override
+        public void run() {
+            body.run();
+        }
+    }
+
+    private void submit(String key, Runnable task) {
+        try {
+            executor.execute(new KeyedTask(key, task));
+        } catch (Exception ignored) {
+            inFlight.remove(key);
+        }
+    }
+
+    private void submitSharp(String key, Runnable task) {
+        try {
+            sharpExecutor.execute(new KeyedTask(key, task));
+        } catch (Exception ignored) {
+            inFlight.remove(key);
+        }
+    }
+
+    /** Miniature mémoire seule (coffre : jamais de cache disque en clair). */
+    public void loadMemory(String uriString, ImageView imageView, int sizePx) {
+        loadInternal(uriString, imageView, sizePx, false);
     }
 
     /** Miniature de cellule : mémoire -> disque -> plateforme/décodage. */
     public void load(String uriString, ImageView imageView, int sizePx) {
+        // Les fichiers du coffre (file:// privé) ne vont jamais sur disque.
+        loadInternal(uriString, imageView, sizePx,
+                uriString == null || !uriString.startsWith("file:"));
+    }
+
+    private void loadInternal(String uriString, ImageView imageView,
+                              int sizePx, boolean useDisk) {
         final String key = uriString + "@" + sizePx;
+        if (key.equals(imageView.getTag()) && inFlight.contains(key)) {
+            return; // déjà en cours pour cette cellule : pas de clignotement
+        }
         imageView.setTag(key);
         Bitmap cached = cache.get(key);
         if (cached != null) {
@@ -88,14 +141,14 @@ public final class ThumbLoader {
         }
         imageView.setImageBitmap(null);
         inFlight.add(key);
-        submit(() -> {
+        submit(key, () -> {
             try {
                 // Cellule recyclée entre-temps : ne rien décoder hors écran.
                 if (!key.equals(imageView.getTag())) return;
-                Bitmap bitmap = readDiskCache(key);
+                Bitmap bitmap = useDisk ? readDiskCache(key) : null;
                 if (bitmap == null) {
                     bitmap = decodeThumbnail(Uri.parse(uriString), sizePx);
-                    if (bitmap != null) writeDiskCache(key, bitmap);
+                    if (bitmap != null && useDisk) writeDiskCache(key, bitmap);
                 }
                 if (bitmap != null) cache.put(key, bitmap);
                 final Bitmap result = bitmap;
@@ -153,22 +206,107 @@ public final class ThumbLoader {
         try {
             File file = diskFile(key);
             if (file == null || !file.exists()) return null;
+            Bitmap bitmap;
             try (InputStream in = new FileInputStream(file)) {
-                return BitmapFactory.decodeStream(in);
+                bitmap = BitmapFactory.decodeStream(in);
             }
+            if (bitmap == null) {
+                // Fichier corrompu : le retirer, il sera régénéré.
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                file.setLastModified(System.currentTimeMillis());
+            }
+            return bitmap;
         } catch (Exception | OutOfMemoryError e) {
             return null;
         }
     }
 
     private void writeDiskCache(String key, Bitmap bitmap) {
+        File tmp = null;
         try {
             File file = diskFile(key);
             if (file == null || file.exists()) return;
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out);
+            // Écriture atomique : temporaire unique puis renommage, deux
+            // décodages simultanés ne corrompent jamais le fichier final.
+            tmp = new File(file.getParentFile(),
+                    file.getName() + "." + Thread.currentThread().getId() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                    return;
+                }
+            }
+            if (!tmp.renameTo(file)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
             }
         } catch (Exception ignored) {
+            if (tmp != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        }
+    }
+
+    /** Cache disque borné (~150 Mo) : purge des plus anciennes. */
+    private void pruneDiskCache() {
+        try {
+            File dir = new File(appContext.getCacheDir(), "miniatures");
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            long total = 0;
+            java.util.List<File> sorted = new java.util.ArrayList<>();
+            for (File file : files) {
+                if (file.getName().endsWith(".tmp")) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                } else {
+                    total += file.length();
+                    sorted.add(file);
+                }
+            }
+            long cap = 150L * 1024 * 1024;
+            if (total <= cap) return;
+            sorted.sort((a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (File file : sorted) {
+                if (total <= cap * 4 / 5) break;
+                long len = file.length();
+                if (file.delete()) total -= len;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Invalide toutes les tailles d'un média (édition/remplacement). */
+    public void invalidate(String uriString) {
+        for (String key : cache.snapshot().keySet()) {
+            if (key.startsWith(uriString + "@")
+                    || key.startsWith(uriString + "#")) {
+                cache.remove(key);
+            }
+        }
+        submitSharp(uriString, () -> {
+            for (int size : new int[]{120, 140, 160, 180, 240, 360, 420, 720}) {
+                File file = diskFile(uriString + "@" + size);
+                if (file != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                }
+            }
+        });
+    }
+
+    /** Réduit le cache mémoire sous pression (onTrimMemory). */
+    public void trimMemory(int level) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+            cache.evictAll();
+        } else if (level >= android.content.ComponentCallbacks2
+                .TRIM_MEMORY_BACKGROUND) {
+            cache.trimToSize(cache.maxSize() / 2);
         }
     }
 
@@ -191,8 +329,8 @@ public final class ThumbLoader {
             if (placeholder != null) break;
         }
         if (placeholder != null) setBitmap(imageView, placeholder);
-        inFlight.add(key);
-        submit(() -> {
+        if (!inFlight.add(key)) return; // déjà en cours
+        submitSharp(key, () -> {
             try {
                 if (!key.equals(imageView.getTag())) return;
                 Bitmap bitmap = decodeSharp(item, targetW, targetH);
@@ -213,8 +351,8 @@ public final class ThumbLoader {
     public void preloadSharp(MediaItem item, int targetW, int targetH) {
         final String key = item.uri + "#sharp@" + targetW + "x" + targetH;
         if (cache.get(key) != null) return;
-        inFlight.add(key);
-        submit(() -> {
+        if (!inFlight.add(key)) return;
+        submitSharp(key, () -> {
             try {
                 Bitmap bitmap = decodeSharp(item, targetW, targetH);
                 if (bitmap != null) cache.put(key, bitmap);
@@ -239,10 +377,14 @@ public final class ThumbLoader {
                 retriever.setDataSource(appContext, uri);
                 Bitmap frame = retriever.getFrameAtTime(0,
                         MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                if (frame != null && frame.getWidth() > targetW * 2) {
+                if (frame != null && (frame.getWidth() > targetW
+                        || frame.getHeight() > targetH)) {
+                    float ratio = Math.min(
+                            (float) targetW / frame.getWidth(),
+                            (float) targetH / frame.getHeight());
                     Bitmap scaled = Bitmap.createScaledBitmap(frame,
-                            targetW, Math.max(1,
-                                    frame.getHeight() * targetW / frame.getWidth()),
+                            Math.max(1, Math.round(frame.getWidth() * ratio)),
+                            Math.max(1, Math.round(frame.getHeight() * ratio)),
                             true);
                     if (scaled != frame) frame.recycle();
                     return scaled;

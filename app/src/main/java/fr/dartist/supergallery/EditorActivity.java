@@ -137,6 +137,10 @@ public class EditorActivity extends Activity {
     private TextView dimensionsView;
     private TextView angleView;
     private final TextView[] tabViews = new TextView[4];
+    private final IconView[] tabIcons = new IconView[4];
+    private FrameLayout undoButton;
+    private FrameLayout redoButton;
+    private Button saveButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingRender;
 
@@ -204,8 +208,10 @@ public class EditorActivity extends Activity {
         LinearLayout spacer = new LinearLayout(this);
         spacer.setLayoutParams(weight(1f));
         header.addView(spacer);
-        header.addView(iconButton(IconView.UNDO, "Annuler", v -> undo()));
-        header.addView(iconButton(IconView.REDO, "Refaire", v -> redo()));
+        undoButton = iconButton(IconView.UNDO, "Annuler", v -> undo());
+        redoButton = iconButton(IconView.REDO, "Refaire", v -> redo());
+        header.addView(undoButton);
+        header.addView(redoButton);
         FrameLayout compare = iconButton(IconView.COMPARE,
                 "Maintenir pour voir l'original", null);
         compare.setOnTouchListener((v, event) -> {
@@ -221,6 +227,7 @@ public class EditorActivity extends Activity {
         });
         header.addView(compare);
         Button save = new Button(this);
+        saveButton = save;
         save.setText("Enregistrer");
         save.setTextColor(Color.WHITE);
         save.setTextSize(15);
@@ -268,6 +275,7 @@ public class EditorActivity extends Activity {
             label.setGravity(Gravity.CENTER);
             tabBox.addView(label);
             tabViews[i] = label;
+            tabIcons[i] = icon;
             tabBox.setOnClickListener(v -> {
                 tab = index;
                 updateTabs();
@@ -287,6 +295,9 @@ public class EditorActivity extends Activity {
             tabViews[i].setTypeface(null,
                     i == tab ? android.graphics.Typeface.BOLD
                             : android.graphics.Typeface.NORMAL);
+            if (tabIcons[i] != null) {
+                tabIcons[i].setIconColor(i == tab ? Color.WHITE : 0xFF8E8E98);
+            }
         }
     }
 
@@ -317,6 +328,13 @@ public class EditorActivity extends Activity {
     }
 
     // ---- Panneaux par onglet -------------------------------------------------
+
+    private void tintSeek(SeekBar seek) {
+        android.content.res.ColorStateList tint =
+                android.content.res.ColorStateList.valueOf(theme.accent);
+        seek.setProgressTintList(tint);
+        seek.setThumbTintList(tint);
+    }
 
     private void buildPanel() {
         panelBox.removeAllViews();
@@ -467,6 +485,7 @@ public class EditorActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             rowLayout.addView(label);
             SeekBar seek = new SeekBar(this);
+            tintSeek(seek);
             seek.setMax(200);
             seek.setProgress(Math.round(state.adjust[i] * 100) + 100);
             seek.setLayoutParams(weight(1f));
@@ -512,6 +531,7 @@ public class EditorActivity extends Activity {
         TextView intensityLabel = text("Intensité", 12, 0xFF9A9AA6, false);
         header.addView(intensityLabel);
         SeekBar intensity = new SeekBar(this);
+        tintSeek(intensity);
         intensity.setMax(100);
         intensity.setProgress(Math.round(state.filterIntensity * 100));
         intensity.setLayoutParams(new LinearLayout.LayoutParams(dp(130),
@@ -542,9 +562,12 @@ public class EditorActivity extends Activity {
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout rowLayout = row();
         rowLayout.setPadding(dp(12), dp(8), dp(12), dp(12));
-        Bitmap thumbSource = Bitmap.createScaledBitmap(previewSource, 120,
-                Math.max(1, 120 * previewSource.getHeight()
-                        / Math.max(1, previewSource.getWidth())), true);
+        float thumbRatio = Math.min(120f / previewSource.getWidth(),
+                120f / previewSource.getHeight());
+        Bitmap thumbSource = Bitmap.createScaledBitmap(previewSource,
+                Math.max(1, Math.round(previewSource.getWidth() * thumbRatio)),
+                Math.max(1, Math.round(previewSource.getHeight() * thumbRatio)),
+                true);
         for (int i = 0; i < EditLogic.FILTER_NAMES.length; i++) {
             final int index = i;
             LinearLayout card = new LinearLayout(this);
@@ -635,6 +658,7 @@ public class EditorActivity extends Activity {
         TextView widthLabel = text("Épaisseur", 13, Color.WHITE, false);
         widthRow.addView(widthLabel);
         SeekBar width = new SeekBar(this);
+        tintSeek(width);
         width.setMax(100);
         width.setProgress(Math.round((markupWidth - 0.004f) / 0.04f * 100));
         width.setLayoutParams(weight(1f));
@@ -705,8 +729,17 @@ public class EditorActivity extends Activity {
         afterChange();
     }
 
+    private void updateHistoryButtons() {
+        if (undoButton != null) {
+            undoButton.setAlpha(undoStack.isEmpty() ? 0.35f : 1f);
+            redoButton.setAlpha(redoStack.isEmpty() ? 0.35f : 1f);
+        }
+        if (saveButton != null) saveButton.setAlpha(dirty ? 1f : 0.55f);
+    }
+
     private void afterChange() {
         dirty = true;
+        updateHistoryButtons();
         updateDimensions();
         renderPreview();
     }
@@ -751,8 +784,26 @@ public class EditorActivity extends Activity {
 
     private void renderPreview() {
         if (previewSource == null) return;
-        rendered = render(previewSource, tab == TAB_CROP);
+        Bitmap next;
+        try {
+            next = render(previewSource, tab == TAB_CROP);
+        } catch (OutOfMemoryError oom) {
+            return; // garder l'aperçu précédent plutôt que crasher
+        }
+        Bitmap old = rendered;
+        rendered = next;
+        if (old != null && old != next && old != previewSource) old.recycle();
         canvasView.invalidate();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (pendingRender != null) handler.removeCallbacks(pendingRender);
+        if (rendered != null && rendered != previewSource) rendered.recycle();
+        if (previewSource != null) previewSource.recycle();
+        rendered = null;
+        previewSource = null;
+        super.onDestroy();
     }
 
     /**
@@ -762,19 +813,29 @@ public class EditorActivity extends Activity {
     private Bitmap render(Bitmap source, boolean cropPreview) {
         Bitmap transformed = transform(source);
         Bitmap cropped = cropPreview ? transformed : cropBitmap(transformed);
-        if (cropped != transformed && cropPreview) transformed.recycle();
         float[] matrix = EditLogic.multiply(
                 EditLogic.blendWithIdentity(
                         EditLogic.filterMatrix(state.filter), state.filterIntensity),
                 EditLogic.adjustMatrix(state.adjust));
         Bitmap colored = applyMatrix(cropped, matrix);
-        if (colored != cropped) cropped.recycle();
         Bitmap effected = applySpatialEffects(colored);
-        if (effected != colored) colored.recycle();
         if (!cropPreview && !state.annotations.isEmpty()) {
+            if (effected == source || !effected.isMutable()) {
+                effected = effected.copy(Bitmap.Config.ARGB_8888, true);
+            }
             Canvas canvas = new Canvas(effected);
             for (Annotation annotation : state.annotations) {
                 drawAnnotation(canvas, annotation, effected);
+            }
+        }
+        if (effected == source) {
+            effected = source.copy(Bitmap.Config.ARGB_8888, false);
+        }
+        // Libérer les intermédiaires (jamais la source, jamais le final).
+        for (Bitmap step : new Bitmap[]{transformed, cropped, colored}) {
+            if (step != null && step != source && step != effected
+                    && !step.isRecycled()) {
+                step.recycle();
             }
         }
         return effected;
@@ -791,7 +852,7 @@ public class EditorActivity extends Activity {
                         source.getHeight(), matrix, true)
                 : source;
         if (Math.abs(state.straighten) < 0.01f) {
-            return step == source ? source.copy(Bitmap.Config.ARGB_8888, false) : step;
+            return step; // identité : pas de copie plein cadre inutile
         }
         double rad = Math.toRadians(Math.abs(state.straighten));
         int w = step.getWidth();
@@ -819,10 +880,23 @@ public class EditorActivity extends Activity {
         y = Math.min(y, transformed.getHeight() - 1);
         w = Math.min(w, transformed.getWidth() - x);
         h = Math.min(h, transformed.getHeight() - y);
+        if (x == 0 && y == 0 && w == transformed.getWidth()
+                && h == transformed.getHeight()) {
+            return transformed; // recadrage plein cadre : pas de copie
+        }
         return Bitmap.createBitmap(transformed, x, y, w, h);
     }
 
     private Bitmap applyMatrix(Bitmap source, float[] matrixValues) {
+        float[] identity = EditLogic.identity();
+        boolean neutral = true;
+        for (int i = 0; i < 20; i++) {
+            if (Math.abs(matrixValues[i] - identity[i]) > 0.001f) {
+                neutral = false;
+                break;
+            }
+        }
+        if (neutral) return source;
         Bitmap out = Bitmap.createBitmap(source.getWidth(), source.getHeight(),
                 Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
@@ -840,7 +914,9 @@ public class EditorActivity extends Activity {
         float sharp = state.adjust[EditLogic.ADJ_SHARPNESS]
                 + state.adjust[EditLogic.ADJ_CLARITY] * 0.7f;
         if (Math.abs(sharp) > 0.02f) {
-            result = convolve(result, sharp);
+            Bitmap sharpened = convolve(result, sharp);
+            if (result != source) result.recycle();
+            result = sharpened;
         }
         float blur = state.adjust[EditLogic.ADJ_BLUR];
         if (blur > 0.02f) {
@@ -864,15 +940,14 @@ public class EditorActivity extends Activity {
             if (grain > 0.02f) {
                 Random random = new Random(42);
                 Paint paint = new Paint();
-                int dots = (int) (result.getWidth() * result.getHeight()
-                        * 0.02f * grain);
+                int dots = Math.min(20_000, (int) (result.getWidth()
+                        * result.getHeight() * 0.02f * grain));
                 for (int i = 0; i < dots; i++) {
                     int gray = random.nextInt(256);
                     paint.setColor(Color.argb((int) (90 * grain), gray, gray, gray));
-                    canvas.drawRect(random.nextInt(result.getWidth()),
-                            random.nextInt(result.getHeight()),
-                            random.nextInt(result.getWidth()) + 2,
-                            random.nextInt(result.getHeight()) + 2, paint);
+                    int x = random.nextInt(result.getWidth());
+                    int y = random.nextInt(result.getHeight());
+                    canvas.drawRect(x, y, x + 2, y + 2, paint);
                 }
             }
             if (Math.abs(vignette) > 0.02f) {
@@ -901,17 +976,22 @@ public class EditorActivity extends Activity {
         for (int y = 1; y < h - 1; y++) {
             for (int x = 1; x < w - 1; x++) {
                 int i = y * w + x;
-                int r = 0, g = 0, b = 0;
-                int[] neighbors = {i - w, i + w, i - 1, i + 1};
                 int centerPixel = pixels[i];
-                r = Math.round(Color.red(centerPixel) * center);
-                g = Math.round(Color.green(centerPixel) * center);
-                b = Math.round(Color.blue(centerPixel) * center);
-                for (int n : neighbors) {
-                    r -= Math.round(Color.red(pixels[n]) * amount);
-                    g -= Math.round(Color.green(pixels[n]) * amount);
-                    b -= Math.round(Color.blue(pixels[n]) * amount);
-                }
+                int r = Math.round(Color.red(centerPixel) * center
+                        - amount * (Color.red(pixels[i - w])
+                                + Color.red(pixels[i + w])
+                                + Color.red(pixels[i - 1])
+                                + Color.red(pixels[i + 1])));
+                int g = Math.round(Color.green(centerPixel) * center
+                        - amount * (Color.green(pixels[i - w])
+                                + Color.green(pixels[i + w])
+                                + Color.green(pixels[i - 1])
+                                + Color.green(pixels[i + 1])));
+                int b = Math.round(Color.blue(centerPixel) * center
+                        - amount * (Color.blue(pixels[i - w])
+                                + Color.blue(pixels[i + w])
+                                + Color.blue(pixels[i - 1])
+                                + Color.blue(pixels[i + 1])));
                 out[i] = Color.argb(Color.alpha(centerPixel),
                         clamp255(r), clamp255(g), clamp255(b));
             }
@@ -1036,6 +1116,24 @@ public class EditorActivity extends Activity {
     // ---- Enregistrement -----------------------------------------------------------
 
     private void chooseSaveMode() {
+        VaultStore vault = new VaultStore(this);
+        if (vault.isVaultItem(item)) {
+            new NiceDialog.Builder(this)
+                    .setTitle("Photo du coffre")
+                    .setMessage("Pour ne pas faire sortir cette photo du "
+                            + "coffre, l'enregistrement dans la galerie est "
+                            + "bloqué. Restaurez-la d'abord si vous voulez "
+                            + "l'éditer puis la remettre au coffre.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        if (MediaHolder.trashed) {
+            new NiceDialog.Builder(this)
+                    .setTitle("Photo à la corbeille")
+                    .setMessage("Restaurez d'abord ce média pour l'éditer.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
         if (previewSource == null) return;
         new NiceDialog.Builder(this)
                 .setTitle("Enregistrer")
@@ -1070,13 +1168,41 @@ public class EditorActivity extends Activity {
             if (full == null) {
                 result = "Impossible de relire la photo en pleine résolution";
             } else {
-                Bitmap edited = render(full, false);
+                Bitmap edited;
+                try {
+                    edited = render(full, false);
+                } catch (OutOfMemoryError oom) {
+                    // Repli résolution moitié plutôt qu'un thread mort.
+                    full.recycle();
+                    full = ThumbLoader.decodeSampled(this, item.uri, 4000, 4000, false);
+                    if (full == null) {
+                        runOnUiThread(() -> {
+                            progress.dismiss();
+                            NiceDialog.feedback(this,
+                                    "Échec : mémoire insuffisante pour cette photo");
+                        });
+                        return;
+                    }
+                    try {
+                        edited = render(full, false);
+                    } catch (OutOfMemoryError oom2) {
+                        full.recycle();
+                        runOnUiThread(() -> {
+                            progress.dismiss();
+                            NiceDialog.feedback(this,
+                                    "Échec : mémoire insuffisante pour cette photo");
+                        });
+                        return;
+                    }
+                }
                 if (replace) {
                     success = MediaOps.replaceOriginal(this, item, edited);
                     result = success
                             ? "Original remplacé"
                             : "Android a refusé d'écraser l'original";
                     if (!success) {
+                        edited.recycle();
+                        full.recycle();
                         runOnUiThread(() -> {
                             progress.dismiss();
                             new NiceDialog.Builder(this)
@@ -1102,6 +1228,7 @@ public class EditorActivity extends Activity {
                 }
                 edited.recycle();
                 full.recycle();
+                if (success) ThumbLoader.get(this).invalidate(item.uri);
             }
             final String message = result;
             final boolean ok = success;

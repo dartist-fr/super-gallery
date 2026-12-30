@@ -58,8 +58,9 @@ public final class IconView extends View {
     public static final int FULLSCREEN = 42;
     public static final int FLIP_H = 43;
     public static final int FLIP_V = 44;
+    public static final int PAUSE = 45;
 
-    private final int type;
+    private int type;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean filled;
 
@@ -74,6 +75,11 @@ public final class IconView extends View {
 
     public void setIconColor(int color) {
         paint.setColor(color);
+        invalidate();
+    }
+
+    public void setType(int type) {
+        this.type = type;
         invalidate();
     }
 
@@ -95,6 +101,7 @@ public final class IconView extends View {
 
         switch (type) {
             case PHOTO: {
+                paint.setStrokeWidth(2.3f);
                 canvas.drawRoundRect(new RectF(3, 5, 21, 19), 2.5f, 2.5f, paint);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(8.5f, 10f, 1.6f, paint);
@@ -109,6 +116,7 @@ public final class IconView extends View {
                 break;
             }
             case ALBUMS: {
+                paint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(new RectF(4, 4, 10.5f, 10.5f), 2f, 2f, paint);
                 canvas.drawRoundRect(new RectF(13.5f, 4, 20, 10.5f), 2f, 2f, paint);
                 canvas.drawRoundRect(new RectF(4, 13.5f, 10.5f, 20), 2f, 2f, paint);
@@ -116,11 +124,13 @@ public final class IconView extends View {
                 break;
             }
             case SEARCH: {
+                paint.setStrokeWidth(2.6f);
                 canvas.drawCircle(10.5f, 10.5f, 6.5f, paint);
                 canvas.drawLine(15.5f, 15.5f, 20.5f, 20.5f, paint);
                 break;
             }
             case SETTINGS: {
+                paint.setStrokeWidth(2.5f);
                 canvas.drawCircle(12, 12, 3.2f, paint);
                 for (int i = 0; i < 8; i++) {
                     double a = i * Math.PI / 4;
@@ -361,6 +371,12 @@ public final class IconView extends View {
                 back.cubicTo(4, 14.2f, 4.8f, 15, 6, 15);
                 back.lineTo(9, 15);
                 canvas.drawPath(back, paint);
+                break;
+            }
+            case PAUSE: {
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawRoundRect(new RectF(6, 5, 10, 19), 1.5f, 1.5f, paint);
+                canvas.drawRoundRect(new RectF(14, 5, 18, 19), 1.5f, 1.5f, paint);
                 break;
             }
             case EXPAND: {

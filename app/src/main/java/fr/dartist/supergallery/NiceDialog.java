@@ -214,8 +214,18 @@ public final class NiceDialog extends Dialog {
             if (builder.cancelable) dismiss();
         });
         card.setClickable(true);
+        int screenHeight = getContext().getResources()
+                .getDisplayMetrics().heightPixels;
         FrameLayout.LayoutParams scrollParams = new FrameLayout.LayoutParams(
                 width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scroll.setLayoutParams(scrollParams);
+        // Plafond de hauteur : jamais plus de 86 % de l'écran.
+        root.post(() -> {
+            if (scroll.getHeight() > screenHeight * 0.86f) {
+                scrollParams.height = Math.round(screenHeight * 0.86f);
+                scroll.setLayoutParams(scrollParams);
+            }
+        });
         scrollParams.gravity = Gravity.CENTER;
         root.addView(scroll, scrollParams);
         setContentView(root);
@@ -469,6 +479,9 @@ public final class NiceDialog extends Dialog {
         layout.setGravity(Gravity.CENTER_VERTICAL);
         ProgressBar bar = new ProgressBar(activity);
         bar.setIndeterminate(true);
+        Theme progressTheme = Theme.from(activity, new Store(activity));
+        bar.setIndeterminateTintList(
+                android.content.res.ColorStateList.valueOf(progressTheme.accent));
         layout.addView(bar, new LinearLayout.LayoutParams(dp(activity, 34),
                 dp(activity, 34)));
         TextView label = new TextView(activity);

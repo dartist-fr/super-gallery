@@ -52,8 +52,8 @@ public final class VaultStore {
             while ((line = reader.readLine()) != null) {
                 String[] parts = line.split("\t", -1);
                 if (parts.length < 11) continue;
-                File file = new File(dir, parts[0]);
-                if (!file.exists()) continue;
+                File file = safeFile(parts[0]);
+                if (file == null || !file.exists()) continue;
                 out.add(new MediaItem(
                         Uri.fromFile(file).toString(),
                         parts[1], "coffre", parts[2],
@@ -102,7 +102,8 @@ public final class VaultStore {
                 return null;
             }
             String destHash = hashFile(dest);
-            if (!sourceHash.equals(destHash) || dest.length() == 0) {
+            if (!sourceHash.equals(destHash)
+                    || (item.sizeBytes > 0 && dest.length() != item.sizeBytes)) {
                 //noinspection ResultOfMethodCallIgnored
                 dest.delete();
                 return null;
@@ -112,7 +113,13 @@ public final class VaultStore {
             dest.delete();
             return null;
         }
-        appendIndex(fileName, item);
+        if (!appendIndex(fileName, item)) {
+            // Sans index, l'élément serait invisible au coffre alors que
+            // l'original partirait à la corbeille : échec propre.
+            //noinspection ResultOfMethodCallIgnored
+            dest.delete();
+            return null;
+        }
         return new MediaItem(Uri.fromFile(dest).toString(), item.name,
                 "coffre", item.bucketName, item.relativePath, item.mimeType,
                 item.dateMillis, dest.length(), item.width, item.height,
@@ -122,9 +129,10 @@ public final class VaultStore {
     /** Retire un élément du coffre (fichier privé + index). */
     public synchronized boolean remove(MediaItem vaultItem) {
         File file = fileOf(vaultItem);
-        boolean deleted = file == null || !file.exists() || file.delete();
-        rewriteIndexExcluding(file == null ? "" : file.getName());
-        return deleted;
+        if (file == null) return false;
+        boolean deleted = !file.exists() || file.delete();
+        boolean indexOk = rewriteIndexExcluding(file.getName());
+        return deleted && indexOk;
     }
 
     /**
@@ -155,29 +163,44 @@ public final class VaultStore {
         Uri newUri = resolver.insert(collection, values);
         if (newUri == null) return false;
         boolean ok = false;
-        try (InputStream in = new FileInputStream(file);
-             OutputStream out = resolver.openOutputStream(newUri)) {
-            if (out != null) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                long written = 0;
-                while ((read = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, read);
-                    written += read;
+        try {
+            String sourceHash = hashFile(file);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new FileInputStream(file);
+                 OutputStream out = resolver.openOutputStream(newUri)) {
+                if (out != null) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    long written = 0;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        digest.update(buffer, 0, read);
+                        written += read;
+                    }
+                    ok = written == file.length()
+                            && sourceHash.equals(hex(digest.digest()));
                 }
-                ok = written == file.length();
             }
         } catch (Exception ignored) {
-        }
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues done = new ContentValues();
-            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            try { resolver.update(newUri, done, null, null); }
-            catch (Exception ignored) { }
+            ok = false;
         }
         if (!ok) {
             try { resolver.delete(newUri, null, null); } catch (Exception ignored) { }
             return false;
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            try {
+                if (resolver.update(newUri, done, null, null) == 0) {
+                    resolver.delete(newUri, null, null);
+                    return false;
+                }
+            } catch (Exception e) {
+                try { resolver.delete(newUri, null, null); }
+                catch (Exception ignored) { }
+                return false;
+            }
         }
         return remove(vaultItem);
     }
@@ -187,28 +210,41 @@ public final class VaultStore {
         File file = fileOf(vaultItem);
         if (file == null) return false;
         List<String> lines = readIndexLines();
+        List<String> out = new ArrayList<>();
         boolean changed = false;
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(indexFile))) {
-            for (String line : lines) {
-                String[] parts = line.split("\t", -1);
-                if (parts.length >= 11 && parts[0].equals(file.getName())) {
-                    parts[1] = clean(newName);
-                    line = String.join("\t", parts);
-                    changed = true;
-                }
-                writer.write(line);
-                writer.newLine();
+        for (String line : lines) {
+            String[] parts = line.split("\t", -1);
+            if (parts.length >= 11 && parts[0].equals(file.getName())) {
+                parts[1] = clean(newName);
+                line = String.join("\t", parts);
+                changed = true;
             }
-        } catch (Exception e) {
-            return false;
+            out.add(line);
         }
-        return changed;
+        return changed && writeIndexLines(out);
     }
 
     public File fileOf(MediaItem vaultItem) {
         try {
             String path = Uri.parse(vaultItem.uri).getPath();
-            return path == null ? null : new File(path);
+            if (path == null) return null;
+            return safeFile(new File(path).getName());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Fichier du coffre par nom simple uniquement (anti traversée). */
+    private File safeFile(String name) {
+        if (name == null || name.isEmpty() || name.contains("/")
+                || name.contains("\\") || name.contains("..")) {
+            return null;
+        }
+        try {
+            File file = new File(dir, name);
+            String dirPath = dir.getCanonicalPath();
+            return file.getCanonicalPath().startsWith(dirPath + File.separator)
+                    ? file : null;
         } catch (Exception e) {
             return null;
         }
@@ -221,7 +257,7 @@ public final class VaultStore {
 
     // ---- Index ----------------------------------------------------------------
 
-    private void appendIndex(String fileName, MediaItem item) {
+    private boolean appendIndex(String fileName, MediaItem item) {
         try (BufferedWriter writer = new BufferedWriter(
                 new FileWriter(indexFile, true))) {
             writer.write(String.join("\t",
@@ -237,7 +273,39 @@ public final class VaultStore {
                     item.isVideo ? "1" : "0",
                     String.valueOf(item.sizeBytes)));
             writer.newLine();
-        } catch (Exception ignored) {
+            writer.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Réécriture atomique de l'index : fichier temporaire puis renommage. */
+    private boolean writeIndexLines(List<String> lines) {
+        File tmp = new File(dir, "index.tsv.tmp");
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(tmp))) {
+            for (String line : lines) {
+                writer.write(line);
+                writer.newLine();
+            }
+            writer.flush();
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return false;
+        }
+        if (tmp.renameTo(indexFile)) return true;
+        // Repli : copie puis suppression du temporaire.
+        try (InputStream in = new FileInputStream(tmp);
+             OutputStream out = new FileOutputStream(indexFile)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -254,17 +322,14 @@ public final class VaultStore {
         return lines;
     }
 
-    private void rewriteIndexExcluding(String fileName) {
-        List<String> lines = readIndexLines();
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(indexFile))) {
-            for (String line : lines) {
-                String[] parts = line.split("\t", -1);
-                if (parts.length >= 1 && parts[0].equals(fileName)) continue;
-                writer.write(line);
-                writer.newLine();
-            }
-        } catch (Exception ignored) {
+    private boolean rewriteIndexExcluding(String fileName) {
+        List<String> out = new ArrayList<>();
+        for (String line : readIndexLines()) {
+            String[] parts = line.split("\t", -1);
+            if (parts.length >= 1 && parts[0].equals(fileName)) continue;
+            out.add(line);
         }
+        return writeIndexLines(out);
     }
 
     private static String clean(String value) {

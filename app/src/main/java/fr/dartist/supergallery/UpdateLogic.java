@@ -60,7 +60,11 @@ public final class UpdateLogic {
         if (versionCode <= 0) {
             throw new IllegalArgumentException("versionCode invalide");
         }
-        if (apkUrl == null || !apkUrl.startsWith("https://")) {
+        if (!version.trim().matches("[0-9]+(\\.[0-9]+){1,3}")) {
+            throw new IllegalArgumentException("version invalide");
+        }
+        if (apkUrl == null || !apkUrl.startsWith(
+                "https://github.com/dartist-fr/super-gallery/releases/download/")) {
             throw new IllegalArgumentException("apkUrl invalide");
         }
         if (sha256 == null || !isSha256(sha256.trim())) {

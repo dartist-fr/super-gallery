@@ -146,7 +146,7 @@ public class ViewerActivity extends Activity {
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setLayoutParams(weight(1f));
-        titleView = text("", 17, Color.WHITE, true);
+        titleView = text("", 20, Color.WHITE, true);
         subtitleView = text("", 13, 0xFFB9B9C4, false);
         titles.addView(titleView);
         titles.addView(subtitleView);
@@ -186,7 +186,13 @@ public class ViewerActivity extends Activity {
         actionBar.addView(actionIcon(IconView.EYE_OFF, "Coffre", v -> vaultAction()));
         actionBar.addView(actionIcon(IconView.SHARE, "Partager", v -> {
             MediaItem item = current();
-            if (item != null) MediaOps.share(this, Collections.singletonList(item));
+            if (item != null) {
+            if (vault.isVaultItem(item)) {
+                toast("Partage désactivé dans le coffre : restaurez d'abord");
+            } else {
+                MediaOps.share(this, Collections.singletonList(item));
+            }
+        }
         }));
         actionBar.addView(actionIcon(IconView.TRASH, "Corbeille", v -> trashAction()));
         root.addView(actionBar);
@@ -303,7 +309,7 @@ public class ViewerActivity extends Activity {
             finish();
             return;
         }
-        titleView.setText(new SimpleDateFormat("d MMMM yyyy", Locale.FRENCH)
+        titleView.setText(new SimpleDateFormat(store.datePattern(), Locale.FRENCH)
                 .format(new Date(item.dateMillis)));
         String timePattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a";
         subtitleView.setText(new SimpleDateFormat("EEEE", Locale.FRENCH)
@@ -453,6 +459,10 @@ public class ViewerActivity extends Activity {
             toast("L'éditeur concerne les photos");
             return;
         }
+        if (MediaHolder.trashed) {
+            toast("Restaurez d'abord ce média pour le modifier");
+            return;
+        }
         startActivity(new Intent(this, EditorActivity.class));
     }
 
@@ -484,6 +494,10 @@ public class ViewerActivity extends Activity {
         playBox.setOnClickListener(v -> togglePlay());
         controls.addView(playBox);
         seekBar = new SeekBar(this);
+        seekBar.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(theme.accent));
+        seekBar.setThumbTintList(
+                android.content.res.ColorStateList.valueOf(theme.accent));
         seekBar.setLayoutParams(weight(1f));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -535,6 +549,8 @@ public class ViewerActivity extends Activity {
             updatePlayIcon();
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
+            videoPlaying = false;
+            updatePlayIcon();
             toast("Impossible de lire cette vidéo");
             return true;
         });
@@ -542,7 +558,8 @@ public class ViewerActivity extends Activity {
 
     private void updatePlayIcon() {
         if (playIcon != null) {
-            playIcon.setFilled(videoPlaying);
+            playIcon.setType(videoPlaying ? IconView.PAUSE : IconView.PLAY);
+            playIcon.setFilled(true);
             playIcon.setIconColor(Color.WHITE);
         }
     }
@@ -662,6 +679,10 @@ public class ViewerActivity extends Activity {
 
     private void openLens(MediaItem item) {
         closeOverlays();
+        if (vault.isVaultItem(item)) {
+            toast("Google Lens désactivé dans le coffre : restaurez d'abord");
+            return;
+        }
         String[] packages = {
                 "com.google.android.googlequicksearchbox",
                 "com.google.android.apps.lens"
@@ -685,6 +706,10 @@ public class ViewerActivity extends Activity {
         closeOverlays();
         if (item.isVideo) {
             toast("La rotation concerne les photos");
+            return;
+        }
+        if (vault.isVaultItem(item)) {
+            toast("Rotation désactivée dans le coffre : restaurez d'abord");
             return;
         }
         new NiceDialog.Builder(this)
@@ -725,8 +750,12 @@ public class ViewerActivity extends Activity {
                         final String result = message;
                         final boolean success = ok;
                         runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
                             toast(result);
-                            if (success && replace) showCurrent();
+                            if (success) {
+                                ThumbLoader.get(this).invalidate(item.uri);
+                                if (replace) showCurrent();
+                            }
                         });
                     }).start();
                 })
@@ -754,8 +783,16 @@ public class ViewerActivity extends Activity {
                         } else {
                             error = MediaOps.rename(this, item, newName);
                         }
-                        runOnUiThread(() -> toast(error == null
-                                ? "Renommé en « " + newName + " »" : error));
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (error == null) item.name = newName;
+                            new NiceDialog.Builder(this)
+                                    .setTitle(error == null ? "Renommé" : "Échec")
+                                    .setMessage(error == null
+                                            ? "Nouveau nom : « " + newName + " »"
+                                            : error)
+                                    .setPositiveButton("OK", null).show();
+                        });
                     }).start();
                 })
                 .show();
@@ -763,6 +800,10 @@ public class ViewerActivity extends Activity {
 
     private void wallpaperAction(MediaItem item) {
         closeOverlays();
+        if (vault.isVaultItem(item)) {
+            toast("Action désactivée dans le coffre : restaurez d'abord");
+            return;
+        }
         try {
             Intent intent = new Intent(Intent.ACTION_ATTACH_DATA);
             intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
@@ -775,6 +816,10 @@ public class ViewerActivity extends Activity {
 
     private void openWithAction(MediaItem item) {
         closeOverlays();
+        if (vault.isVaultItem(item)) {
+            toast("Action désactivée dans le coffre : restaurez d'abord");
+            return;
+        }
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(Uri.parse(item.uri), item.mimeType);
@@ -806,7 +851,7 @@ public class ViewerActivity extends Activity {
         handle.setLayoutParams(handleParams);
         infoSheet.addView(handle);
 
-        infoSheet.addView(text(new SimpleDateFormat("d MMMM yyyy", Locale.FRENCH)
+        infoSheet.addView(text(new SimpleDateFormat(store.datePattern(), Locale.FRENCH)
                 .format(new Date(item.dateMillis)), 21, Color.WHITE, true));
         String timePattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a";
         TextView when = text(new SimpleDateFormat("EEEE", Locale.FRENCH)
@@ -1047,10 +1092,12 @@ public class ViewerActivity extends Activity {
                 }
                 pendingVaultCopy = copy;
                 pendingVaultOriginal = item;
-                boolean requested = MediaOps.requestTrash(this,
+                boolean requested = Build.VERSION.SDK_INT >= 30
+                        && MediaOps.requestTrash(this,
                         Collections.singletonList(item), true, REQ_VAULT_TRASH);
                 if (!requested) {
-                    int deleted = MediaOps.deleteDirect(this,
+                    int deleted = Build.VERSION.SDK_INT >= 30 ? 0
+                            : MediaOps.deleteDirect(this,
                             Collections.singletonList(item));
                     if (deleted > 0) {
                         pendingVaultCopy = null;
@@ -1126,8 +1173,8 @@ public class ViewerActivity extends Activity {
                             }
                             toast("Copie en cours…");
                             MediaOps.copyToAlbum(this, Collections.singletonList(item),
-                                    target, (copied, error) -> {
-                                        if (copied == 0) {
+                                    target, (verified, error) -> {
+                                        if (verified.isEmpty()) {
                                             toast("Échec de la copie"
                                                     + (error != null ? " : " + error : ""));
                                             return;
@@ -1137,11 +1184,13 @@ public class ViewerActivity extends Activity {
                                             return;
                                         }
                                         pendingMoveOriginal = true;
-                                        boolean requested = MediaOps.requestTrash(this,
+                                        boolean requested = Build.VERSION.SDK_INT >= 30
+                                                && MediaOps.requestTrash(this,
                                                 Collections.singletonList(item),
                                                 true, REQ_TRASH);
                                         if (!requested) {
-                                            int deleted = MediaOps.deleteDirect(this,
+                                            int deleted = Build.VERSION.SDK_INT >= 30 ? 0
+                                                    : MediaOps.deleteDirect(this,
                                                     Collections.singletonList(item));
                                             pendingMoveOriginal = false;
                                             toast(deleted > 0
@@ -1190,7 +1239,28 @@ public class ViewerActivity extends Activity {
                 .show();
     }
 
+    private void removeUriAndContinue(String uri) {
+        for (int i = 0; i < MediaHolder.items.size(); i++) {
+            if (MediaHolder.items.get(i).uri.equals(uri)) {
+                MediaHolder.items.remove(i);
+                if (i < MediaHolder.index) MediaHolder.index--;
+                break;
+            }
+        }
+        if (MediaHolder.index >= MediaHolder.items.size()) {
+            MediaHolder.index = Math.max(0, MediaHolder.items.size() - 1);
+        }
+        buildFilmstrip();
+        if (MediaHolder.items.isEmpty()) finish();
+        else showCurrent();
+    }
+
     private void removeCurrentAndContinue() {
+        MediaItem cur = current();
+        if (cur != null) {
+            removeUriAndContinue(cur.uri);
+            return;
+        }
         if (!MediaHolder.items.isEmpty()) {
             MediaHolder.items.remove(MediaHolder.index);
             if (MediaHolder.index >= MediaHolder.items.size()) {
@@ -1236,8 +1306,28 @@ public class ViewerActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        if (menuCard != null || infoSheet != null) {
+            closeOverlays();
+        } else if (immersive) {
+            toggleImmersive();
+        } else if (!uiVisible) {
+            setUiVisible(true);
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (store.appLock() && store.hasPin()
+                && store.backgroundAt() > 0
+                && System.currentTimeMillis() - store.backgroundAt() > 30_000L
+                && resumedOnce) {
+            finish();
+            return;
+        }
         // Retour de l'éditeur : recharger l'image (copie ou remplacement).
         // Pas au premier affichage, jamais pour une vidéo (position gardée).
         if (!resumedOnce) {
@@ -1252,6 +1342,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        store.setBackgroundAt(System.currentTimeMillis());
         saveVideoPosition();
         if (videoView != null && videoPlaying) {
             videoView.pause();

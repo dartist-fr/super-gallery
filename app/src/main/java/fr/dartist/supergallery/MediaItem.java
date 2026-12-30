@@ -7,7 +7,7 @@ package fr.dartist.supergallery;
  */
 public final class MediaItem {
     public final String uri;          // content://...
-    public final String name;         // nom de fichier
+    public String name; // mutable après renommage         // nom de fichier
     public final String bucketId;     // identifiant d'album MediaStore
     public final String bucketName;   // nom d'album
     public final String relativePath; // ex. "DCIM/Camera/" (peut être null avant Android 10)

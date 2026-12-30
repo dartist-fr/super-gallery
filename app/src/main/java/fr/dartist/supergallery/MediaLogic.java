@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Tri et recherche dans la galerie. Logique pure, testée dans tests/. */
 public final class MediaLogic {
@@ -20,6 +21,8 @@ public final class MediaLogic {
             "juillet", "aout", "septembre", "octobre", "novembre", "decembre"
     };
 
+    private static final Pattern MARKS = Pattern.compile("\\p{M}");
+
     private MediaLogic() {
     }
 
@@ -27,7 +30,7 @@ public final class MediaLogic {
     public static String normalize(String s) {
         if (s == null) return "";
         String n = Normalizer.normalize(s.toLowerCase(Locale.FRENCH), Normalizer.Form.NFD);
-        return n.replaceAll("\\p{M}", "");
+        return MARKS.matcher(n).replaceAll("");
     }
 
     /**
@@ -53,9 +56,31 @@ public final class MediaLogic {
     }
 
     public static List<MediaItem> filter(List<MediaItem> items, String query) {
+        // Requête normalisée une seule fois, Calendar réutilisé : la
+        // recherche sur 11 000 médias ne renormalise pas tout par item.
+        String q = normalize(query == null ? "" : query.trim());
         List<MediaItem> out = new ArrayList<>();
+        if (q.isEmpty()) {
+            out.addAll(items);
+            return out;
+        }
+        Calendar cal = Calendar.getInstance();
         for (MediaItem item : items) {
-            if (matches(item, query)) out.add(item);
+            if (normalize(item.name).contains(q)
+                    || normalize(item.bucketName).contains(q)) {
+                out.add(item);
+                continue;
+            }
+            cal.setTimeInMillis(item.dateMillis);
+            int month = cal.get(Calendar.MONTH);
+            int year = cal.get(Calendar.YEAR);
+            if (MONTHS_FR[month].contains(q)
+                    || (MONTHS_FR[month] + " " + year).contains(q)
+                    || String.valueOf(year).equals(q)
+                    || String.format(Locale.FRENCH, "%02d/%d", month + 1, year)
+                            .contains(q)) {
+                out.add(item);
+            }
         }
         return out;
     }
@@ -64,7 +89,12 @@ public final class MediaLogic {
         Comparator<MediaItem> cmp;
         switch (sortMode) {
             case SORT_NAME:
-                cmp = (a, b) -> normalize(a.name).compareTo(normalize(b.name));
+                // Clé normalisée précalculée une fois par item, pas à
+                // chaque comparaison (tri par nom sur 11 000 médias).
+                java.util.Map<MediaItem, String> keys =
+                        new java.util.IdentityHashMap<>();
+                for (MediaItem item : items) keys.put(item, normalize(item.name));
+                cmp = (a, b) -> keys.get(a).compareTo(keys.get(b));
                 break;
             case SORT_SIZE:
                 cmp = (a, b) -> Long.compare(b.sizeBytes, a.sizeBytes);
@@ -79,13 +109,18 @@ public final class MediaLogic {
 
     /** Taille lisible en français : "1,4 Mo". */
     public static String formatSize(long bytes) {
+        if (bytes <= 0) return "0 o";
         if (bytes < 1024) return bytes + " o";
-        String[] units = {"Ko", "Mo", "Go", "To"};
+        String[] units = {"ko", "Mo", "Go", "To"};
         double value = bytes;
         int unit = -1;
         while (value >= 1024 && unit < units.length - 1) {
             value /= 1024.0;
             unit++;
+        }
+        // Comme la référence : « 90 Go », « 209 ko », « 8,2 Mo ».
+        if (Math.abs(value - Math.rint(value)) < 0.05) {
+            return String.format(Locale.FRENCH, "%.0f %s", value, units[unit]);
         }
         return String.format(Locale.FRENCH, "%.1f %s", value, units[unit]);
     }

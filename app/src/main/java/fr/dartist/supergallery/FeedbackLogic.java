@@ -21,7 +21,11 @@ public final class FeedbackLogic {
                 "échec", "impossible", "indisponible", "incorrect", "refus",
                 "aucun", "aucune", "vide", "n'est pas", "non copié",
                 "sélectionnez", "touchez la photo", "tout est trié",
-                "déjà tout trié", "restauration non disponible"
+                "déjà tout trié", "restauration non disponible",
+                "ne correspondent pas", "4 à 8 chiffres", "rien à",
+                "déjà dans", "concerne les photos", "n'ont pas pu",
+                "0 élément", "annulé", "annulée", "ne peut pas",
+                "mémoire insuffisante", "corrompu"
         };
         for (String keyword : important) {
             if (m.contains(keyword)) return true;

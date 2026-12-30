@@ -126,8 +126,16 @@ public final class AiIndex {
         signatureByUri.put(item.uri, signature(item));
     }
 
+    /** Retire les médias disparus de l'index. */
+    public synchronized void purge(java.util.Set<String> aliveUris) {
+        load();
+        categoriesByUri.keySet().retainAll(aliveUris);
+        signatureByUri.keySet().retainAll(aliveUris);
+    }
+
     public synchronized void save() {
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(indexFile))) {
+        File tmp = new File(indexFile.getParentFile(), indexFile.getName() + ".tmp");
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(tmp))) {
             for (Map.Entry<String, Integer> entry : categoriesByUri.entrySet()) {
                 writer.write(entry.getKey());
                 writer.write('\t');
@@ -136,7 +144,15 @@ public final class AiIndex {
                 writer.write(String.valueOf(entry.getValue()));
                 writer.newLine();
             }
+            writer.flush();
         } catch (Exception ignored) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return;
+        }
+        if (!tmp.renameTo(indexFile)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
         }
     }
 
@@ -197,8 +213,10 @@ public final class AiIndex {
             int width = bitmap.getWidth() % 2 == 0
                     ? bitmap.getWidth() : bitmap.getWidth() - 1;
             if (width < 40 || bitmap.getHeight() < 40) return 0f;
-            Bitmap rgb565 = Bitmap.createBitmap(bitmap, 0, 0, width,
-                    bitmap.getHeight()).copy(Bitmap.Config.RGB_565, false);
+            Bitmap cropped = Bitmap.createBitmap(bitmap, 0, 0, width,
+                    bitmap.getHeight());
+            Bitmap rgb565 = cropped.copy(Bitmap.Config.RGB_565, false);
+            if (cropped != bitmap) cropped.recycle();
             FaceDetector detector = new FaceDetector(width, rgb565.getHeight(), 8);
             FaceDetector.Face[] faces = new FaceDetector.Face[8];
             int found = detector.findFaces(rgb565, faces);

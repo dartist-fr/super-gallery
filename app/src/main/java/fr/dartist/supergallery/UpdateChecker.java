@@ -88,6 +88,9 @@ public final class UpdateChecker {
                 throw new IOException("Téléchargement refusé : HTTP " + code);
             }
             long total = connection.getContentLengthLong();
+            if (total > 100L * 1024 * 1024) {
+                throw new IOException("APK anormalement grand, annulé");
+            }
             long downloaded = 0;
             byte[] buffer = new byte[64 * 1024];
             try (InputStream in = connection.getInputStream();
@@ -96,6 +99,9 @@ public final class UpdateChecker {
                 while ((read = in.read(buffer)) != -1) {
                     out.write(buffer, 0, read);
                     downloaded += read;
+                    if (downloaded > 100L * 1024 * 1024) {
+                        throw new IOException("APK anormalement grand, annulé");
+                    }
                     if (progress != null) {
                         int percent = total > 0
                                 ? (int) Math.min(100, downloaded * 100 / total) : -1;

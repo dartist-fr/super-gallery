@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -27,7 +28,8 @@ import java.util.List;
 public final class MediaOps {
 
     public interface CopyCallback {
-        void onDone(int copiedCount, String errorMessage);
+        /** verified = originaux dont la copie est relue et vérifiée. */
+        void onDone(java.util.List<MediaItem> verified, String errorMessage);
     }
 
     private MediaOps() {
@@ -55,6 +57,14 @@ public final class MediaOps {
             intent.setType(hasImage && hasVideo ? "*/*" : hasVideo ? "video/*" : "image/*");
         }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ClipData clip = null;
+        for (MediaItem item : items) {
+            Uri uri = Uri.parse(item.uri);
+            if (clip == null) clip = ClipData.newUri(
+                    context.getContentResolver(), "media", uri);
+            else clip.addItem(new ClipData.Item(uri));
+        }
+        intent.setClipData(clip);
         context.startActivity(Intent.createChooser(intent, "Partager"));
     }
 
@@ -127,18 +137,17 @@ public final class MediaOps {
                                    MediaStoreHelper.Album target, CopyCallback callback) {
         Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            int copied = 0;
+            java.util.List<MediaItem> verified = new ArrayList<>();
             String error = null;
             for (MediaItem item : items) {
                 try {
-                    if (copyOne(context, item, target)) copied++;
+                    if (copyOne(context, item, target)) verified.add(item);
                 } catch (Exception e) {
-                    error = e.getMessage();
+                    error = "Copie impossible pour « " + item.name + " »";
                 }
             }
-            final int result = copied;
             final String errorMessage = error;
-            main.post(() -> callback.onDone(result, errorMessage));
+            main.post(() -> callback.onDone(verified, errorMessage));
         }).start();
     }
 
@@ -147,9 +156,9 @@ public final class MediaOps {
         ContentResolver resolver = context.getContentResolver();
         String relativePath = target.relativePath;
         if (relativePath == null || relativePath.isEmpty()) {
-            relativePath = (item.isVideo ? "Movies/" : "Pictures/") + target.name + "/";
+            relativePath = (item.isVideo ? "Movies/" : "Pictures/")
+                    + safeSegment(target.name) + "/";
         }
-
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, copyName(item.name));
         values.put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType);
@@ -157,37 +166,72 @@ public final class MediaOps {
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         }
-
         Uri collection = item.isVideo
                 ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
         Uri newUri = resolver.insert(collection, values);
         if (newUri == null) return false;
-
         boolean ok = false;
-        try (InputStream in = resolver.openInputStream(Uri.parse(item.uri));
-             OutputStream out = resolver.openOutputStream(newUri)) {
-            if (in == null || out == null) return false;
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
+        try {
+            java.security.MessageDigest sourceDigest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            long written = 0;
+            try (InputStream in = resolver.openInputStream(Uri.parse(item.uri));
+                 OutputStream out = resolver.openOutputStream(newUri)) {
+                if (in == null || out == null) return false;
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    sourceDigest.update(buffer, 0, read);
+                    written += read;
+                }
+                out.flush();
             }
-            ok = true;
-        } finally {
+            if (item.sizeBytes > 0 && written != item.sizeBytes) return false;
+            // Relecture complète : taille + empreinte avant publication.
+            java.security.MessageDigest copyDigest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            long reread = 0;
+            try (InputStream in = resolver.openInputStream(newUri)) {
+                if (in == null) return false;
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    copyDigest.update(buffer, 0, read);
+                    reread += read;
+                }
+            }
+            if (reread != written || !java.security.MessageDigest.isEqual(
+                    sourceDigest.digest(), copyDigest.digest())) {
+                return false;
+            }
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                resolver.update(newUri, done, null, null);
-            }
-            if (!ok) {
-                try {
-                    resolver.delete(newUri, null, null);
-                } catch (Exception ignored) {
+                if (resolver.update(newUri, done, null, null) <= 0) {
+                    return false;
                 }
             }
+            ok = true;
+            return true;
+        } finally {
+            if (!ok) {
+                try { resolver.delete(newUri, null, null); }
+                catch (Exception ignored) { }
+            }
         }
-        return ok;
+    }
+
+    /** Nom de dossier sûr : jamais de traversée de chemin. */
+    public static String safeSegment(String name) {
+        if (name == null) return "Album";
+        String clean = name.replaceAll("[/\\\\:*?\"<>|]", " ").trim()
+                .replaceAll("\\s+", " ");
+        if (clean.isEmpty() || clean.equals(".") || clean.equals("..")) {
+            return "Album";
+        }
+        return clean.length() > 60 ? clean.substring(0, 60).trim() : clean;
     }
 
     /** "photo.jpg" -> "photo (copie).jpg" pour éviter les collisions. */
@@ -200,6 +244,10 @@ public final class MediaOps {
     // ---- Renommage --------------------------------------------------------
     /** Renomme via MediaStore. Retourne null si OK, sinon le message d'erreur. */
     public static String rename(Context context, MediaItem item, String newName) {
+        if (newName == null || newName.trim().isEmpty()
+                || newName.contains("/") || newName.contains("\\")) {
+            return "Nom invalide : évitez les barres obliques";
+        }
         try {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, newName);
@@ -220,9 +268,6 @@ public final class MediaOps {
             ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME,
             ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
             ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
-            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
-            ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
-            ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
             ExifInterface.TAG_IMAGE_DESCRIPTION, ExifInterface.TAG_SOFTWARE
     };
 
@@ -254,11 +299,14 @@ public final class MediaOps {
             }
         } catch (Exception ignored) {
         }
-        if (Build.VERSION.SDK_INT >= 29) {
+        if (ok && Build.VERSION.SDK_INT >= 29) {
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            try { resolver.update(newUri, done, null, null); }
-            catch (Exception ignored) { }
+            try {
+                if (resolver.update(newUri, done, null, null) <= 0) ok = false;
+            } catch (Exception ignored) {
+                ok = false;
+            }
         }
         if (!ok) {
             try { resolver.delete(newUri, null, null); } catch (Exception ignored) { }
@@ -277,15 +325,89 @@ public final class MediaOps {
      */
     public static boolean replaceOriginal(Context context, MediaItem original,
                                           Bitmap bitmap) {
-        try (OutputStream out = context.getContentResolver()
-                .openOutputStream(Uri.parse(original.uri), "wt")) {
-            if (out == null) return false;
-            boolean ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out);
-            if (ok) copyExif(context, original.uri, Uri.parse(original.uri));
-            return ok;
-        } catch (Exception e) {
+        // Jamais de troncature directe : JPEG écrit et vérifié dans un
+        // temporaire privé, relu/décodé, puis seulement copié par-dessus.
+        // Si la copie finale échoue en cours, le temporaire reste la
+        // sauvegarde et l'échec est signalé (pas de faux « refus Android »).
+        if (original.mimeType != null
+                && !original.mimeType.equals("image/jpeg")
+                && !original.mimeType.equals("image/jpg")) {
             return false;
         }
+        java.io.File tmp = new java.io.File(context.getCacheDir(),
+                "replace-" + System.nanoTime() + ".jpg");
+        try {
+            try (OutputStream out = new java.io.FileOutputStream(tmp)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                    return false;
+                }
+                out.flush();
+            }
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(tmp.getAbsolutePath(), bounds);
+            if (bounds.outWidth != bitmap.getWidth()
+                    || bounds.outHeight != bitmap.getHeight()
+                    || tmp.length() == 0) {
+                return false;
+            }
+            byte[] expected = sha256File(tmp);
+            try (InputStream in = new java.io.FileInputStream(tmp);
+                 OutputStream out = context.getContentResolver()
+                         .openOutputStream(Uri.parse(original.uri), "wt")) {
+                if (out == null) return false;
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                }
+                out.flush();
+            }
+            // Relecture de l'original remplacé : empreinte identique exigée.
+            java.security.MessageDigest digest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream in = context.getContentResolver()
+                    .openInputStream(Uri.parse(original.uri))) {
+                if (in == null) return false;
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+            if (!java.security.MessageDigest.isEqual(expected, digest.digest())) {
+                return false;
+            }
+            // Orientation EXIF normalisée (bitmap déjà orienté).
+            try (ParcelFileDescriptor fd = context.getContentResolver()
+                    .openFileDescriptor(Uri.parse(original.uri), "rw")) {
+                if (fd != null) {
+                    ExifInterface exif = new ExifInterface(fd.getFileDescriptor());
+                    exif.setAttribute(ExifInterface.TAG_ORIENTATION,
+                            String.valueOf(ExifInterface.ORIENTATION_NORMAL));
+                    exif.saveAttributes();
+                }
+            } catch (Exception ignored) {
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
+    private static byte[] sha256File(java.io.File file) throws Exception {
+        java.security.MessageDigest digest =
+                java.security.MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        return digest.digest();
     }
 
     /** Recopie l'EXIF de base de la source vers la destination (best effort). */

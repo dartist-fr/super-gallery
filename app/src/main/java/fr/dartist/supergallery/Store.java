@@ -128,7 +128,8 @@ public final class Store {
     }
 
     public int accentIndex() {
-        return prefs.getInt("accent_index", 0);
+        int index = prefs.getInt("accent_index", 0);
+        return index < 0 || index >= 12 ? 0 : index;
     }
 
     public void setAccentIndex(int index) {
@@ -145,7 +146,8 @@ public final class Store {
     }
 
     public int sortMode() {
-        return prefs.getInt("sort_mode", MediaLogic.SORT_DATE);
+        int mode = prefs.getInt("sort_mode", MediaLogic.SORT_DATE);
+        return mode < 0 || mode > 2 ? MediaLogic.SORT_DATE : mode;
     }
 
     public void setSortMode(int mode) {
@@ -198,7 +200,8 @@ public final class Store {
     // ---- Albums et filtre --------------------------------------------------
     /** 0 = nom, 1 = nombre d'éléments, 2 = récents d'abord. */
     public int albumSort() {
-        return prefs.getInt("album_sort", 2);
+        int mode = prefs.getInt("album_sort", 1); // nombre, comme la référence
+        return mode < 0 || mode > 2 ? 1 : mode;
     }
 
     public void setAlbumSort(int mode) {
@@ -216,7 +219,8 @@ public final class Store {
 
     /** 0 = tout, 1 = photos seulement, 2 = vidéos seulement. */
     public int mediaFilter() {
-        return prefs.getInt("media_filter", 0);
+        int filter = prefs.getInt("media_filter", 0);
+        return filter < 0 || filter > 2 ? 0 : filter;
     }
 
     public void setMediaFilter(int filter) {
@@ -240,15 +244,33 @@ public final class Store {
     }
 
     // ---- Reprise de position vidéo --------------------------------------
+    private static String videoKey(String uri) {
+        // hashCode() seul entre en collision entre vidéos différentes.
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(uri.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder("vpos_");
+            for (int i = 0; i < 12; i++) {
+                sb.append(String.format(java.util.Locale.FRENCH, "%02x", digest[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "vpos_" + uri.hashCode();
+        }
+    }
+
     public long videoPosition(String uri) {
-        return prefs.getLong("vpos_" + uri.hashCode(), 0L);
+        long pos = prefs.getLong(videoKey(uri), 0L);
+        if (pos == 0L) pos = prefs.getLong("vpos_" + uri.hashCode(), 0L);
+        return pos;
     }
 
     public void setVideoPosition(String uri, long positionMs) {
         if (positionMs <= 0) {
-            prefs.edit().remove("vpos_" + uri.hashCode()).apply();
+            prefs.edit().remove(videoKey(uri))
+                    .remove("vpos_" + uri.hashCode()).apply();
         } else {
-            prefs.edit().putLong("vpos_" + uri.hashCode(), positionMs).apply();
+            prefs.edit().putLong(videoKey(uri), positionMs).apply();
         }
     }
 
@@ -286,6 +308,43 @@ public final class Store {
         prefs.edit().putBoolean("app_lock", enabled).apply();
     }
 
+    public boolean deleteSound() {
+        return prefs.getBoolean("delete_sound", true);
+    }
+
+    public void setDeleteSound(boolean enabled) {
+        prefs.edit().putBoolean("delete_sound", enabled).apply();
+    }
+
+    public long backgroundAt() {
+        return prefs.getLong("background_at", 0L);
+    }
+
+    public void setBackgroundAt(long when) {
+        prefs.edit().putLong("background_at", when).apply();
+    }
+
+    /** Délai restant avant nouvel essai PIN, 0 si libre. */
+    public long pinLockRemainingMs() {
+        return Math.max(0L, prefs.getLong("pin_locked_until", 0L)
+                - System.currentTimeMillis());
+    }
+
+    public void recordPinFailure() {
+        int failures = prefs.getInt("pin_failures", 0) + 1;
+        long delay = failures >= 8 ? 300_000L
+                : failures >= 5 ? 60_000L
+                : failures >= 3 ? 15_000L : 0L;
+        prefs.edit().putInt("pin_failures", failures)
+                .putLong("pin_locked_until",
+                        delay == 0 ? 0L : System.currentTimeMillis() + delay)
+                .apply();
+    }
+
+    public void recordPinSuccess() {
+        prefs.edit().remove("pin_failures").remove("pin_locked_until").apply();
+    }
+
     public boolean hideInRecents() {
         return prefs.getBoolean("hide_recents", false);
     }
@@ -294,24 +353,90 @@ public final class Store {
         prefs.edit().putBoolean("hide_recents", hide).apply();
     }
 
-    /** PIN stocké en empreinte salée SHA-256, jamais en clair. */
+    /**
+     * PIN jamais en clair : PBKDF2-HMAC-SHA256 (60 000 itérations),
+     * sel aléatoire SecureRandom. L'ancien format (SHA-256 salé simple)
+     * reste vérifiable et est migré au premier déverrouillage réussi.
+     */
+    private static final int PIN_ITERATIONS = 60_000;
+
     public boolean hasPin() {
         return prefs.contains("pin_hash");
     }
 
     public void setPin(String pin) {
-        String salt = String.valueOf(System.nanoTime())
-                + android.os.Build.FINGERPRINT.hashCode();
+        byte[] salt = new byte[16];
+        new java.security.SecureRandom().nextBytes(salt);
+        String saltHex = toHex(salt);
         prefs.edit()
-                .putString("pin_salt", salt)
-                .putString("pin_hash", hashPin(salt, pin))
+                .putString("pin_salt", saltHex)
+                .putString("pin_hash", "pbkdf2$" + PIN_ITERATIONS + "$"
+                        + pbkdf2Hex(pin, salt, PIN_ITERATIONS))
                 .apply();
     }
 
     public boolean checkPin(String pin) {
+        if (pin == null) return false;
         String salt = prefs.getString("pin_salt", "");
         String expected = prefs.getString("pin_hash", "");
-        return !expected.isEmpty() && expected.equals(hashPin(salt, pin));
+        if (expected.isEmpty()) return false;
+        if (expected.startsWith("pbkdf2$")) {
+            String[] parts = expected.split("\\$");
+            if (parts.length != 3) return false;
+            int iterations;
+            try {
+                iterations = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            String actual = pbkdf2Hex(pin, fromHex(salt), iterations);
+            return constantTimeEquals(parts[2], actual);
+        }
+        // Ancien format : vérification puis migration silencieuse.
+        boolean ok = constantTimeEquals(expected, hashPin(salt, pin));
+        if (ok) setPin(pin);
+        return ok;
+    }
+
+    private static String pbkdf2Hex(String pin, byte[] salt, int iterations) {
+        try {
+            javax.crypto.spec.PBEKeySpec spec = new javax.crypto.spec.PBEKeySpec(
+                    pin.toCharArray(), salt, iterations, 256);
+            byte[] hash = javax.crypto.SecretKeyFactory
+                    .getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec).getEncoded();
+            spec.clearPassword();
+            return toHex(hash);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) return false;
+        return java.security.MessageDigest.isEqual(
+                a.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            sb.append(String.format(java.util.Locale.FRENCH, "%02x", b));
+        }
+        return sb.toString();
+    }
+
+    private static byte[] fromHex(String hex) {
+        if (hex == null || hex.length() % 2 != 0) return new byte[0];
+        byte[] out = new byte[hex.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            int hi = Character.digit(hex.charAt(i * 2), 16);
+            int lo = Character.digit(hex.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) return new byte[0];
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
     }
 
     private static String hashPin(String salt, String pin) {
@@ -320,11 +445,7 @@ public final class Store {
                     java.security.MessageDigest.getInstance("SHA-256");
             byte[] bytes = digest.digest((salt + ":" + pin)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : bytes) {
-                sb.append(String.format(java.util.Locale.FRENCH, "%02x", b));
-            }
-            return sb.toString();
+            return toHex(bytes);
         } catch (Exception e) {
             return "";
         }

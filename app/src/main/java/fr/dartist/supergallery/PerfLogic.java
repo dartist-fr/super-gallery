@@ -56,8 +56,9 @@ public final class PerfLogic {
                 && (srcW / (sample * 2) > targetW || srcH / (sample * 2) > targetH)) {
             sample *= 2;
         }
-        // Plafond mémoire dur : jamais plus de ~16 Mpx décodés plein écran.
-        while ((long) (srcW / sample) * (srcH / sample) > 16_000_000L) {
+        // Plafond mémoire dur en octets : panoramas et captures longues
+        // compris, jamais plus de ~16 Mo décodés plein écran.
+        while (decodedBytes(srcW, srcH, sample) > 16_000_000L) {
             sample *= 2;
         }
         return sample;
