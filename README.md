@@ -9,6 +9,38 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.0 — audit complet, animations et sécurité des données
+
+Audit complet contre les captures et vidéos de référence : détail
+écran par écran, écarts restants et limites dans [AUDIT.md](AUDIT.md).
+Ce n'est pas « 100 % pareil » : catégories IA nature/animaux/nourriture
+absentes, pas de schéma de coffre, dialogues Android incompressibles.
+
+- **Animations de la référence** : chargement fleur violette +
+  « Chargement… », salutation selon l'heure qui se morphose en
+  navigation (sans message « Pro »), halo violet, pastille active qui
+  glisse, transitions d'écran douces, barre du bas **centrée comme un
+  ensemble** (pilule + corbeille), navigation visible sur Super Delete
+  avec corbeille violette pleine. Respect des animations désactivées.
+- **Fidélité** : languette grille bord droit, cartes albums portrait,
+  tri albums par nombre, boutons Recherche sans compteurs, anneau IA
+  autour d'une photo ronde, miniatures rondes chevauchées (Recherche,
+  Super Delete), badge % festonné, pastilles couleur carrées arrondies,
+  titres de réglages dans les cartes, interrupteurs/curseurs violets,
+  icônes de navigation pleines, son de suppression réglable.
+- **Aucune perte de fichier** : copies relues et vérifiées par
+  SHA-256 avant tout retrait d'original, remplacement d'original via
+  temporaire vérifié (jamais de troncature directe, formats non-JPEG
+  refusés), doublons à empreinte complète, coffre à index atomique et
+  restauration vérifiée, miniatures du coffre en mémoire seule.
+- **Sécurité** : PIN PBKDF2 avec limite d'essais, reverrouillage après
+  30 s en arrière-plan, mise à jour restreinte au dépôt GitHub et
+  bornée en taille.
+- **Performance** : plafond mémoire plein écran en octets, éditeur
+  économe (libérations, identité sans copie, repli mémoire), cache
+  miniatures borné et atomique, image nette prioritaire, recherche et
+  mois en un passage. Pagination 240 et acquis 0.3.1 inchangés.
+
 ## Version 0.3.2 — jolis encadrés, plus d'encarts flottants
 
 - **Tous les dialogues de l'application** (confirmation coffre,

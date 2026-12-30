@@ -8,8 +8,24 @@ vérification de suppression comme la vidéo de référence, **0.3.1**
 fluidité/stabilité (chargement paginé au défilement, caches
 miniatures, visionneuse fenêtrée, journal de crash local), **0.3.2**
 jolis encadrés maison à la place de tous les dialogues système gris
-et suppression de tous les encarts flottants en bas de l'écran. Tout est
+et suppression de tous les encarts flottants en bas de l'écran,
+**0.4.0** audit complet (voir AUDIT.md) : animations de la référence,
+barre du bas centrée, fidélité renforcée, copies et doublons vérifiés
+par empreinte complète, PIN PBKDF2 limité, caches bornés. Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.4.0
+
+- Audit complet fidélité/bugs/performance/sécurité, rapport AUDIT.md
+  avec conformité écran par écran et écarts restants assumés.
+- Animations : chargement fleur, salutation morphose, halo, pastille
+  glissante, transitions, barre centrée, navigation sur Super Delete.
+- Données : copies vérifiées SHA-256 avant retrait, remplacement via
+  temporaire vérifié, doublons empreinte complète, coffre atomique,
+  miniatures coffre mémoire seule, PIN PBKDF2 + limite d'essais,
+  reverrouillage arrière-plan, mise à jour bornée/restreinte.
+- Performance : plafond octets plein écran, éditeur économe, cache
+  disque borné/atomique, image nette prioritaire, tests JVM en CI.
 
 ## Fait en 0.3.2
 
@@ -58,8 +74,6 @@ débloqué, sans publicité ni badge « Pro ».
   local fiable et léger, sans envoi réseau ; pas affichées en attendant.
 - Similaires = rafales par métadonnées (mêmes dimensions, moins d'une
   minute), pas une comparaison visuelle.
-- Doublons = empreinte échantillonnée début/milieu/fin, pas lecture
-  intégrale des fichiers.
 - Ombres / hautes lumières / noirs / blancs de l'éditeur : approximations
   gain + décalage (matrice couleur), pas de courbe sélective.
 - Diaporama, informations EXIF encore plus détaillées, réglage de la

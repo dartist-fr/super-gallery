@@ -1,0 +1,151 @@
+# Audit complet Super Gallery — version 0.4.0
+
+Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
+captures et des deux vidéos de l'application de référence, puis
+corrections appliquées en 0.4.0. Code et assets originaux, interface en
+français, tout débloqué sans publicité ni écran « Pro ».
+
+**Ce n'est pas « 100 % pareil », et ce document dit exactement où.**
+Aucun test sur l'appareil de l'utilisateur n'a été fait côté
+développement : la conformité ci-dessous est une comparaison
+code ↔ captures/vidéos, plus compilation et tests JVM.
+
+## Conformité écran par écran
+
+Légende : **conforme** = disposition, libellés et comportement au plus
+près de la référence ; **écart** = différence assumée ou restante.
+
+| Écran | État 0.4.0 | Écarts restants |
+|---|---|---|
+| Ouverture / chargement | Conforme : fleur violette qui tourne + « Chargement… », photos dès la première page | Pas de flash blanc ni de logo plein écran prolongé (volontaire, non bloquant) |
+| Barre du bas | Conforme : groupe pilule + corbeille **centré comme un ensemble**, halo violet, salutation selon l'heure qui se morphose en navigation, pastille active qui glisse, transitions d'écran douces, corbeille violette pleine sur Super Delete | Salutation en français, aucun « Unlock Gallery Pro » (volontaire) ; pilule opaque, pas de flou d'arrière-plan temps réel |
+| Photos | Conforme : titre + ⋮, jours avec compteur, languette grille bord droit, pincement 2–6 | Pas de bouton « Go Pro » (volontaire) ; police système au lieu de la police arrondie de la référence |
+| Albums | Conforme : cartes portrait 3 colonnes, nom + compteur en bas, recherche + boutons ronds, tri par nombre par défaut | Carte « Récents » = photo plein cadre (référence : pile de miniatures) ; pas de pastille « nouveau » ni d'icône caméra sur Camera ; album vide impossible (MediaStore) |
+| Recherche / IA désactivée | Conforme : 6 boutons 2 colonnes sans compteurs, carte « L'IA est désactivée » + bouton violet, chips dynamiques (mois/année courants) | — |
+| Recherche / IA activée | Conforme : anneau de progression autour d'une photo ronde, « N sur M », %, catégories à miniatures rondes chevauchées | Catégories nature/animaux/nourriture **absentes** (aucun modèle local fiable, dit dans l'écran) ; pas d'étiquettes type ciel/bâtiment/nourriture |
+| Réglages | Conforme : grandes cartes arrondies, titres de section dans la carte, pastilles couleur carrées arrondies 2×6, interrupteurs violets, son de suppression, ajout d'empreinte | Pas de bandeau Pro, badges Pro, « Noter », contact ni « Plus d'applications » (volontaire) ; lignes utiles en plus (mise à jour, journal de crash, cache) |
+| Super Delete | Conforme : navigation visible, badge % festonné violet, « N restant à trier / taille », bouton violet plein, 3 cartes, sélections rapides et mois à miniatures rondes chevauchées | Compteurs des sélections rapides approximatifs (seuils devinés : grosses vidéos ≥ 25 Mo ; définitions captures/WhatsApp inconnues) ; bouton « Réinitialiser la progression » en plus (utile) |
+| Session de tri | Conforme : ✕/titre/annuler, barre de progression, carte fond flouté + photo nette, voiles rouge/vert/rose, rond central, pastille date/taille, boutons Supprimer/Garder/cœur, flick rapide reconnu, son de suppression réglable | Carte en « fit » net sur fond flouté plutôt que plein cadre recadré (choix anti-flou assumé) |
+| Vérification suppression | Conforme : « Supprimer ces N ? », toucher pour garder, ✕ discret, « Tout garder » / « Supprimer · taille » | Résumé de session en plus |
+| Scans doublons/similaires | Conforme : plein écran, photo ronde, anneau épais violet avec point lumineux, %, titre, Annuler | Doublons = empreinte SHA-256 **complète** (plus lent que l'échantillon, mais exact) ; similaires = rafales métadonnées, pas de similarité visuelle |
+| Visionneuse | Conforme : date + jour/heure, infos, plein écran, ⋮, miniatures fenêtrées, pilule cœur/crayon/œil/partage/corbeille, tap masque l'interface, icône pause vidéo, Retour ferme d'abord les surcouches | Menu ⋮ plus long (copier/déplacer/luminosité en plus) ; pas de pager suivi au doigt (fling) ; chrome visible à l'ouverture |
+| Menu ⋮ / infos EXIF | Conforme : carte sombre, icônes violettes en carrés teintés, feuille infos nom/dossier/taille/pixels/MP/appareil/pastilles EXIF | Taille « 2,8 Mo » plutôt que « 2.76 MB » ; pas de localisation GPS affichée |
+| Éditeur | Conforme : ✕, annuler/refaire grisés quand indisponibles, comparer, Enregistrer pilule sombre, dimensions, cadre tiers, ratios, règle d'angle, 4 onglets (icônes inactives grisées), curseurs teintés accent | Panneaux Ajuster/Filtres/Annoter sans référence visuelle (jamais ouverts dans les vidéos) ; pas de zoom pincement sur le canvas ; enregistrement demande copie/remplacer |
+| Coffre | Fonctionnel : empreinte/PIN, copie vérifiée, restauration vérifiée, bouton masquable, verrouillage auto et de l'application | Intérieur jamais montré par la référence (paywall) : fidélité invérifiable ; **pas de schéma** de déverrouillage ; fichiers en espace privé non chiffrés AES (miniatures mémoire seule depuis 0.4.0) |
+| Encadrés | Conforme à la demande : encadrés arrondis partout, aucun encart flottant après une action | Dialogues Android incompressibles : corbeille système, empreinte, partage, permissions, installation |
+
+Écrans sans référence visuelle (non auditables en fidélité) : intérieur
+du coffre, résultats doublons/similaires, panneaux Ajuster/Filtres/
+Annoter, sélection multiple, détail d'album, listes Favoris/Vidéos/
+Corbeille, lecteur vidéo, thème clair.
+
+## Bugs et risques corrigés en 0.4.0
+
+### Perte de données (critique)
+
+- **Remplacer l'original** ne tronque plus le fichier directement :
+  JPEG écrit et vérifié dans un temporaire privé, relu et décodé, puis
+  copié, puis relu avec empreinte SHA-256 comparée. Refusé pour les
+  formats non-JPEG (PNG/HEIC/GIF ne sont plus convertis en silence).
+  Orientation EXIF normalisée. GPS retiré des EXIF recopiés.
+- **Copie/déplacement** : chaque copie est relue (taille + SHA-256)
+  avant publication ; le déplacement ne met à la corbeille que les
+  originaux à copie vérifiée. Un échec de corbeille système ne devient
+  plus jamais une suppression définitive silencieuse.
+- **Coffre** : échec d'écriture de l'index = copie annulée, original
+  intact ; index réécrit atomiquement (temporaire + renommage) ;
+  restauration vérifiée par empreinte avant retrait du coffre ;
+  anti-traversée de chemin ; miniatures du coffre en mémoire seule
+  (plus de JPEG en clair dans le cache disque) ; partage/Lens/fond
+  d'écran/ouverture/rotation/édition bloqués dans le coffre avec
+  explication (pas de sortie silencieuse vers la galerie) ; édition
+  d'un média à la corbeille bloquée.
+- **Doublons exacts** : empreinte SHA-256 complète du fichier (avant :
+  3 blocs échantillonnés), cache d'empreintes atomique.
+
+### Sécurité
+
+- PIN en **PBKDF2-HMAC-SHA256** (60 000 itérations, sel SecureRandom,
+  comparaison à temps constant, migration de l'ancien format) avec
+  **limite d'essais** persistante (délais progressifs).
+- Reverrouillage de l'application après 30 s en arrière-plan, y
+  compris visionneuse et éditeur.
+- Mise à jour : URL restreinte au dépôt GitHub attendu, version
+  validée par regex, téléchargement borné à 100 Mo, SHA-256 toujours
+  vérifié avant installation.
+- Permissions inchangées et minimales ; aucun réseau hors mise à jour
+  GitHub ; `allowBackup=false` ; aucun prénom dans le dépôt.
+
+### Robustesse
+
+- Chargement : demande de bibliothèque complète mémorisée pendant la
+  première page (plus de compteurs partiels figés) ; permission
+  partielle/asymétrique mieux représentée.
+- IA : reprise automatique quand la bibliothèque complète arrive,
+  index purgé des médias disparus, sauvegarde atomique moins
+  fréquente, bitmaps intermédiaires libérés.
+- Retours d'action : erreurs PIN, « déjà dans l'album », éditeur sur
+  vidéo, annulations, etc. ouvrent un encadré au lieu d'être avalés ;
+  version et journal copié répondent visiblement.
+- Format de date enfin appliqué (visionneuse, infos, carte de tri) ;
+  tailles « 90 Go / 209 ko » comme la référence.
+- Visionneuse : icône pause, Retour par couches, renommage validé et
+  reflété, invalidation du cache après édition/rotation.
+- Modes transitoires (nouvel album, couverture) annulés à la
+  navigation par la barre du bas ; nom d'album assaini.
+- Session de tri : garde anti-double-décision, flick à la vélocité.
+
+### Performance et mémoire (acquis 0.3.1 préservés)
+
+Pagination 240, caches mémoire/disque, décodages échantillonnés et
+bande de miniatures fenêtrée sont inchangés. En plus :
+
+- Plafond plein écran en **octets** (≤ 16 Mo) : panoramas et captures
+  longues bornés.
+- Éditeur : anciens aperçus libérés, transformations identité sans
+  copie plein cadre, convolution sans allocation par pixel, grain
+  borné, enregistrement avec repli mémoire au lieu d'un crash,
+  vignettes de filtres bornées dans les deux dimensions.
+- Miniatures : déduplication des décodages en cours, file prioritaire
+  pour l'image nette, cache disque borné (~150 Mo, purge des plus
+  anciennes), écriture atomique, invalidation après édition,
+  `onTrimMemory`.
+- Recherche sans recherche quadratique, mois du Super Delete en un
+  seul passage, jours fusionnés même si la liste est imparfaitement
+  triée, feedback de swipe sans recréation de vue par événement.
+- Tests JVM exécutés en CI ; commande de test corrigée
+  (`-encoding UTF-8`).
+
+## Animations reproduites (2e vidéo)
+
+1. Chargement : fleur violette qui tourne + « Chargement… », titre et
+   grille déjà là, non bloquant.
+2. Salutation : grande pilule violette « Bonjour / Bonsoir… » avec
+   halo, puis morphose/rétraction révélant les 4 icônes + corbeille.
+   Aucun texte « Pro ».
+3. Pastille active violette qui glisse d'une icône à l'autre.
+4. Transitions d'écran douces (fondu + glissement) entre Photos,
+   Albums, Recherche, Réglages et Super Delete.
+5. Bouton corbeille violet plein quand Super Delete est actif, barre
+   visible sur cet écran.
+6. Respect du réglage Android « animations désactivées ».
+
+## Limites restantes assumées
+
+- Catégories IA nature/animaux/nourriture et étiquettes d'objets :
+  absentes sans modèle local fiable et léger.
+- Schéma de déverrouillage du coffre : absent (PIN + empreinte).
+- Coffre non chiffré AES : espace privé Android + PIN/empreinte ;
+  un accès root ou une extraction complète de l'appareil le lirait.
+- Similaires = rafales par métadonnées ; seuils des sélections
+  rapides approximatifs ; compteurs captures/WhatsApp possiblement
+  différents de la référence.
+- Police système au lieu de la police arrondie de la référence ;
+  pilule de navigation opaque sans flou temps réel.
+- Pas de pager suivi au doigt dans la visionneuse, pas de zoom
+  pincement dans l'éditeur, album vide impossible (MediaStore),
+  création d'album par copie (doublons de stockage).
+- PIN oublié : pas de récupération (le dire avant de l'activer).
+- Aucun test sur l'appareil de l'utilisateur côté développement :
+  fluidité réelle, animations et centrage restent à confirmer sur
+  l'appareil.
