@@ -6,8 +6,21 @@ directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
 complets, coffre privé réel, IA locale v1, écrans de scan et
 vérification de suppression comme la vidéo de référence, **0.3.1**
 fluidité/stabilité (chargement paginé au défilement, caches
-miniatures, visionneuse fenêtrée, journal de crash local). Tout est
+miniatures, visionneuse fenêtrée, journal de crash local), **0.3.2**
+jolis encadrés maison à la place de tous les dialogues système gris
+et suppression de tous les encarts flottants en bas de l'écran. Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.3.2
+
+- Composant d'encadré maison (coins 28 dp, fond #1C1C22 / blanc,
+  icône teintée accent, boutons pilules, destructeur rouge) pour les
+  49 dialogues de l'application + progression éditeur ; champs et
+  listes de choix intégrés au même style, thèmes clair/sombre et
+  12 accents respectés.
+- Zéro Toast : succès visibles dans l'écran, erreurs en encadré.
+- Dialogues Android incompressibles : corbeille système, empreinte,
+  partage, permissions, installation.
 
 ## Fait en 0.3.1
 

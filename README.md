@@ -9,6 +9,24 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.3.2 — jolis encadrés, plus d'encarts flottants
+
+- **Tous les dialogues de l'application** (confirmation coffre,
+  suppressions, renommer, code PIN, choix de tri, éditeur, mise à
+  jour…) sont des **encadrés maison** : coins très arrondis, fond
+  sombre `#1C1C22` (blanc en thème clair), bordure fine, icône dans
+  un carré arrondi teinté de la couleur d'accent, boutons pilules
+  (principal à l'accent, secondaire discret, destructeur rouge),
+  fond assombri et entrée douce. Plus aucun petit écran gris carré
+  du système dans l'application.
+- **Plus aucun encart flottant en bas de l'écran** après une action :
+  le résultat se voit dans l'écran (cœur favori rempli et animé,
+  badge, état du bouton, progression). Seules les erreurs et les
+  résultats que l'écran ne montre pas ouvrent un encadré clair.
+- Restent dessinés par Android, donc non restylables : confirmation
+  corbeille/suppression système, empreinte, feuille de partage,
+  demandes de permission et installation de la mise à jour.
+
 ## Version 0.3.1 — fluidité et stabilité
 
 - **Chargement au fur et à mesure** : première page de 240 médias
