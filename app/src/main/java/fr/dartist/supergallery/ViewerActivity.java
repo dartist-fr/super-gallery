@@ -1,5 +1,8 @@
 package fr.dartist.supergallery;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -11,10 +14,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -39,6 +46,12 @@ import java.util.Locale;
  * Renommer, Fond d'écran ou contact, Ouvrir avec), bande de miniatures,
  * barre d'actions en pilule (cœur, crayon éditeur, œil coffre, partage,
  * corbeille). Taper la photo masque/affiche toute l'interface.
+ * Balayage suivi au doigt (0.4.1) : la photo suit le doigt, la voisine
+ * entre en glissant à côté (espace noir entre les deux), accrochage
+ * doux ou retour élastique selon distance/vélocité (PagerLogic).
+ * Seules la courante et la voisine existent comme vues ; les voisines
+ * ±1 sont préchargées échantillonnées écran, jamais redécodées pendant
+ * le geste.
  */
 public class ViewerActivity extends Activity {
 
@@ -66,6 +79,8 @@ public class ViewerActivity extends Activity {
     private LinearLayout menuCard;
     private LinearLayout infoSheet;
     private VideoView videoView;
+    private FrameLayout videoLayout;
+    private ImageView videoPoster;
     private SeekBar seekBar;
     private TextView timeView;
     private IconView playIcon;
@@ -74,6 +89,51 @@ public class ViewerActivity extends Activity {
     private boolean pendingMoveOriginal = false;
     private boolean uiVisible = true;
     private boolean immersive = false;
+    // Pager suivi au doigt (0.4.1).
+    private Page currentPage;
+    private Page neighborPage;
+    private int neighborDirection = 0;
+    private float pageOffset = 0f;
+    private boolean pageDragging = false;
+    private boolean pageAnimating = false;
+    private ValueAnimator pageAnimator;
+    private boolean wasVideoPlayingBeforeDrag = false;
+    private float videoDownX;
+    private float videoDownY;
+    private float videoPageDx;
+    private boolean videoPageDragging = false;
+    private long videoDownAt;
+    private VelocityTracker videoVelocityTracker;
+
+    private static final class Page {
+        final int index;
+        final MediaItem item;
+        final boolean videoPreview;
+        View root;
+        ZoomImageView image;
+
+        Page(int index, MediaItem item, boolean videoPreview) {
+            this.index = index;
+            this.item = item;
+            this.videoPreview = videoPreview;
+        }
+    }
+
+    private final ZoomImageView.PageDragListener pageDragListener =
+            new ZoomImageView.PageDragListener() {
+                @Override public void onPageDrag(float dx) {
+                    handlePageDrag(dx);
+                }
+
+                @Override public void onPageRelease(float velocityX) {
+                    handlePageRelease(velocityX);
+                }
+
+                @Override public void onPageCancel() {
+                    handlePageCancel();
+                }
+            };
+
     private MediaItem pendingVaultCopy = null;
     private MediaItem pendingVaultOriginal = null;
     private int topInset = 0;
@@ -266,10 +326,46 @@ public class ViewerActivity extends Activity {
 
     private void setUiVisible(boolean visible) {
         uiVisible = visible;
-        int visibility = visible ? View.VISIBLE : View.GONE;
-        header.setVisibility(visibility);
-        filmstripScroll.setVisibility(visibility);
-        actionBar.setVisibility(visibility);
+        View[] chrome = {header, filmstripScroll, actionBar};
+        for (View view : chrome) view.animate().cancel();
+        if (!animationsEnabled()) {
+            int visibility = visible ? View.VISIBLE : View.GONE;
+            for (View view : chrome) {
+                view.setAlpha(1f);
+                view.setTranslationY(0f);
+                view.setVisibility(visibility);
+            }
+            return;
+        }
+        if (visible) {
+            for (View view : chrome) {
+                view.setVisibility(View.VISIBLE);
+                view.setAlpha(0f);
+            }
+            header.setTranslationY(-dp(12));
+            filmstripScroll.setTranslationY(dp(12));
+            actionBar.setTranslationY(dp(12));
+            for (View view : chrome) {
+                view.animate().alpha(1f).translationY(0f)
+                        .setDuration(200)
+                        .setInterpolator(new DecelerateInterpolator(1.5f))
+                        .start();
+            }
+        } else {
+            header.animate().alpha(0f).translationY(-dp(12)).setDuration(180).start();
+            filmstripScroll.animate().alpha(0f).translationY(dp(12))
+                    .setDuration(180).start();
+            actionBar.animate().alpha(0f).translationY(dp(12))
+                    .setDuration(180)
+                    .withEndAction(() -> {
+                        if (uiVisible) return;
+                        for (View view : chrome) {
+                            view.setVisibility(View.GONE);
+                            view.setAlpha(1f);
+                            view.setTranslationY(0f);
+                        }
+                    }).start();
+        }
     }
 
     private void toggleImmersive() {
@@ -301,14 +397,63 @@ public class ViewerActivity extends Activity {
     }
 
     private void showCurrent() {
+        // Toute reconstruction repart propre : pas d'animation orpheline,
+        // pas de voisine fantôme, contenu recentré.
+        if (pageAnimator != null) {
+            pageAnimator.removeAllListeners();
+            pageAnimator.removeAllUpdateListeners();
+            pageAnimator.cancel();
+            pageAnimator = null;
+        }
+        pageAnimating = false;
+        pageDragging = false;
+        neighborPage = null;
+        neighborDirection = 0;
+        pageOffset = 0f;
+        wasVideoPlayingBeforeDrag = false;
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+            content.setTranslationX(0f);
+        }
         saveVideoPosition();
         stopVideo();
         content.removeAllViews();
         MediaItem item = current();
         if (item == null) {
+            currentPage = null;
             finish();
             return;
         }
+        updateChrome(item);
+        currentPage = createPage(MediaHolder.index, false);
+        content.addView(currentPage.root, matchParent());
+        if (!item.isVideo) {
+            preloadNeighbors(displayWidth(), displayHeight());
+        }
+    }
+
+    private FrameLayout.LayoutParams matchParent() {
+        return new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT);
+    }
+
+    private int displayWidth() {
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int displayHeight() {
+        return getResources().getDisplayMetrics().heightPixels;
+    }
+
+    private int pageWidth() {
+        int width = content != null ? content.getWidth() : 0;
+        return width > 0 ? width : displayWidth();
+    }
+
+    /** En-tête, cœur et bande de miniatures pour le média affiché. */
+    private void updateChrome(MediaItem item) {
         titleView.setText(new SimpleDateFormat(store.datePattern(), Locale.FRENCH)
                 .format(new Date(item.dateMillis)));
         String timePattern = DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a";
@@ -318,21 +463,264 @@ public class ViewerActivity extends Activity {
                 .format(new Date(item.dateMillis)));
         updateHeart(false);
         updateFilmstripSelection();
+    }
 
-        if (item.isVideo) {
-            showVideo(item);
+    /**
+     * Crée la vue d'une page. En aperçu (voisine pendant le balayage),
+     * une vidéo est un poster net + bouton lecture : aucun VideoView
+     * n'est créé ni démarré tant que la page n'est pas accrochée.
+     */
+    private Page createPage(int index, boolean preview) {
+        MediaItem item = MediaHolder.items.get(index);
+        Page page = new Page(index, item, preview && item.isVideo);
+        if (item.isVideo && preview) {
+            FrameLayout layout = new FrameLayout(this);
+            layout.setBackgroundColor(Color.BLACK);
+            ImageView poster = new ImageView(this);
+            poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            layout.addView(poster, matchParent());
+            ThumbLoader.get(this).loadSharp(item, poster,
+                    displayWidth(), displayHeight());
+            FrameLayout playBox = new FrameLayout(this);
+            playBox.setBackground(rounded(0xAA1C1C22, 36));
+            IconView play = new IconView(this, IconView.PLAY, Color.WHITE);
+            play.setFilled(true);
+            FrameLayout.LayoutParams playParams =
+                    new FrameLayout.LayoutParams(dp(34), dp(34));
+            playParams.gravity = Gravity.CENTER;
+            playBox.addView(play, playParams);
+            FrameLayout.LayoutParams boxParams =
+                    new FrameLayout.LayoutParams(dp(72), dp(72));
+            boxParams.gravity = Gravity.CENTER;
+            layout.addView(playBox, boxParams);
+            page.root = layout;
+        } else if (item.isVideo) {
+            page.root = buildVideoLayout(item);
         } else {
             ZoomImageView image = new ZoomImageView(this);
             image.setBackgroundColor(Color.BLACK);
-            image.setSwipeListener(direction -> move(direction));
+            image.setPageDragListener(pageDragListener);
             image.setTapListener(() -> setUiVisible(!uiVisible));
-            content.addView(image, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT));
-            int targetW = getResources().getDisplayMetrics().widthPixels;
-            int targetH = getResources().getDisplayMetrics().heightPixels;
-            ThumbLoader.get(this).loadSharp(item, image, targetW, targetH);
-            preloadNeighbors(targetW, targetH);
+            page.image = image;
+            page.root = image;
+            ThumbLoader.get(this).loadSharp(item, image,
+                    displayWidth(), displayHeight());
+        }
+        return page;
+    }
+
+    // ---- Pager suivi au doigt (0.4.1) ------------------------------------
+
+    private boolean animationsEnabled() {
+        try {
+            return Settings.Global.getFloat(getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /**
+     * Fige la vidéo sur son poster pendant le balayage : la surface
+     * vidéo ne glisse pas proprement et deviendrait noire à l'arrêt,
+     * le poster net glisse comme une photo.
+     */
+    private void freezeVideoPoster() {
+        if (videoLayout == null || videoPoster == null
+                || current() == null || !current().isVideo) return;
+        if (videoPoster.getParent() == null) {
+            videoPoster.setAlpha(1f);
+            // Au-dessus du lecteur, sous les contrôles (dernier enfant).
+            videoLayout.addView(videoPoster, 1, matchParent());
+            ThumbLoader.get(this).loadSharp(current(), videoPoster,
+                    displayWidth(), displayHeight());
+        }
+    }
+
+    private void unfreezeVideoPoster() {
+        if (videoPoster == null || videoPoster.getParent() == null) return;
+        if (animationsEnabled()) {
+            videoPoster.animate().alpha(0f).setDuration(160)
+                    .withEndAction(() -> {
+                        if (videoLayout != null) {
+                            videoLayout.removeView(videoPoster);
+                        }
+                    }).start();
+        } else if (videoLayout != null) {
+            videoLayout.removeView(videoPoster);
+        }
+    }
+
+    private void handlePageDrag(float dx) {
+        if (pageAnimating || currentPage == null) return;
+        if (!pageDragging) {
+            pageDragging = true;
+            wasVideoPlayingBeforeDrag = videoPlaying;
+            freezeVideoPoster();
+            if (videoPlaying && videoView != null) {
+                saveVideoPosition();
+                videoView.pause();
+                videoPlaying = false;
+                updatePlayIcon();
+            }
+        }
+        int direction = PagerLogic.directionForOffset(dx);
+        if (direction != 0 && direction != neighborDirection) {
+            removeNeighborPage();
+            neighborDirection = direction;
+            int neighborIndex = MediaHolder.index + direction;
+            if (PagerLogic.hasNeighbor(MediaHolder.index,
+                    MediaHolder.items.size(), direction)) {
+                neighborPage = createPage(neighborIndex, true);
+                content.addView(neighborPage.root, matchParent());
+            }
+        }
+        pageOffset = PagerLogic.resistedOffset(dx, pageWidth(),
+                neighborPage != null);
+        applyPageOffset();
+    }
+
+    private void applyPageOffset() {
+        if (currentPage != null) {
+            currentPage.root.setTranslationX(pageOffset);
+        }
+        if (neighborPage != null) {
+            neighborPage.root.setTranslationX(PagerLogic.neighborOffset(
+                    pageOffset, pageWidth(), dp(16), neighborDirection));
+        }
+    }
+
+    private void removeNeighborPage() {
+        if (neighborPage != null && content != null) {
+            content.removeView(neighborPage.root);
+        }
+        neighborPage = null;
+        neighborDirection = 0;
+    }
+
+    private void handlePageRelease(float velocityX) {
+        if (!pageDragging || pageAnimating) return;
+        pageDragging = false;
+        boolean settle = PagerLogic.shouldSettle(pageOffset, velocityX,
+                pageWidth(), neighborPage != null);
+        startSettle(settle);
+    }
+
+    private void handlePageCancel() {
+        if (!pageDragging || pageAnimating) return;
+        pageDragging = false;
+        startSettle(false);
+    }
+
+    private void startSettle(boolean settle) {
+        int width = pageWidth();
+        float target = PagerLogic.settleTarget(pageOffset, width, dp(16),
+                settle && neighborPage != null);
+        boolean willSettle = settle && neighborPage != null;
+        if (willSettle) {
+            // L'index et l'interface basculent dès le départ de
+            // l'accrochage : cœur/coffre/partage/corbeille agissent
+            // sur la nouvelle photo, jamais sur l'ancienne.
+            saveVideoPosition();
+            stopVideo();
+            MediaHolder.index = neighborPage.index;
+            updateChrome(current());
+        }
+        long duration = PagerLogic.settleDuration(pageOffset, target,
+                width, animationsEnabled());
+        if (duration == 0) {
+            pageOffset = target;
+            applyPageOffset();
+            finishSettle(willSettle);
+            return;
+        }
+        pageAnimating = true;
+        final ValueAnimator animator = ValueAnimator.ofFloat(pageOffset, target);
+        pageAnimator = animator;
+        animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator(1.5f));
+        animator.addUpdateListener(animation -> {
+            pageOffset = (float) animation.getAnimatedValue();
+            applyPageOffset();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (pageAnimator != animator || !pageAnimating) return;
+                pageAnimator = null;
+                pageAnimating = false;
+                finishSettle(willSettle);
+            }
+        });
+        animator.start();
+    }
+
+    private void finishSettle(boolean settle) {
+        if (settle && neighborPage != null) {
+            Page old = currentPage;
+            Page promoted = neighborPage;
+            neighborPage = null;
+            neighborDirection = 0;
+            pageOffset = 0f;
+            wasVideoPlayingBeforeDrag = false;
+            if (old != null && content != null) {
+                content.removeView(old.root);
+            }
+            promoted.root.setTranslationX(0f);
+            currentPage = promoted;
+            if (promoted.videoPreview) {
+                // Le poster laisse place au vrai lecteur (reprise incluse).
+                showCurrent();
+            } else {
+                preloadNeighbors(displayWidth(), displayHeight());
+            }
+            return;
+        }
+        removeNeighborPage();
+        pageOffset = 0f;
+        if (currentPage != null) currentPage.root.setTranslationX(0f);
+        unfreezeVideoPoster();
+        if (wasVideoPlayingBeforeDrag && videoView != null
+                && current() != null && current().isVideo) {
+            videoView.start();
+            videoPlaying = true;
+            updatePlayIcon();
+        }
+        wasVideoPlayingBeforeDrag = false;
+    }
+
+    /** Aller à un index : pager animé si voisin, fondu-glissement sinon. */
+    private void goToIndex(int index) {
+        if (pageAnimating || pageDragging) return;
+        if (index < 0 || index >= MediaHolder.items.size()
+                || index == MediaHolder.index) return;
+        int direction = index > MediaHolder.index ? 1 : -1;
+        if (Math.abs(index - MediaHolder.index) == 1) {
+            neighborDirection = direction;
+            neighborPage = createPage(index, true);
+            content.addView(neighborPage.root, matchParent());
+            pageOffset = 0f;
+            applyPageOffset();
+            wasVideoPlayingBeforeDrag = videoPlaying;
+            freezeVideoPoster();
+            if (videoPlaying && videoView != null) {
+                saveVideoPosition();
+                videoView.pause();
+                videoPlaying = false;
+                updatePlayIcon();
+            }
+            startSettle(true);
+            return;
+        }
+        MediaHolder.index = index;
+        showCurrent();
+        if (animationsEnabled()) {
+            content.setAlpha(0.35f);
+            content.setTranslationX(direction * dp(36));
+            content.animate().alpha(1f).translationX(0f)
+                    .setDuration(220)
+                    .setInterpolator(new DecelerateInterpolator(1.5f))
+                    .start();
         }
     }
 
@@ -376,10 +764,7 @@ public class ViewerActivity extends Activity {
             params.setMargins(dp(2), dp(2), dp(2), dp(2));
             box.setLayoutParams(params);
             box.setTag(index);
-            box.setOnClickListener(v -> {
-                MediaHolder.index = index;
-                showCurrent();
-            });
+            box.setOnClickListener(v -> goToIndex(index));
             filmstrip.addView(box);
             ThumbLoader.get(this).load(item.uri, thumb, 160);
         }
@@ -424,13 +809,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void move(int direction) {
-        int next = MediaHolder.index + direction;
-        if (next < 0 || next >= MediaHolder.items.size()) {
-            toast(direction > 0 ? "Dernier média" : "Premier média");
-            return;
-        }
-        MediaHolder.index = next;
-        showCurrent();
+        goToIndex(MediaHolder.index + direction);
     }
 
     private void updateHeart(boolean animate) {
@@ -464,11 +843,15 @@ public class ViewerActivity extends Activity {
             return;
         }
         startActivity(new Intent(this, EditorActivity.class));
+        if (animationsEnabled()) {
+            overridePendingTransition(android.R.anim.fade_in,
+                    android.R.anim.fade_out);
+        }
     }
 
     // ---- Vidéo -----------------------------------------------------------------
 
-    private void showVideo(MediaItem item) {
+    private View buildVideoLayout(MediaItem item) {
         FrameLayout layout = new FrameLayout(this);
         layout.setBackgroundColor(Color.BLACK);
         videoView = new VideoView(this);
@@ -478,7 +861,18 @@ public class ViewerActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT);
         videoParams.gravity = Gravity.CENTER;
         layout.addView(videoView, videoParams);
-        layout.setOnClickListener(v -> setUiVisible(!uiVisible));
+        // Poster net au-dessus du lecteur jusqu'à préparation : pas
+        // d'écran noir à l'ouverture ni après un balayage accrochage.
+        ImageView poster = new ImageView(this);
+        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        poster.setBackgroundColor(Color.BLACK);
+        layout.addView(poster, matchParent());
+        videoLayout = layout;
+        videoPoster = poster;
+        ThumbLoader.get(this).loadSharp(item, poster,
+                displayWidth(), displayHeight());
+        layout.setOnTouchListener(this::onVideoTouch);
+        videoView.setOnTouchListener(this::onVideoTouch);
 
         LinearLayout controls = row();
         controls.setBackground(rounded(0xCC1C1C22, 24));
@@ -517,12 +911,18 @@ public class ViewerActivity extends Activity {
         controlsParams.gravity = Gravity.BOTTOM;
         controlsParams.setMargins(dp(16), 0, dp(16), dp(156));
         layout.addView(controls, controlsParams);
-        content.addView(layout, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
 
         final long resume = store.resumeVideo() ? store.videoPosition(item.uri) : 0;
         videoView.setOnPreparedListener(mp -> {
+            if (poster.getParent() != null) {
+                if (animationsEnabled()) {
+                    poster.animate().alpha(0f).setDuration(180)
+                            .withEndAction(() -> layout.removeView(poster))
+                            .start();
+                } else {
+                    layout.removeView(poster);
+                }
+            }
             if (resume > 0 && resume < mp.getDuration() - 2000) {
                 videoView.seekTo((int) resume);
                 toast("Reprise à " + MediaLogic.formatDuration(resume));
@@ -549,11 +949,78 @@ public class ViewerActivity extends Activity {
             updatePlayIcon();
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
+            layout.removeView(poster);
             videoPlaying = false;
             updatePlayIcon();
             toast("Impossible de lire cette vidéo");
             return true;
         });
+        return layout;
+    }
+
+    /**
+     * Toucher sur la vidéo : tap = interface, glissement horizontal =
+     * pager comme pour une photo. Les contrôles (lecture, curseur)
+     * consomment leurs propres touchers et ne déclenchent pas de page.
+     */
+    private boolean onVideoTouch(View view, MotionEvent event) {
+        if (videoVelocityTracker == null) {
+            videoVelocityTracker = VelocityTracker.obtain();
+        }
+        videoVelocityTracker.addMovement(event);
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                videoDownX = event.getX();
+                videoDownY = event.getY();
+                videoDownAt = event.getEventTime();
+                videoPageDx = 0f;
+                videoPageDragging = false;
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float totalX = event.getX() - videoDownX;
+                float totalY = event.getY() - videoDownY;
+                if (!videoPageDragging
+                        && Math.abs(totalX) > slop
+                        && Math.abs(totalX) > Math.abs(totalY) * 1.2f) {
+                    videoPageDragging = true;
+                    videoPageDx = totalX - Math.signum(totalX) * slop;
+                    handlePageDrag(videoPageDx);
+                } else if (videoPageDragging) {
+                    videoPageDx = totalX - Math.signum(totalX) * slop;
+                    handlePageDrag(videoPageDx);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+                if (videoPageDragging) {
+                    videoVelocityTracker.computeCurrentVelocity(1000);
+                    handlePageRelease(videoVelocityTracker.getXVelocity());
+                    videoPageDragging = false;
+                } else if (event.getEventTime() - videoDownAt < 300
+                        && Math.abs(event.getX() - videoDownX) <= slop
+                        && Math.abs(event.getY() - videoDownY) <= slop) {
+                    setUiVisible(!uiVisible);
+                }
+                recycleVideoVelocityTracker();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (videoPageDragging) {
+                    handlePageCancel();
+                    videoPageDragging = false;
+                }
+                recycleVideoVelocityTracker();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void recycleVideoVelocityTracker() {
+        if (videoVelocityTracker != null) {
+            videoVelocityTracker.recycle();
+            videoVelocityTracker = null;
+        }
     }
 
     private void updatePlayIcon() {
@@ -592,6 +1059,8 @@ public class ViewerActivity extends Activity {
 
     private void stopVideo() {
         handler.removeCallbacks(seekUpdater);
+        videoLayout = null;
+        videoPoster = null;
         if (videoView != null) {
             videoView.stopPlayback();
             videoView = null;
@@ -602,14 +1071,35 @@ public class ViewerActivity extends Activity {
     // ---- Menu ⋮ -------------------------------------------------------------------
 
     private void closeOverlays() {
-        scrim.setVisibility(View.GONE);
-        if (menuCard != null) {
-            root.removeView(menuCard);
-            menuCard = null;
+        View menu = menuCard;
+        View sheet = infoSheet;
+        menuCard = null;
+        infoSheet = null;
+        if (!animationsEnabled() || (menu == null && sheet == null)) {
+            scrim.animate().cancel();
+            scrim.setAlpha(1f);
+            scrim.setVisibility(View.GONE);
+            if (menu != null) root.removeView(menu);
+            if (sheet != null) root.removeView(sheet);
+            return;
         }
-        if (infoSheet != null) {
-            root.removeView(infoSheet);
-            infoSheet = null;
+        scrim.animate().cancel();
+        scrim.animate().alpha(0f).setDuration(180)
+                .withEndAction(() -> {
+                    // Un nouvel overlay a pu rouvrir le voile entre-temps.
+                    if (menuCard == null && infoSheet == null) {
+                        scrim.setVisibility(View.GONE);
+                    }
+                    scrim.setAlpha(1f);
+                }).start();
+        if (menu != null) {
+            menu.animate().alpha(0f).translationY(-dp(10)).setDuration(160)
+                    .withEndAction(() -> root.removeView(menu)).start();
+        }
+        if (sheet != null) {
+            sheet.animate().translationY(sheet.getHeight()).setDuration(200)
+                    .setInterpolator(new DecelerateInterpolator(1.5f))
+                    .withEndAction(() -> root.removeView(sheet)).start();
         }
     }
 
@@ -617,6 +1107,8 @@ public class ViewerActivity extends Activity {
         closeOverlays();
         MediaItem item = current();
         if (item == null) return;
+        scrim.animate().cancel();
+        scrim.setAlpha(1f);
         scrim.setVisibility(View.VISIBLE);
         menuCard = new LinearLayout(this);
         menuCard.setOrientation(LinearLayout.VERTICAL);
@@ -657,6 +1149,14 @@ public class ViewerActivity extends Activity {
         params.gravity = Gravity.TOP | Gravity.END;
         params.setMargins(0, topInset + dp(58), dp(10), 0);
         root.addView(menuCard, params);
+        if (animationsEnabled()) {
+            menuCard.setAlpha(0f);
+            menuCard.setTranslationY(-dp(10));
+            menuCard.animate().alpha(1f).translationY(0f)
+                    .setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator(1.5f))
+                    .start();
+        }
     }
 
     private void addMenuItem(int icon, String label, View.OnClickListener listener) {
@@ -836,6 +1336,8 @@ public class ViewerActivity extends Activity {
         closeOverlays();
         MediaItem item = current();
         if (item == null) return;
+        scrim.animate().cancel();
+        scrim.setAlpha(1f);
         scrim.setVisibility(View.VISIBLE);
         infoSheet = new LinearLayout(this);
         infoSheet.setOrientation(LinearLayout.VERTICAL);
@@ -997,7 +1499,13 @@ public class ViewerActivity extends Activity {
                     if (sheet.getTranslationY() > dp(110)) {
                         sheet.animate().translationY(sheet.getHeight())
                                 .setDuration(180)
-                                .withEndAction(this::closeOverlays).start();
+                                .withEndAction(() -> {
+                                    if (infoSheet == sheet) infoSheet = null;
+                                    root.removeView(sheet);
+                                    scrim.animate().cancel();
+                                    scrim.setAlpha(1f);
+                                    scrim.setVisibility(View.GONE);
+                                }).start();
                     } else {
                         sheet.animate().translationY(0f).setDuration(160).start();
                     }
@@ -1342,6 +1850,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (pageAnimator != null) pageAnimator.end();
         store.setBackgroundAt(System.currentTimeMillis());
         saveVideoPosition();
         if (videoView != null && videoPlaying) {
@@ -1353,8 +1862,24 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pageAnimator != null) {
+            pageAnimator.removeAllListeners();
+            pageAnimator.removeAllUpdateListeners();
+            pageAnimator.cancel();
+            pageAnimator = null;
+        }
+        recycleVideoVelocityTracker();
         stopVideo();
         super.onDestroy();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        if (animationsEnabled()) {
+            overridePendingTransition(android.R.anim.fade_in,
+                    android.R.anim.fade_out);
+        }
     }
 
     // ---- Petits utilitaires -----------------------------------------------------------

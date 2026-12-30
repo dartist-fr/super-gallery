@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -760,6 +761,19 @@ public class EditorActivity extends Activity {
     @Override
     public void onBackPressed() {
         confirmClose();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        try {
+            if (Settings.Global.getFloat(getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f) {
+                overridePendingTransition(android.R.anim.slide_in_left,
+                        android.R.anim.slide_out_right);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // ---- Rendu ---------------------------------------------------------------

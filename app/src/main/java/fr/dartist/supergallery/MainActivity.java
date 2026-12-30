@@ -323,6 +323,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Ouvre la visionneuse avec un fondu doux (retour idem côté visionneuse). */
+    private void openViewer() {
+        startActivity(new Intent(this, ViewerActivity.class));
+        if (animationsEnabled()) {
+            overridePendingTransition(android.R.anim.fade_in,
+                    android.R.anim.fade_out);
+        }
+    }
+
     // ---- Permissions ------------------------------------------------------
     private String[] neededPermissions() {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -1072,7 +1081,7 @@ public class MainActivity extends Activity {
         MediaHolder.items = new ArrayList<>(context);
         MediaHolder.index = Math.max(0, indexInContext);
         MediaHolder.trashed = trashedContext;
-        startActivity(new Intent(this, ViewerActivity.class));
+        openViewer();
     }
 
     /** Photos : en-têtes de jour + rangées de cellules. */
@@ -2744,26 +2753,25 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.0", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.1", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.0")
-                .setMessage("• Audit complet : animations de l'originale "
-                        + "(salutation, chargement, pastille qui glisse), "
-                        + "barre du bas centrée, navigation visible sur "
-                        + "Super Delete.\n"
-                        + "• Sécurité des données : copies vérifiées par "
-                        + "empreinte avant tout retrait d'original, "
-                        + "doublons à empreinte complète, coffre renforcé, "
-                        + "PIN PBKDF2 avec limite d'essais.\n"
-                        + "• Fluidité : caches bornés, image nette prioritaire, "
-                        + "éditeur économe en mémoire.\n"
-                        + "• Fidélité : miniatures rondes chevauchées, "
-                        + "pastilles carrées, anneau IA, badge festonné, "
-                        + "languette grille, cartes albums portrait.\n"
-                        + "• Tout reste débloqué, sans publicité.")
+                .setTitle("Nouveautés 0.4.1")
+                .setMessage("• Balayage animé dans la visionneuse : "
+                        + "la photo suit le doigt, la voisine entre en "
+                        + "glissant à côté, accrochage doux ou retour "
+                        + "élastique selon la distance et la vitesse.\n"
+                        + "• Zoomé, le doigt déplace d'abord dans la "
+                        + "photo ; au bord, continuer de pousser change "
+                        + "de photo. Vidéos : balayage aussi, pause et "
+                        + "reprise propres.\n"
+                        + "• Ouverture et retour de la visionneuse en "
+                        + "fondu, éditeur en glissement, menu en fondu.\n"
+                        + "• Tout le reste de l'audit 0.4.0 est conservé : "
+                        + "animations, barre centrée, copies vérifiées, "
+                        + "fluidité. Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
         body.addView(news);
@@ -4194,7 +4202,7 @@ public class MainActivity extends Activity {
                         MediaHolder.items = new ArrayList<>(group);
                         MediaHolder.index = indexInGroup;
                         MediaHolder.trashed = false;
-                        startActivity(new Intent(this, ViewerActivity.class));
+                        openViewer();
                     });
                     thumbs.addView(thumbBox);
                 }
@@ -4810,8 +4818,7 @@ public class MainActivity extends Activity {
                             MediaHolder.index = position;
                             MediaHolder.trashed = false;
                             expectingVaultReturn = true;
-                            startActivity(new Intent(MainActivity.this,
-                                    ViewerActivity.class));
+                            openViewer();
                         }
                     });
                     cell.setOnLongClickListener(v -> {
@@ -4874,7 +4881,7 @@ public class MainActivity extends Activity {
                         MediaHolder.index = position;
                         MediaHolder.trashed = false;
                         expectingVaultReturn = true;
-                        startActivity(new Intent(this, ViewerActivity.class));
+                        openViewer();
                     } else if (which == 1) {
                         restoreVaultItems(Collections.singletonList(item));
                     } else if (which == 2) {
