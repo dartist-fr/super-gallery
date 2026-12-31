@@ -1,6 +1,6 @@
 # Feuille de route Super Gallery
 
-État au 30 décembre 2026 : **0.1.0** vague 1, **0.1.1** mise à jour
+État au 31 décembre 2026 : **0.1.0** vague 1, **0.1.1** mise à jour
 directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
 **0.3.0** cartes de tri nettes à fond flouté, visionneuse et éditeur
 complets, coffre privé réel, IA locale v1, écrans de scan et
@@ -20,8 +20,32 @@ radial/linéaire, préréglages) et anti-crash visionneuse, **0.4.3**
 sélection multiple comme la capture (cercle de jour, voile + coche
 blanche, panneau bas flottant, glisser en plage), **0.4.4**
 favori retiré corrigé (cache partagé) et test complet avec
-corrections (voir TESTS.md). Tout est débloqué, sans
+corrections (voir TESTS.md), **0.4.5** position de défilement
+conservée après toute action sur tous les écrans (ancrage par
+élément visible, voisin si l'élément disparaît). Tout est débloqué, sans
 publicité ni badge « Pro ».
+
+## Fait en 0.4.5
+
+- Position conservée partout après action : ScrollKeeper
+  (capture continue + restauration après layout) et ScrollLogic
+  (ancrage par identité, voisin si disparition, bornes).
+- Écrans : Photos (favori, sélection, panneau, retour
+  visionneuse/éditeur, pincement, pagination, rechargement),
+  Albums (épinglage, couverture, recherche, tri), album ouvert,
+  Favoris, Vidéos, Corbeille, Recherche + résultats + chips,
+  Réglages (interrupteurs, thème/couleur avec recréation, date,
+  cache, journal), Super Delete, vérification, groupes + miniatures,
+  Coffre (sélection, restauration, suppression).
+- Visionneuse : bande de miniatures recentrée seulement si le média
+  change, zoom conservé, rechargement seulement au retour éditeur.
+- Éditeur photo : ratios, retouche + chips, filtres, outils,
+  annuler/refaire, sections, préréglages ; même onglet = aucun
+  rebuild. Éditeur vidéo : scroll conservé. Encadrés : longues
+  listes retrouvées à leur position, élément coché visible.
+- Retour en haut seulement si liste vide ou changement volontaire
+  (tri, filtre, recherche, nouvel album/liste, nouvelle session).
+- Tests JVM 267 vérifications.
 
 ## Fait en 0.4.4
 

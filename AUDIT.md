@@ -1,4 +1,4 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -221,3 +221,35 @@ de jour sur un jour à cheval sur deux pages.
 - Aucun test sur l'appareil de l'utilisateur côté développement :
   fluidité réelle, animations et centrage restent à confirmer sur
   l'appareil.
+
+
+## 0.4.5 — position conservée après chaque action
+
+Retour appareil : « certaines pages me revoie directement en haut
+de celle ci après une action ». Cause prouvée par le code : les
+écrans dynamiques (Recherche, Réglages, Super Delete, vérification,
+groupes, coffre) étaient reconstruits à chaque affichage avec des
+vues défilantes neuves à 0 ; les grilles persistantes
+(Photos/Albums/Liste) recevaient un adaptateur recalculé sans
+ré-ancrage par identité ; l'éditeur reconstruisait son panneau à
+chaque action ; la visionneuse recentrait sa bande de miniatures à
+chaque rafraîchissement et reconstruisait la photo à chaque reprise.
+
+Correction : ScrollKeeper (capture continue par clé d'écran,
+restauration après layout, sauvegarde dans l'état d'instance) +
+ScrollLogic (ancrage sur le premier élément visible, voisin à la
+même place si l'élément disparaît, décalage borné). Écrans couverts :
+Photos, Albums, album ouvert, Favoris, Vidéos, Corbeille, Recherche
+(corps, résultats, chips), Réglages, Super Delete, vérification,
+groupes et leurs miniatures, Coffre, visionneuse (zoom + bande),
+éditeur photo (ratios, retouche, chips, filtres, outils), éditeur
+vidéo, longues listes des encadrés. Retour en haut uniquement si la
+liste devient vide ou si le changement est volontaire (tri, filtre,
+nouvelle recherche, nouvel album/liste, nouvelle vérification).
+
+Limites honnêtes : section de retouche repliée/dépliée = position Y
+conservée et bornée, pas d'ancrage par titre de section ; menu ⋮ et
+feuille d'infos de la visionneuse ne défilent toujours pas (paysage
+à vérifier sur l'appareil) ; mort du processus = positions des
+écrans principaux et des éditeurs sauvegardées, état d'édition
+complet non restauré. Aucun test sur l'appareil côté développement.

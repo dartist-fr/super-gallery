@@ -1,4 +1,4 @@
-# Test complet Super Gallery — 0.4.4
+# Test complet Super Gallery — 0.4.4, position conservée 0.4.5
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -141,3 +141,45 @@ Geste de balayage et de sélection en plage au doigt, fluidité sur
 permissions, installation), export vidéo réel avec les codecs de
 l'appareil, rendu exact vs captures, pincement de grille,
 comportement en permission partielle.
+
+
+## 0.4.5 — position conservée après chaque action
+
+Retour appareil : retour en haut après une action sur certaines
+pages. Inventaire des écrans défilants et actions reconstruisant la
+vue fait dans le code ; correction à la racine par ScrollKeeper
+(capture continue par écran, restauration après layout, état
+d'instance) et ScrollLogic (ancrage par identité du premier élément
+visible, voisin si l'élément disparaît).
+
+Écrans corrigés par le code : Photos (favori, sélection et panneau,
+retour visionneuse/éditeur, pincement/colonnes, pagination,
+rechargement arrière-plan), Albums (épinglage, couverture,
+recherche, tri, colonnes), album ouvert, Favoris (retrait de
+favori = voisin à la même place), Vidéos, Corbeille (restaurer/
+supprimer), Recherche (corps, résultats, chips, IA), Réglages
+(chaque interrupteur, thème/couleur avec recréation, format de
+date, cache, journal), Super Delete (retour session/vérification/
+groupes), vérification (garder/re-marquer), groupes et miniatures
+horizontales, Coffre (sélection, restauration, suppression),
+visionneuse (zoom conservé, bande de miniatures recentrée seulement
+si le média change, rechargement seulement au retour éditeur),
+éditeur photo (ratios, retouche et chips, filtres, outils,
+annuler/refaire, sections, préréglages, retour d'onglet), éditeur
+vidéo, longues listes des encadrés (position retrouvée, élément
+coché visible). Changement d'onglet puis retour, rotation et
+arrière-plan/reprise couverts par capture/restauration.
+
+Retour en haut volontaire uniquement : liste devenue vide, tri ou
+filtre changé, nouvelle recherche, nouvel album/liste ouverte,
+nouvelle session/vérification/groupes.
+
+Tests JVM : 267 vérifications (17 nouvelles sur ScrollLogic :
+ancre retrouvée, ancre supprimée = voisin, liste rétrécie/vide,
+décalage et scrollY bornés, rangée après changement de colonnes).
+
+Non testé sur l'appareil côté développement : rendu réel sans saut
+visible, section de retouche repliée (Y borné, pas d'ancrage par
+section), menu ⋮/infos visionneuse en paysage (ne défilent pas),
+mort du processus pendant une édition (positions sauvegardées,
+état d'édition non restauré).

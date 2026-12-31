@@ -9,6 +9,22 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.5 — position conservée après chaque action
+
+Retour appareil : certaines pages renvoyaient en haut après une
+action. La position de défilement est maintenant conservée partout :
+Photos, Albums et album ouvert, Recherche et résultats, Favoris,
+Vidéos, Corbeille, Coffre, Réglages, Super Delete (retour session,
+vérification, groupes), visionneuse (zoom et bande de miniatures),
+éditeur photo (ratios, retouche, filtres, outils) et éditeur vidéo.
+Les listes se ré-ancrent sur le même élément visible (ou le voisin
+qui prend sa place si l'élément a disparu : suppression, retrait de
+favori), jamais de retour en haut sauf liste vide ou changement
+volontaire d'écran, de tri ou de recherche. Retour visionneuse/
+éditeur, changement d'onglet, rotation, arrière-plan et
+rechargement en arrière-plan ne font plus sauter l'écran.
+Logique ScrollLogic testée sur JVM : 267 vérifications.
+
 ## Version 0.4.4 — favori corrigé, test complet
 
 Retour appareil : un favori retiré restait dans la liste Favoris.
