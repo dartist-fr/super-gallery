@@ -53,6 +53,7 @@ public class ZoomImageView extends ImageView {
     private float pageDx;
     private float edgeOverscroll;
     private boolean pageDragging;
+    private boolean pendingTransform = false;
     private final int touchSlop;
     private VelocityTracker velocityTracker;
     private PageDragListener pageDragListener;
@@ -155,11 +156,29 @@ public class ZoomImageView extends ImageView {
         applyMatrix();
     }
 
+    /** État de zoom {échelle, x, y} pour le conserver après action. */
+    public float[] zoomState() {
+        return new float[]{userScale, translateX, translateY};
+    }
+
+    /** Restaure zoom/déplacement, même avant l'arrivée du bitmap. */
+    public void restoreZoom(float[] state) {
+        if (state == null || state.length < 3) return;
+        userScale = clamp(state[0], 1f, 6f);
+        translateX = state[1];
+        translateY = state[2];
+        pendingTransform = userScale > 1.01f;
+        applyMatrix();
+    }
+
     public void setBitmap(Bitmap bmp) {
         bitmap = bmp;
-        userScale = 1f;
-        translateX = 0f;
-        translateY = 0f;
+        if (!pendingTransform) {
+            userScale = 1f;
+            translateX = 0f;
+            translateY = 0f;
+        }
+        pendingTransform = false;
         setImageBitmap(bmp);
         applyMatrix();
     }

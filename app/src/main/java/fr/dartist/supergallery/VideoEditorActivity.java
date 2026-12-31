@@ -84,6 +84,7 @@ public class VideoEditorActivity extends Activity {
     private boolean destroyed;
     private boolean updatingUi;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ScrollKeeper scrollKeeper = new ScrollKeeper();
 
     private TextView positionLabel;
     private TextView zoneLabel;
@@ -134,6 +135,7 @@ public class VideoEditorActivity extends Activity {
             durationMs = Math.max(0L, item.durationMs);
             startMs = 0L;
             endMs = durationMs;
+            scrollKeeper.restoreFrom(savedInstanceState, "scrollPositions");
             buildUi();
             setupPlayer();
             loadMetadataAndThumbs();
@@ -141,6 +143,20 @@ public class VideoEditorActivity extends Activity {
         } catch (Exception e) {
             showFatal("Impossible d'ouvrir l'éditeur vidéo");
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        scrollKeeper.saveTo(outState, "scrollPositions");
+    }
+
+    @Override
+    public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        scrollKeeper.captureAll();
+        scrollKeeper.restoreAll();
     }
 
     private static int clampIndex(int index, int size) {
@@ -309,6 +325,7 @@ public class VideoEditorActivity extends Activity {
 
         // Panneau de réglages défilant.
         ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "video-editor");
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setBackgroundColor(0xFF101014);
         LinearLayout panel = new LinearLayout(this);

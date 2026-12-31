@@ -50,6 +50,8 @@ public final class NiceDialog extends Dialog {
     public static final int BUTTON_NEUTRAL = -3;
 
     private static final int RED = 0xFFE5484D;
+    /** Position des longues listes, retrouvée à la réouverture. */
+    private static final ScrollKeeper LIST_KEEPER = new ScrollKeeper();
 
     private final Builder builder;
     private final Theme theme;
@@ -308,6 +310,16 @@ public final class NiceDialog extends Dialog {
         if (builder.items.length > 7) {
             ScrollView scroll = new ScrollView(getContext());
             scroll.setVerticalScrollBarEnabled(false);
+            String key = "dialog-" + builder.title + "-"
+                    + builder.items.length + "-"
+                    + (builder.items.length > 0 ? builder.items[0] : "");
+            if (!LIST_KEEPER.has(key) && builder.singleChoice
+                    && builder.checkedItem > 0) {
+                // Première ouverture : l'élément coché est visible.
+                LIST_KEEPER.setScroll(key, 0,
+                        Math.max(0, (builder.checkedItem - 2) * dp(60)));
+            }
+            LIST_KEEPER.register(scroll, key);
             scroll.addView(list);
             scroll.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(7 * 60)));

@@ -174,6 +174,8 @@ public class EditorActivity extends Activity {
     private FrameLayout redoButton;
     private Button saveButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // Position des panneaux conservée après chaque action (0.4.5).
+    private final ScrollKeeper scrollKeeper = new ScrollKeeper();
     private Runnable pendingRender;
 
     @Override
@@ -192,6 +194,20 @@ public class EditorActivity extends Activity {
         if (item == null || item.isVideo) {
             showFatal("L'éditeur concerne les photos");
             return;
+        }
+        if (savedInstanceState != null) {
+            tab = savedInstanceState.getInt("tab", TAB_CROP);
+            tool = savedInstanceState.getInt("tool", TOOL_DRAW);
+            mixerBand = savedInstanceState.getInt("mixerBand", 0);
+            gradingZone = savedInstanceState.getInt("gradingZone", 0);
+            String sections = savedInstanceState.getString("sections");
+            if (sections != null && !sections.isEmpty()) {
+                expandedSections.clear();
+                for (String name : sections.split("\n")) {
+                    expandedSections.add(name);
+                }
+            }
+            scrollKeeper.restoreFrom(savedInstanceState, "scrollPositions");
         }
         buildUi();
         new Thread(() -> {
@@ -212,6 +228,26 @@ public class EditorActivity extends Activity {
                 buildPanel();
             });
         }).start();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("tab", tab);
+        outState.putInt("tool", tool);
+        outState.putInt("mixerBand", mixerBand);
+        outState.putInt("gradingZone", gradingZone);
+        outState.putString("sections",
+                String.join("\n", expandedSections));
+        scrollKeeper.saveTo(outState, "scrollPositions");
+    }
+
+    @Override
+    public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        scrollKeeper.captureAll();
+        scrollKeeper.restoreAll();
     }
 
     /** Erreur bloquante en joli encadré, puis fermeture à la validation. */
@@ -315,6 +351,8 @@ public class EditorActivity extends Activity {
             tabViews[i] = label;
             tabIcons[i] = icon;
             tabBox.setOnClickListener(v -> {
+                if (tab == index) return; // même onglet : rien ne bouge
+                scrollKeeper.captureAll();
                 tab = index;
                 updateTabs();
                 buildPanel();
@@ -375,6 +413,7 @@ public class EditorActivity extends Activity {
     }
 
     private void buildPanel() {
+        scrollKeeper.captureAll();
         panelBox.removeAllViews();
         if (previewSource == null) return;
         switch (tab) {
@@ -383,6 +422,7 @@ public class EditorActivity extends Activity {
             case TAB_FILTERS: buildFiltersPanel(); break;
             default: buildMarkupPanel(); break;
         }
+        scrollKeeper.restoreAll();
     }
 
     private void buildCropPanel() {
@@ -427,6 +467,7 @@ public class EditorActivity extends Activity {
         // Rangée de ratios défilante.
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
+        scrollKeeper.register(scroll, "editor-ratios");
         LinearLayout ratios = row();
         ratios.setPadding(dp(12), dp(8), dp(12), dp(12));
         for (int i = 0; i < EditLogic.CROP_LABELS.length; i++) {
@@ -565,10 +606,12 @@ public class EditorActivity extends Activity {
         return body;
     }
 
-    private void addChips(LinearLayout list, String[] labels, int selected,
+    private void addChips(LinearLayout list, String scrollKey,
+                          String[] labels, int selected,
                           java.util.function.IntConsumer onPick) {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
+        scrollKeeper.register(scroll, scrollKey);
         LinearLayout chips = row();
         chips.setPadding(0, dp(6), 0, dp(6));
         for (int i = 0; i < labels.length; i++) {
@@ -616,6 +659,7 @@ public class EditorActivity extends Activity {
         panelBox.addView(header);
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scrollKeeper.register(scroll, "editor-adjust");
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(252)));
         LinearLayout list = new LinearLayout(this);
@@ -652,7 +696,8 @@ public class EditorActivity extends Activity {
         }
         LinearLayout mixerSection = addSection(list, "Mixeur couleur");
         if (mixerSection != null) {
-            addChips(mixerSection, LightCraftLogic.BAND_NAMES, mixerBand, index -> {
+            addChips(mixerSection, "editor-chips-mixer",
+                    LightCraftLogic.BAND_NAMES, mixerBand, index -> {
                 mixerBand = index;
                 buildPanel();
             });
@@ -666,7 +711,7 @@ public class EditorActivity extends Activity {
         }
         LinearLayout gradingSection = addSection(list, "Étalonnage");
         if (gradingSection != null) {
-            addChips(gradingSection,
+            addChips(gradingSection, "editor-chips-grading",
                     new String[]{"Ombres", "Moyens", "Hautes lumières"},
                     gradingZone, index -> {
                         gradingZone = index;
@@ -695,7 +740,8 @@ public class EditorActivity extends Activity {
         }
         LinearLayout mask = addSection(list, "Masque local");
         if (mask != null) {
-            addChips(mask, new String[]{"Aucun", "Radial", "Linéaire"},
+            addChips(mask, "editor-chips-mask",
+                    new String[]{"Aucun", "Radial", "Linéaire"},
                     state.maskType, index -> {
                         pushUndo();
                         state.maskType = index;
@@ -721,7 +767,7 @@ public class EditorActivity extends Activity {
             names[0] = "Aucun";
             System.arraycopy(LightCraftLogic.PRESET_NAMES, 0, names, 1,
                     LightCraftLogic.PRESET_NAMES.length);
-            addChips(presets, names, state.preset + 1, index -> {
+            addChips(presets, "editor-chips-presets", names, state.preset + 1, index -> {
                 pushUndo();
                 state.preset = index - 1;
                 buildPanel();
@@ -836,6 +882,7 @@ public class EditorActivity extends Activity {
 
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
+        scrollKeeper.register(scroll, "editor-filters");
         LinearLayout rowLayout = row();
         rowLayout.setPadding(dp(12), dp(8), dp(12), dp(12));
         float thumbRatio = Math.min(120f / previewSource.getWidth(),
@@ -883,6 +930,7 @@ public class EditorActivity extends Activity {
     private void buildMarkupPanel() {
         HorizontalScrollView toolsScroll = new HorizontalScrollView(this);
         toolsScroll.setHorizontalScrollBarEnabled(false);
+        scrollKeeper.register(toolsScroll, "editor-tools");
         LinearLayout tools = row();
         tools.setPadding(dp(12), dp(10), dp(12), dp(4));
         for (int i = 0; i < TOOL_LABELS.length; i++) {

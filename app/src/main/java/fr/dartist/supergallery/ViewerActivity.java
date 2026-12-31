@@ -73,6 +73,8 @@ public class ViewerActivity extends Activity {
     private int filmstripStart = 0;
     private int filmstripEnd = 0;
     private int filmstripSelected = -1;
+    private int filmstripCenteredIndex = -1;
+    private boolean returningFromEditor = false;
     private LinearLayout actionBar;
     private IconView heartIcon;
     private View scrim;
@@ -434,6 +436,14 @@ public class ViewerActivity extends Activity {
         }
         saveVideoPosition();
         stopVideo();
+        // Même média reconstruit (retour éditeur, rotation…) :
+        // conserver zoom et déplacement.
+        float[] savedZoom = null;
+        String savedZoomUri = null;
+        if (currentPage != null && currentPage.image != null) {
+            savedZoom = currentPage.image.zoomState();
+            savedZoomUri = currentPage.item.uri;
+        }
         content.removeAllViews();
         MediaItem item = current();
         if (item == null) {
@@ -444,6 +454,10 @@ public class ViewerActivity extends Activity {
         CrashLog.setContext("visionneuse", item);
         updateChrome(item);
         currentPage = createPage(MediaHolder.index, false);
+        if (savedZoom != null && currentPage.image != null
+                && item.uri.equals(savedZoomUri)) {
+            currentPage.image.restoreZoom(savedZoom);
+        }
         content.addView(currentPage.root, matchParent());
         if (!item.isVideo) {
             preloadNeighbors(displayWidth(), displayHeight());
@@ -787,6 +801,7 @@ public class ViewerActivity extends Activity {
         filmstripStart = window[0];
         filmstripEnd = window[1];
         filmstripSelected = -1;
+        filmstripCenteredIndex = -1;
         filmstrip.removeAllViews();
         for (int i = filmstripStart; i < filmstripEnd; i++) {
             final int index = i;
@@ -841,6 +856,10 @@ public class ViewerActivity extends Activity {
         }
         styleFilmstripChild(MediaHolder.index, true);
         filmstripSelected = MediaHolder.index;
+        // Ne recentrer que si le média a changé : un défilement
+        // manuel de la bande survit aux autres actions (0.4.5).
+        if (filmstripCenteredIndex == MediaHolder.index) return;
+        filmstripCenteredIndex = MediaHolder.index;
         filmstripScroll.post(() -> {
             int target = (MediaHolder.index - filmstripStart) * dp(52)
                     - filmstripScroll.getWidth() / 2 + dp(30);
@@ -888,6 +907,7 @@ public class ViewerActivity extends Activity {
             toast("Restaurez d'abord ce média hors du coffre pour le modifier");
             return;
         }
+        returningFromEditor = true;
         if (item.isVideo) {
             CrashLog.setContext("éditeur vidéo (ouverture)", item);
             try {
@@ -2020,13 +2040,16 @@ public class ViewerActivity extends Activity {
             return;
         }
         MediaItem cur = current();
+        boolean fromEditor = returningFromEditor;
+        returningFromEditor = false;
         if (content != null && cur != null
-                && (!cur.isVideo || currentPage == null
+                && (fromEditor || currentPage == null
                 || currentPage.index != MediaHolder.index
-                || videoView == null)) {
-            // Photo : recharger (copie/remplacement éditeur). Vidéo :
-            // seulement si l'écran ne correspond plus à l'index
-            // (pause pendant l'accrochage) ou sans lecteur.
+                || (cur.isVideo && videoView == null))) {
+            // Recharger seulement au retour de l'éditeur (copie ou
+            // remplacement) ou si l'écran ne correspond plus à
+            // l'index. Partage, Lens, arrière-plan… : zoom, bande de
+            // miniatures et position restent exactement en place.
             showCurrent();
         }
     }

@@ -121,9 +121,13 @@ public class MainActivity extends Activity {
     private boolean expectingVaultReturn = false;
     private final Set<String> vaultSelection = new LinkedHashSet<>();
     private int scanGeneration = 0;
-    private int photosScrollIndex = 0;
-    private int photosScrollTop = 0;
-    private boolean restorePhotosScroll = false;
+    // Position de défilement conservée après chaque action (0.4.5).
+    private final ScrollKeeper scrollKeeper = new ScrollKeeper();
+    private GridView searchGrid;
+    private GridView vaultGrid;
+    private GridView reviewGrid;
+    private String vaultAnchorUri = null;
+    private int[] vaultSavedPos = null;
     private List<MediaItem> pendingVaultCopies = new ArrayList<>();
     private List<MediaItem> pendingVaultOriginals = new ArrayList<>();
     private int aiCategory = 0;
@@ -257,6 +261,7 @@ public class MainActivity extends Activity {
             if (screen == SCR_SESSION || screen == SCR_REVIEW || screen == SCR_GROUPS) {
                 screen = SCR_CLEAN;
             }
+            scrollKeeper.restoreFrom(savedInstanceState, "scrollPositions");
         }
         buildUi();
         if (store.appLock() && store.hasPin()) {
@@ -280,6 +285,7 @@ public class MainActivity extends Activity {
         outState.putInt("listMode", listMode);
         outState.putString("albumId", currentAlbumId);
         outState.putString("albumName", currentAlbumName);
+        scrollKeeper.saveTo(outState, "scrollPositions");
     }
 
     @Override
@@ -305,6 +311,7 @@ public class MainActivity extends Activity {
             pendingInstallFile = null;
             launchInstaller(apk);
         }
+        scrollKeeper.restoreAll();
         if (hasAnyMediaPermission() && !dataLoaded) {
             loadMedia();
         } else if (dataLoaded && screen != SCR_SESSION
@@ -321,16 +328,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (photosList != null) {
-            photosScrollIndex = photosList.getFirstVisiblePosition();
-            View first = photosList.getChildAt(0);
-            photosScrollTop = first == null ? 0 : first.getTop();
-            restorePhotosScroll = true;
-        }
+        scrollKeeper.captureAll();
         store.setBackgroundAt(System.currentTimeMillis());
         // Verrouillage auto du coffre à la sortie de l'application.
         // Retour interne (visionneuse du coffre) : expectingVaultReturn.
         if (!expectingVaultReturn) vaultUnlocked = false;
+    }
+
+    @Override
+    public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Rotation sans recréation : les vues restent, on ré-ancre
+        // quand même après le nouveau layout.
+        scrollKeeper.captureAll();
+        scrollKeeper.restoreAll();
     }
 
     @Override
@@ -812,7 +824,24 @@ public class MainActivity extends Activity {
 
     /** Affiche un écran ; les écrans dynamiques sont reconstruits. */
     private void showScreen(int target, boolean refreshData) {
+        scrollKeeper.captureAll();
+        if (target == SCR_VAULT) {
+            vaultSavedPos = scrollKeeper.absPosition("vault");
+            vaultAnchorUri = vaultSavedPos != null
+                    && vaultSavedPos[0] >= 0
+                    && vaultSavedPos[0] < currentVaultItems.size()
+                    ? currentVaultItems.get(vaultSavedPos[0]).uri : null;
+        }
+        boolean sameScreen = target == screen;
         screen = target;
+        if (!sameScreen && (target == SCR_SESSION || target == SCR_REVIEW
+                || target == SCR_GROUPS)) {
+            // Nouveau contexte de tri/vérification : départ en haut.
+            // Le retour vers Super Delete, lui, garde sa position.
+            scrollKeeper.reset("review");
+            scrollKeeper.reset("groups");
+            scrollKeeper.reset("groups-thumbs");
+        }
         if (target == SCR_ALBUMS || target == SCR_SEARCH
                 || target == SCR_CLEAN || target == SCR_LIST) {
             ensureFullMedia();
@@ -854,6 +883,7 @@ public class MainActivity extends Activity {
         updateLoading();
         if (refreshData) refresh();
         else updateEmptyState();
+        scrollKeeper.restoreAll();
     }
 
     // ---- Écran Photos --------------------------------------------------------
@@ -880,12 +910,14 @@ public class MainActivity extends Activity {
             @Override
             public void onScroll(AbsListView view, int firstVisible,
                                  int visibleCount, int totalCount) {
+                scrollKeeper.capture(view);
                 if (PerfLogic.shouldLoadNextPage(firstVisible + visibleCount,
                         totalCount, loadingPage, hasMorePages && !fullLoaded)) {
                     loadNextPage();
                 }
             }
         });
+        scrollKeeper.register(photosList, "photos", false);
         installPinch(photosList, true);
         FrameLayout photosBox = new FrameLayout(this);
         photosBox.addView(photosList, new FrameLayout.LayoutParams(
@@ -962,6 +994,10 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(labels, store.sortMode(), (dialog, which) -> {
                     store.setSortMode(which);
                     dialog.dismiss();
+                    // Nouveau tri volontaire : repartir en haut.
+                    scrollKeeper.reset("photos");
+                    scrollKeeper.reset("list");
+                    scrollKeeper.reset("search-results");
                     refresh();
                     if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
                 })
@@ -975,6 +1011,9 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(labels, store.mediaFilter(), (dialog, which) -> {
                     store.setMediaFilter(which);
                     dialog.dismiss();
+                    scrollKeeper.reset("photos");
+                    scrollKeeper.reset("list");
+                    scrollKeeper.reset("search-results");
                     refresh();
                     if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
                 })
@@ -1474,6 +1513,8 @@ public class MainActivity extends Activity {
         tools.setPadding(dp(16), dp(2), dp(16), dp(10));
         EditText search = new EditText(this);
         search.setHint("🔍  Rechercher");
+        search.setText(albumQuery);
+        search.setSelection(albumQuery.length());
         search.setTextColor(theme.text);
         search.setHintTextColor(theme.muted);
         search.setSingleLine(true);
@@ -1491,6 +1532,7 @@ public class MainActivity extends Activity {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 albumQuery = s.toString();
+                scrollKeeper.reset("albums");
                 refresh();
             }
 
@@ -1532,6 +1574,7 @@ public class MainActivity extends Activity {
         albumsGrid.setClipToPadding(false);
         albumsAdapter = new AlbumsAdapter();
         albumsGrid.setAdapter(albumsAdapter);
+        scrollKeeper.register(albumsGrid, "albums");
         installPinch(albumsGrid, false);
         layout.addView(albumsGrid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -1545,6 +1588,7 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(labels, store.albumSort(), (dialog, which) -> {
                     store.setAlbumSort(which);
                     dialog.dismiss();
+                    scrollKeeper.reset("albums");
                     refresh();
                 })
                 .show();
@@ -1756,6 +1800,7 @@ public class MainActivity extends Activity {
         listGrid.setClipToPadding(false);
         listAdapter = new CellsAdapter(false);
         listGrid.setAdapter(listAdapter);
+        scrollKeeper.register(listGrid, "list");
         installPinch(listGrid, true);
         layout.addView(listGrid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -1763,6 +1808,10 @@ public class MainActivity extends Activity {
     }
 
     private void openList(int mode, String albumId, String albumName) {
+        boolean different = mode != listMode
+                || (albumId == null ? currentAlbumId != null
+                        : !albumId.equals(currentAlbumId));
+        if (different) scrollKeeper.reset("list");
         listMode = mode;
         currentAlbumId = albumId;
         currentAlbumName = albumName;
@@ -1849,13 +1898,17 @@ public class MainActivity extends Activity {
         }
         loadingPage = true;
         hasMorePages = true;
+        // Rechargement (retour visionneuse/éditeur…) : relire au
+        // moins autant de médias qu'avant, sinon une position
+        // profonde dans Photos serait perdue (0.4.5).
+        final int limit = Math.max(PerfLogic.PAGE_SIZE, allMedia.size());
         new Thread(() -> {
             List<MediaItem> page = MediaStoreHelper.queryPage(
-                    this, false, 0, PerfLogic.PAGE_SIZE);
+                    this, false, 0, limit);
             runOnUiThread(() -> {
                 loadingPage = false;
                 allMedia = page;
-                hasMorePages = page.size() >= PerfLogic.PAGE_SIZE;
+                hasMorePages = page.size() >= limit;
                 albums = MediaStoreHelper.albumsOf(allMedia);
                 dataLoaded = true;
                 refresh();
@@ -1957,7 +2010,73 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    /** Identités des rangées Photos (premier média de chaque rangée). */
+    private List<String> photoRowKeys() {
+        List<String> keys = new ArrayList<>();
+        for (Object row : photoRows) {
+            if (row instanceof CleanLogic.DayGroup) {
+                CleanLogic.DayGroup group = (CleanLogic.DayGroup) row;
+                keys.add(group.items.isEmpty() ? "jour"
+                        : group.items.get(0).uri);
+            } else {
+                @SuppressWarnings("unchecked")
+                List<MediaItem> items =
+                        (List<MediaItem>) ((Object[]) row)[1];
+                keys.add(items.isEmpty() ? "" : items.get(0).uri);
+            }
+        }
+        return keys;
+    }
+
+    private List<String> itemKeys(List<MediaItem> items) {
+        List<String> keys = new ArrayList<>();
+        for (MediaItem item : items) keys.add(item.uri);
+        return keys;
+    }
+
+    /**
+     * Ré-ancre une grille après refresh : même élément visible, ou le
+     * voisin qui prend sa place s'il a disparu. Jamais de retour en
+     * haut après une action.
+     */
+    private void reanchor(GridView grid, String key, int[] saved,
+                          String anchor, List<String> newKeys,
+                          int columns) {
+        if (grid == null || saved == null) return;
+        int index = ScrollLogic.restoreIndex(saved[0], anchor, newKeys);
+        if (index < 0) return;
+        int width = grid.getWidth() > 0 ? grid.getWidth() : dp(360);
+        int rowHeight = Math.max(1, width / Math.max(1, columns));
+        int top = ScrollLogic.restoreTop(saved[1], rowHeight);
+        scrollKeeper.setAbsPosition(key, index, top);
+        scrollKeeper.restore(grid);
+    }
+
     private void refresh() {
+        // Ancres avant recalcul : position + identité du premier
+        // élément visible de chaque grille (0.4.5).
+        scrollKeeper.captureAll();
+        int[] photosSaved = scrollKeeper.absPosition("photos");
+        List<String> oldPhotoKeys = photoRowKeys();
+        String photosAnchor = photosSaved != null
+                && photosSaved[0] >= 0
+                && photosSaved[0] < oldPhotoKeys.size()
+                ? oldPhotoKeys.get(photosSaved[0]) : null;
+        int[] albumsSaved = scrollKeeper.absPosition("albums");
+        String albumsAnchor = albumsSaved != null
+                && albumsSaved[0] >= 0
+                && albumsSaved[0] < displayedAlbums.size()
+                ? displayedAlbums.get(albumsSaved[0]).bucketId : null;
+        int[] listSaved = scrollKeeper.absPosition("list");
+        String listAnchor = listSaved != null
+                && listSaved[0] >= 0
+                && listSaved[0] < displayedList.size()
+                ? displayedList.get(listSaved[0]).uri : null;
+        int[] searchSaved = scrollKeeper.absPosition("search-results");
+        String searchAnchor = searchSaved != null
+                && searchSaved[0] >= 0
+                && searchSaved[0] < displayedSearch.size()
+                ? displayedSearch.get(searchSaved[0]).uri : null;
         if (!fullLoaded && dataLoaded
                 && (store.sortMode() != MediaLogic.SORT_DATE
                 || store.mediaFilter() != 0)) {
@@ -1988,9 +2107,48 @@ public class MainActivity extends Activity {
             }
         }
         if (photosAdapter != null) photosAdapter.notifyDataSetChanged();
-        if (restorePhotosScroll && photosList != null && screen == SCR_PHOTOS) {
-            restorePhotosScroll = false;
-            photosList.setSelectionFromTop(photosScrollIndex, photosScrollTop);
+        if (photosList != null && photosSaved != null) {
+            // Changement de colonnes : la rangée de l'ancre peut avoir
+            // bougé ; sinon l'ancre (ou son voisin) reste à l'écran.
+            List<String> newKeys = photoRowKeys();
+            int index = ScrollLogic.restoreIndex(
+                    photosSaved[0], photosAnchor, newKeys);
+            if (index < 0 && photosAnchor != null) {
+                index = -1;
+            }
+            if (photosAnchor != null && !newKeys.contains(photosAnchor)) {
+                int itemIndex = -1;
+                for (int i = 0; i < displayedPhotos.size(); i++) {
+                    if (displayedPhotos.get(i).uri.equals(photosAnchor)) {
+                        itemIndex = i;
+                        break;
+                    }
+                }
+                if (itemIndex >= 0) {
+                    // Rangée contenant l'ancre (en-têtes de jour compris).
+                    int seen = 0;
+                    index = photosSaved[0];
+                    for (int r = 0; r < photoRows.size(); r++) {
+                        Object row = photoRows.get(r);
+                        int size = row instanceof CleanLogic.DayGroup
+                                ? 0
+                                : ((List<?>) ((Object[]) row)[1]).size();
+                        if (size > 0 && itemIndex < seen + size) {
+                            index = r;
+                            break;
+                        }
+                        seen += size;
+                    }
+                }
+            }
+            if (index >= 0) {
+                int width = photosList.getWidth() > 0
+                        ? photosList.getWidth() : dp(360);
+                int top = ScrollLogic.restoreTop(photosSaved[1],
+                        Math.max(1, width / Math.max(1, columns)));
+                scrollKeeper.setAbsPosition("photos", index, top);
+                scrollKeeper.restore(photosList);
+            }
         }
 
         // Albums : « Récents » d'abord, épinglés ensuite, puis tri choisi.
@@ -2030,6 +2188,12 @@ public class MainActivity extends Activity {
         if (albumsGrid != null) {
             albumsGrid.setNumColumns(store.albumColumns());
             albumsAdapter.notifyDataSetChanged();
+            List<String> albumKeys = new ArrayList<>();
+            for (MediaStoreHelper.Album album : displayedAlbums) {
+                albumKeys.add(album.bucketId);
+            }
+            reanchor(albumsGrid, "albums", albumsSaved, albumsAnchor,
+                    albumKeys, store.albumColumns());
         }
 
         // Liste courante (seulement si l'écran liste est concerné).
@@ -2040,6 +2204,8 @@ public class MainActivity extends Activity {
         if (listGrid != null) {
             listGrid.setNumColumns(store.gridColumns());
             listAdapter.notifyDataSetChanged();
+            reanchor(listGrid, "list", listSaved, listAnchor,
+                    itemKeys(displayedList), store.gridColumns());
         }
         updateListHeader();
 
@@ -2064,6 +2230,8 @@ public class MainActivity extends Activity {
         }
         MediaLogic.sort(displayedSearch, store.sortMode());
         if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
+        reanchor(searchGrid, "search-results", searchSaved, searchAnchor,
+                itemKeys(displayedSearch), store.gridColumns());
 
         updateSelectionBar();
         updateEmptyState();
@@ -2693,12 +2861,15 @@ public class MainActivity extends Activity {
         layout.addView(content);
 
         ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "search-body");
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
         content.addView(scroll);
 
         GridView results = new GridView(this);
+        searchGrid = results;
+        scrollKeeper.register(results, "search-results");
         results.setNumColumns(store.gridColumns());
         results.setHorizontalSpacing(dp(2));
         results.setVerticalSpacing(dp(2));
@@ -2722,6 +2893,9 @@ public class MainActivity extends Activity {
                 searchQuery = s.toString();
                 if (pending[0] != null) handler.removeCallbacks(pending[0]);
                 pending[0] = () -> {
+                    // Nouvelle recherche volontaire : résultats en haut,
+                    // mais le corps Recherche garde sa position.
+                    scrollKeeper.reset("search-results");
                     boolean searching = !searchQuery.trim().isEmpty();
                     results.setVisibility(searching ? View.VISIBLE : View.GONE);
                     scroll.setVisibility(searching ? View.GONE : View.VISIBLE);
@@ -2898,6 +3072,7 @@ public class MainActivity extends Activity {
             body.addView(quickTitle);
             HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
             chipsScroll.setHorizontalScrollBarEnabled(false);
+            scrollKeeper.register(chipsScroll, "search-chips");
             LinearLayout chips = row();
             Calendar nowCal = Calendar.getInstance();
             String[] quick = {"personnes", "selfies", "captures", "documents",
@@ -3109,6 +3284,7 @@ public class MainActivity extends Activity {
         LinearLayout layout = column();
         layout.addView(screenHeader("Réglages"));
         ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "settings");
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
@@ -3125,22 +3301,24 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.4", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.5", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.4")
-                .setMessage("• Favori retiré : il disparaît maintenant "
-                        + "tout de suite de la liste Favoris.\n"
-                        + "• Test complet de l'application et "
-                        + "corrections : retour caméra, mauvais média "
-                        + "après copie coffre, position vidéo, "
-                        + "éditeur vidéo depuis le coffre bloqué, "
-                        + "préréglages photo complets, remplacement "
-                        + "sans réduction silencieuse, coffre et PIN "
-                        + "durcis, IA sans purge abusive.\n"
-                        + "• Rapport détaillé dans TESTS.md du dépôt.\n"
+                .setTitle("Nouveautés 0.4.5")
+                .setMessage("• L'endroit où vous étiez est conservé "
+                        + "après chaque action, partout : Photos, "
+                        + "Albums, Recherche, Favoris, Corbeille, "
+                        + "Coffre, Réglages, Super Delete, "
+                        + "visionneuse et éditeurs.\n"
+                        + "• Si l'élément visé disparaît "
+                        + "(suppression, retrait de favori), le "
+                        + "voisin prend sa place : plus de retour "
+                        + "en haut.\n"
+                        + "• Retour de la visionneuse ou de "
+                        + "l'éditeur, changement d'onglet et "
+                        + "rotation gardent aussi la position.\n"
                         + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
@@ -3511,6 +3689,7 @@ public class MainActivity extends Activity {
         layout.addView(screenHeader("Super Delete"));
 
         ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "clean");
         LinearLayout body = column();
         body.setPadding(dp(16), dp(6), dp(16), dp(112));
         scroll.addView(body);
@@ -4218,6 +4397,8 @@ public class MainActivity extends Activity {
             layout.addView(empty);
         } else {
             GridView grid = new GridView(this);
+            reviewGrid = grid;
+            scrollKeeper.register(grid, "review");
             grid.setNumColumns(3);
             grid.setHorizontalSpacing(dp(3));
             grid.setVerticalSpacing(dp(3));
@@ -4507,6 +4688,7 @@ public class MainActivity extends Activity {
         layout.addView(header);
 
         ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "groups");
         LinearLayout body = column();
         body.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(body);
@@ -4553,6 +4735,8 @@ public class MainActivity extends Activity {
                         14, theme.text, true));
                 HorizontalScrollView thumbsScroll = new HorizontalScrollView(this);
                 thumbsScroll.setHorizontalScrollBarEnabled(false);
+                scrollKeeper.register(thumbsScroll,
+                        "groups-thumbs-" + group.get(0).uri);
                 LinearLayout thumbs = row();
                 thumbs.setPadding(0, dp(10), 0, dp(4));
                 for (int i = 0; i < group.size(); i++) {
@@ -5164,12 +5348,16 @@ public class MainActivity extends Activity {
             layout.addView(empty);
         } else {
             GridView grid = new GridView(this);
+            vaultGrid = grid;
+            scrollKeeper.register(grid, "vault");
             grid.setNumColumns(3);
             grid.setHorizontalSpacing(dp(2));
             grid.setVerticalSpacing(dp(2));
             grid.setPadding(dp(2), dp(4), dp(2), dp(150));
             grid.setClipToPadding(false);
             installDragSelection(grid);
+            reanchor(grid, "vault", vaultSavedPos, vaultAnchorUri,
+                    itemKeys(items), 3);
             vaultAdapter = new BaseAdapter() {
                 @Override public int getCount() { return items.size(); }
                 @Override public Object getItem(int position) { return items.get(position); }
