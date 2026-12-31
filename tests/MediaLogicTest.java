@@ -12,6 +12,7 @@ import fr.dartist.supergallery.PagerLogic;
 import fr.dartist.supergallery.SelectionLogic;
 import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
+import fr.dartist.supergallery.ScrollLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -34,7 +35,8 @@ import java.util.Set;
  *       app/src/main/java/fr/dartist/supergallery/CrashLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/ScrollLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -687,6 +689,46 @@ public class MediaLogicTest {
                 "progression silencieuse");
         check(PerfLogic.decodedBytes(8193, 100, 2) == 4097L * 50L * 4L,
                 "décodage dimensions impaires en plafond");
+
+        // Position conservée après action (0.4.5) : ancre retrouvée,
+        // ancre disparue = voisin à la même place, jamais retour en
+        // haut sauf liste vide.
+        List<String> keys = java.util.Arrays.asList("a", "b", "c", "d", "e");
+        check(ScrollLogic.restoreIndex(2, "c", keys) == 2,
+                "ancre retrouvée au même index");
+        check(ScrollLogic.restoreIndex(0, "e", keys) == 4,
+                "ancre retrouvée après déplacement dans la liste");
+        check(ScrollLogic.restoreIndex(2, "disparu", keys) == 2,
+                "ancre supprimée : voisin prend sa place");
+        check(ScrollLogic.restoreIndex(4, "disparu",
+                java.util.Arrays.asList("a", "b")) == 1,
+                "liste rétrécie : borné au dernier élément");
+        check(ScrollLogic.restoreIndex(3, "c",
+                new ArrayList<>()) == -1, "liste vide : aucun index");
+        check(ScrollLogic.restoreIndex(-1, null, keys) == 0,
+                "index négatif borné");
+        check(ScrollLogic.restoreIndex(2, null, keys) == 2,
+                "sans ancre : même index");
+        check(ScrollLogic.restoreTop(-40, 120) == -40,
+                "décalage haut conservé");
+        check(ScrollLogic.restoreTop(-500, 120) == -119,
+                "décalage haut borné à la rangée");
+        check(ScrollLogic.restoreTop(30, 120) == 0,
+                "décalage positif ramené à zéro");
+        check(ScrollLogic.clampScroll(800, 2000, 600) == 800,
+                "scrollY conservé dans le contenu");
+        check(ScrollLogic.clampScroll(5000, 2000, 600) == 1400,
+                "scrollY borné au contenu défilable");
+        check(ScrollLogic.clampScroll(300, 500, 600) == 0,
+                "contenu plus petit que l'écran : haut");
+        check(ScrollLogic.clampScroll(-10, 2000, 600) == 0,
+                "scrollY négatif borné");
+        check(ScrollLogic.restoreRowForItem(10, 3, 4, 20) == 2,
+                "changement de colonnes : rangée de l'ancre");
+        check(ScrollLogic.restoreRowForItem(-1, 3, 4, 20) == 3,
+                "ancre disparue : même rangée");
+        check(ScrollLogic.restoreRowForItem(10, 3, 4, 0) == -1,
+                "aucune rangée : aucun index");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
