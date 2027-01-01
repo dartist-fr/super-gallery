@@ -361,6 +361,15 @@ public class MediaLogicTest {
                 "fenêtre couvre avec marge");
         check(!PerfLogic.filmstripCovers(4960, 5041, 5038, 11056),
                 "recentrage près du bord");
+        // 0.6.4 : dernier élément du coffre supprimé depuis la
+        // visionneuse — la fenêtre vide couvre le vide, sinon
+        // buildFilmstrip/updateFilmstripSelection se rappelaient
+        // en boucle (StackOverflow, retour écran d'accueil).
+        check(PerfLogic.filmstripWindow(0, 0)[0] == 0
+                        && PerfLogic.filmstripWindow(0, 0)[1] == 0,
+                "0.6.4 : fenêtre miniatures vide");
+        check(PerfLogic.filmstripCovers(0, 0, 0, 0),
+                "0.6.4 : fenêtre vide couvre la liste vide, pas de récursion");
         int sharp = PerfLogic.sharpSampleSize(3000, 4000, 1080, 2400);
         check(sharp == 2, "12 MP plein écran échantillonné x2");
         check(PerfLogic.decodedBytes(3000, 4000, sharp) == 12_000_000L,
@@ -1175,6 +1184,24 @@ public class MediaLogicTest {
         check(!VaultLogic.dragTouchConsumes(VaultLogic.ACTION_MOVE, false)
                         && !VaultLogic.dragIsStale(VaultLogic.ACTION_DOWN, false),
                 "0.6.3 : sans glisser, rien n'est consommé");
+
+        // 0.6.4 : initialisation ML Kit exactement une fois.
+        check(StickerLogic.isAlreadyInitialized("IllegalStateException",
+                        "MlKitContext is already initialized"),
+                "0.6.4 : already initialized = succès, pas encadré");
+        check(!StickerLogic.isAlreadyInitialized("IllegalStateException",
+                        "MlKitContext has not been initialized"),
+                "0.6.4 : not initialized reste une erreur");
+        check(!StickerLogic.isAlreadyInitialized("ApiException",
+                        "already initialized")
+                        && !StickerLogic.isAlreadyInitialized(
+                                "IllegalStateException", null)
+                        && !StickerLogic.isAlreadyInitialized(null,
+                                "already initialized"),
+                "0.6.4 : cas bénin strictement borné");
+        check(StickerLogic.shouldInitialize(false)
+                        && !StickerLogic.shouldInitialize(true),
+                "0.6.4 : garde init une fois par processus");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
