@@ -109,3 +109,16 @@ automatique généraliste, car un moteur personnes-uniquement
   objet) ; ISNet/BiRefNet (90–200 Mo, trop lourds) ; U²-Net
   complet (176 Mo) ; ONNX Runtime complet (28 Mo d'AAR contre
   7,2 Mo pour le mobile).
+
+## Données de lieux GeoNames (0.7.6)
+
+- Base : **GeoNames cities5000** (villes > 5 000 habitants ou
+  capitales administratives), https://download.geonames.org/export/dump/cities5000.zip,
+  licence **Creative Commons Attribution 4.0**
+  (https://creativecommons.org/licenses/by/4.0/), attribution
+  aussi dans l'application (Réglages > À propos > Données de lieux).
+- Asset embarqué : `app/src/main/assets/cities5000.tsv.gz`
+  (70 272 villes, nom/latitude/longitude/code pays triés par
+  latitude, ~1,0 Mo), généré par `tools/build-cities-asset.py`.
+  Chargement paresseux, plus proche voisin haversine hors ligne,
+  aucune coordonnée envoyée, aucune permission nouvelle.
