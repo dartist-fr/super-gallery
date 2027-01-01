@@ -23,6 +23,25 @@ public final class StickerLogic {
      * inchangée à l'écran et en partage.
      */
     public static final int MAX_DIMENSION = 1600;
+    /**
+     * Grand côté maximal de l'image envoyée à ML Kit (0.6.5).
+     * 1024, comme un usage « photo » raisonnable : le modèle beta
+     * a crashé en natif à 1600 avec masque premier plan + masques
+     * multi-sujets combinés (retour terrain 0.6.4, photo d'objet).
+     * Le masque obtenu est ré-agrandi à la taille d'affichage.
+     */
+    public static final int MLKIT_MAX_DIMENSION = 1024;
+    /** Moteur principal : ML Kit Subject (personnes, animaux, objets). */
+    public static final int ENGINE_MLKIT = 0;
+    /**
+     * Moteur de secours embarqué (0.6.5) : U²-Netp généraliste
+     * (objet saillant : personnes, animaux, objets), hors ligne,
+     * aucun Play services. Déclenché automatiquement si ML Kit
+     * échoue, ne trouve rien ou meurt en natif.
+     */
+    public static final int ENGINE_U2NET = 1;
+    /** Entrée carrée du modèle U²-Netp. */
+    public static final int U2NET_INPUT = 320;
     /** En dessous, ML Kit ne détecte rien de fiable (doc : 512 mini). */
     public static final int MIN_DIMENSION = 64;
     /** Part minimale de pixels « sujet » pour accepter un détourage. */
@@ -341,5 +360,109 @@ public final class StickerLogic {
             }
         }
         return best;
+    }
+
+    // ---- Échelle des moteurs (0.6.5) -------------------------------------
+    // ML Kit Subject beta a crashé en natif sur le Pixel de test
+    // (0.6.0 en processus principal, 0.6.4 en :sticker, photo
+    // d'objet). Plutôt qu'un énième correctif au hasard, échelle :
+    // 1) ML Kit simplifié façon Androidify (bitmap premier plan
+    //    seul, 1024 px) — qualité maximale quand il répond ;
+    // 2) U²-Netp embarqué, généraliste et hors ligne, en secours
+    //    automatique. Un moteur personnes-uniquement (selfie) a
+    //    été écarté : la photo de test est un objet.
+
+    /** Moteur suivant après échec du moteur courant, -1 si épuisé. */
+    public static int nextEngine(int engine) {
+        return engine == ENGINE_MLKIT ? ENGINE_U2NET : -1;
+    }
+
+    /** Faut-il basculer automatiquement sur le moteur de secours ? */
+    public static boolean shouldFallback(int engine,
+                                         boolean fallbackEligible) {
+        return fallbackEligible && nextEngine(engine) >= 0;
+    }
+
+    /** Dimensions bornées à un plafond donné, proportions conservées. */
+    public static int[] fitDimensions(int width, int height, int cap) {
+        if (width <= 0 || height <= 0 || cap <= 0) return new int[]{0, 0};
+        int max = Math.max(width, height);
+        if (max <= cap) return new int[]{width, height};
+        float scale = (float) cap / max;
+        return new int[]{Math.max(1, Math.round(width * scale)),
+                Math.max(1, Math.round(height * scale))};
+    }
+
+    /**
+     * Normalisation d'entrée U²-Netp (pré-traitement rembg/u2net :
+     * moyennes et écarts ImageNet). Canal 0=R, 1=G, 2=B.
+     */
+    public static float u2netNormalize(int channel, int value255) {
+        float[] mean = {0.485f, 0.456f, 0.406f};
+        float[] std = {0.229f, 0.224f, 0.225f};
+        int c = Math.max(0, Math.min(2, channel));
+        return (value255 / 255f - mean[c]) / std[c];
+    }
+
+    /**
+     * Normalisation min-max du masque U²-Netp (sortie sigmoïde d0,
+     * comme rembg) : retourne une copie dans [0,1]. Masque plat =
+     * copie inchangée bornée, jamais de division par zéro.
+     */
+    public static float[] normalizeMask(float[] mask) {
+        if (mask == null) return new float[0];
+        float min = Float.MAX_VALUE;
+        float max = -Float.MAX_VALUE;
+        for (float v : mask) {
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        float[] out = new float[mask.length];
+        float range = max - min;
+        for (int i = 0; i < mask.length; i++) {
+            float v = range > 1e-6f ? (mask[i] - min) / range : mask[i];
+            out[i] = Math.max(0f, Math.min(1f, v));
+        }
+        return out;
+    }
+
+    /**
+     * Redimensionnement bilinéaire d'un masque float plein cadre
+     * (320 U²-Netp ou 1024 ML Kit vers la taille d'affichage).
+     * Alignement des coins, comme Bitmap.createScaledBitmap.
+     */
+    public static float[] resizeMask(float[] mask, int srcW, int srcH,
+                                     int dstW, int dstH) {
+        if (mask == null || srcW <= 0 || srcH <= 0
+                || dstW <= 0 || dstH <= 0
+                || mask.length < srcW * srcH) {
+            return new float[0];
+        }
+        if (srcW == dstW && srcH == dstH) {
+            float[] copy = new float[srcW * srcH];
+            System.arraycopy(mask, 0, copy, 0, copy.length);
+            return copy;
+        }
+        float[] out = new float[dstW * dstH];
+        float scaleX = dstW > 1 ? (float) (srcW - 1) / (dstW - 1) : 0f;
+        float scaleY = dstH > 1 ? (float) (srcH - 1) / (dstH - 1) : 0f;
+        for (int y = 0; y < dstH; y++) {
+            float fy = y * scaleY;
+            int y0 = Math.min(srcH - 1, (int) fy);
+            int y1 = Math.min(srcH - 1, y0 + 1);
+            float ty = fy - y0;
+            for (int x = 0; x < dstW; x++) {
+                float fx = x * scaleX;
+                int x0 = Math.min(srcW - 1, (int) fx);
+                int x1 = Math.min(srcW - 1, x0 + 1);
+                float tx = fx - x0;
+                float top = mask[y0 * srcW + x0] * (1f - tx)
+                        + mask[y0 * srcW + x1] * tx;
+                float bottom = mask[y1 * srcW + x0] * (1f - tx)
+                        + mask[y1 * srcW + x1] * tx;
+                out[y * dstW + x] = top * (1f - ty) + bottom * ty;
+            }
+        }
+        return out;
     }
 }

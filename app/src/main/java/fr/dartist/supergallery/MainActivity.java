@@ -3714,13 +3714,23 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.4", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.5", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.4")
-                .setMessage("• Sticker : l'initialisation du "
+                .setTitle("Nouveautés 0.6.5")
+                .setMessage("• Sticker : deux moteurs de détourage. "
+                        + "ML Kit est simplifié (une seule sortie, "
+                        + "image 1024 px) après son crash natif sur "
+                        + "photo d'objet, et si il échoue, ne trouve "
+                        + "rien ou s'arrête, un second moteur "
+                        + "généraliste embarqué (U²-Netp, personnes, "
+                        + "animaux et objets, hors ligne) prend le "
+                        + "relais automatiquement. Le choix entre "
+                        + "plusieurs sujets disparaît : un seul "
+                        + "sujet combiné, plus fiable.\n"
+                        + "• Sticker : l'initialisation du "
                         + "détourage ne se fait plus qu'une fois. "
                         + "En 0.6.2, le deuxième appel levait "
                         + "« already initialized » et bloquait "

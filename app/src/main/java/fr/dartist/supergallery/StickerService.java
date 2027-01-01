@@ -3,6 +3,7 @@ package fr.dartist.supergallery;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -20,18 +21,24 @@ import com.google.android.gms.common.api.ApiException;
 import com.google.mlkit.common.MlKit;
 import com.google.mlkit.common.MlKitException;
 import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.segmentation.subject.Subject;
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation;
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentationResult;
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter;
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
 
 /**
  * Détourage ML Kit dans un processus séparé (:sticker, 0.6.1).
@@ -44,7 +51,16 @@ import java.util.List;
  * l'écran sticker reste vivant, affiche un encadré honnête et
  * inscrit l'interruption au journal.
  *
- * Protocole Messenger : l'activité envoie MSG_SEGMENT (URI photo),
+ * Deux moteurs en échelle (0.6.5) : ML Kit simplifié façon
+ * Androidify (bitmap premier plan seul, image 1024 px — la
+ * combinaison masque premier plan + masques multi-sujets à
+ * 1600 px a crashé en natif sur photo d'objet en 0.6.4), puis,
+ * si ML Kit échoue, ne trouve rien ou meurt, U²-Netp embarqué
+ * (généraliste objet/animal/personne, hors ligne, ONNX Runtime
+ * mobile, modèle dans les assets). L'activité pilote la bascule.
+ *
+ * Protocole Messenger : l'activité envoie MSG_SEGMENT (URI photo,
+ * moteur demandé),
  * le service répond MSG_PROGRESS (texte d'état), puis MSG_RESULT
  * (fichier de masques privé + dimensions) ou MSG_ERROR (titre,
  * message, réessayable). Les masques transitent par fichier, trop
@@ -66,8 +82,10 @@ public class StickerService extends Service {
     public static final String KEY_WIDTH = "width";
     public static final String KEY_HEIGHT = "height";
     public static final String KEY_DETAIL = "detail";
+    public static final String KEY_ENGINE = "engine";
+    public static final String KEY_FALLBACK = "fallback";
 
-    private static final int MAX_SUBJECTS = 8;
+    private static final String U2NET_ASSET = "u2netp.ort";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Messenger replyTo;
@@ -77,6 +95,9 @@ public class StickerService extends Service {
     private InstallStatusListener installListener;
     private boolean busy = false;
     private boolean modelReady = false;
+    private int engine = StickerLogic.ENGINE_MLKIT;
+    private Bitmap mlkitInput;
+    private OrtSession u2netSession;
 
     /**
      * Initialisation ML Kit exactement une fois par processus
@@ -120,7 +141,11 @@ public class StickerService extends Service {
             replyTo = msg.replyTo;
             String uri = msg.getData() != null
                     ? msg.getData().getString(KEY_URI) : null;
-            startSegmentation(uri);
+            int requested = msg.getData() != null
+                    ? msg.getData().getInt(KEY_ENGINE,
+                            StickerLogic.ENGINE_MLKIT)
+                    : StickerLogic.ENGINE_MLKIT;
+            startSegmentation(uri, requested);
             return true;
         }
         return false;
@@ -169,6 +194,11 @@ public class StickerService extends Service {
         } catch (Throwable ignored) {
         }
         segmenter = null;
+        try {
+            if (u2netSession != null) u2netSession.close();
+        } catch (Throwable ignored) {
+        }
+        u2netSession = null;
         super.onDestroy();
     }
 
@@ -194,6 +224,13 @@ public class StickerService extends Service {
 
     private void fail(String title, String message, boolean retry,
                       Throwable cause) {
+        // Par défaut, un échec ML Kit bascule sur U²-Netp embarqué.
+        fail(title, message, retry, cause,
+                engine == StickerLogic.ENGINE_MLKIT);
+    }
+
+    private void fail(String title, String message, boolean retry,
+                      Throwable cause, boolean fallbackEligible) {
         busy = false;
         String detail = cause != null ? detailOf(cause) : null;
         if (cause != null) {
@@ -204,6 +241,7 @@ public class StickerService extends Service {
         data.putString(KEY_TITLE, title);
         data.putString(KEY_TEXT, message);
         data.putBoolean(KEY_RETRY, retry);
+        data.putBoolean(KEY_FALLBACK, fallbackEligible);
         if (detail != null) data.putString(KEY_DETAIL, detail);
         send(MSG_ERROR, data);
     }
@@ -223,11 +261,14 @@ public class StickerService extends Service {
                 error.getMessage());
     }
 
-    private void startSegmentation(String uri) {
+    private void startSegmentation(String uri, int requestedEngine) {
         if (busy) return;
+        engine = requestedEngine == StickerLogic.ENGINE_U2NET
+                ? StickerLogic.ENGINE_U2NET : StickerLogic.ENGINE_MLKIT;
         if (uri == null) {
             fail("Photo introuvable",
-                    "Impossible de retrouver cette photo.", false, null);
+                    "Impossible de retrouver cette photo.", false, null,
+                    false);
             return;
         }
         busy = true;
@@ -262,14 +303,18 @@ public class StickerService extends Service {
                         fail("Photo illisible",
                                 "Cette photo ne peut pas être détourée "
                                         + "(format ou taille inadaptés).",
-                                false, null);
+                                false, null, false);
                         return;
                     }
                     // Référence gardée jusqu'à la fin : la bibliothèque
                     // native peut relire les pixels après la résolution
                     // de la tâche, ne jamais recycler avant le résultat.
                     source = bitmap;
-                    ensureModelThenSegment();
+                    if (engine == StickerLogic.ENGINE_U2NET) {
+                        runU2Net();
+                    } else {
+                        ensureModelThenSegment();
+                    }
                 } catch (Throwable error) {
                     fail("Détourage impossible",
                             "Le détourage a échoué sur cette photo.",
@@ -282,14 +327,17 @@ public class StickerService extends Service {
     private SubjectSegmenter segmenter() {
         if (segmenter == null) {
             ensureMlKitInitialized();
-            SubjectSegmenterOptions.SubjectResultOptions subjectOptions =
-                    new SubjectSegmenterOptions.SubjectResultOptions.Builder()
-                            .enableConfidenceMask()
-                            .build();
+            // 0.6.5 : bitmap premier plan SEUL, exactement comme
+            // Androidify (LocalSegmentationDataSource). Avant :
+            // masque premier plan + masques multi-sujets combinés,
+            // combinaison qu'aucun exemple officiel n'utilise
+            // (googlesamples : multi seul ; Androidify : bitmap
+            // seul) et qui a crashé en natif à 1600 px sur photo
+            // d'objet. Le sélecteur multi-sujets est abandonné au
+            // profit de la fiabilité : un seul sujet combiné.
             SubjectSegmenterOptions options =
                     new SubjectSegmenterOptions.Builder()
-                            .enableForegroundConfidenceMask()
-                            .enableMultipleSubjects(subjectOptions)
+                            .enableForegroundBitmap()
                             .build();
             segmenter = SubjectSegmentation.getClient(options);
         }
@@ -425,7 +473,21 @@ public class StickerService extends Service {
         if (source == null) return;
         progress("Détourage du sujet…");
         try {
-            InputImage image = InputImage.fromBitmap(source, 0);
+            // Image ML Kit bornée à 1024 px et copiée en ARGB_8888
+            // logiciel : jamais de bitmap matériel, jamais le
+            // format d'origine (RGB_565, large gamut…) tel quel.
+            int[] fit = StickerLogic.fitDimensions(source.getWidth(),
+                    source.getHeight(), StickerLogic.MLKIT_MAX_DIMENSION);
+            Bitmap scaled = Bitmap.createScaledBitmap(source, fit[0],
+                    fit[1], true);
+            mlkitInput = scaled.copy(Bitmap.Config.ARGB_8888, false);
+            if (scaled != source && scaled != mlkitInput) {
+                scaled.recycle();
+            }
+            if (mlkitInput == null) {
+                throw new IllegalStateException("copie ARGB impossible");
+            }
+            InputImage image = InputImage.fromBitmap(mlkitInput, 0);
             segmenter().process(image)
                     .addOnSuccessListener(this::onSegmentationResult)
                     .addOnFailureListener(error -> fail(
@@ -445,113 +507,171 @@ public class StickerService extends Service {
         final int width = source.getWidth();
         final int height = source.getHeight();
         new Thread(() -> {
-            List<float[]> masks = new ArrayList<>();
-            List<Long> areas = new ArrayList<>();
-            Throwable failure = null;
             try {
-                List<Subject> list = result.getSubjects();
-                if (list != null) {
-                    for (Subject subject : list) {
-                        float[] full = fullMask(subject, width, height);
-                        if (full == null) continue;
-                        float fraction = StickerLogic.subjectFraction(full);
-                        if (!StickerLogic.isUsableSubject(fraction)) continue;
-                        masks.add(full);
-                        areas.add((long) Math.round(fraction * width * height));
-                    }
+                Bitmap foreground = result != null
+                        ? result.getForegroundBitmap() : null;
+                if (foreground == null) {
+                    failNoSubject(null);
+                    return;
                 }
-                if (masks.isEmpty()) {
-                    FloatBuffer foreground =
-                            result.getForegroundConfidenceMask();
-                    if (foreground != null
-                            && foreground.remaining() >= width * height) {
-                        float[] full = new float[width * height];
-                        foreground.rewind();
-                        foreground.get(full);
-                        float fraction = StickerLogic.subjectFraction(full);
-                        if (StickerLogic.isUsableSubject(fraction)) {
-                            masks.add(full);
-                            areas.add((long) Math.round(
-                                    fraction * width * height));
-                        }
-                    }
+                int fw = foreground.getWidth();
+                int fh = foreground.getHeight();
+                int[] pixels = new int[fw * fh];
+                foreground.getPixels(pixels, 0, fw, 0, 0, fw, fh);
+                float[] alpha = new float[fw * fh];
+                for (int i = 0; i < pixels.length; i++) {
+                    alpha[i] = Color.alpha(pixels[i]) / 255f;
                 }
-            } catch (Throwable error) {
-                failure = error;
-                masks.clear();
-                areas.clear();
-            }
-            // Plus grand sujet en premier, 8 maximum.
-            List<Integer> order = new ArrayList<>();
-            for (int i = 0; i < masks.size(); i++) order.add(i);
-            Collections.sort(order,
-                    (a, b) -> Long.compare(areas.get(b), areas.get(a)));
-            List<float[]> sorted = new ArrayList<>();
-            for (int index : order) {
-                if (sorted.size() >= MAX_SUBJECTS) break;
-                sorted.add(masks.get(index));
-            }
-            if (sorted.isEmpty()) {
-                final Throwable cause = failure;
-                main.post(() -> fail("Aucun sujet détecté",
-                        "Aucun sujet net n'a été trouvé dans cette photo. "
-                                + "Essayez une photo avec une personne, un "
-                                + "animal ou un objet bien détaché du fond.",
-                        false, cause));
-                return;
-            }
-            try {
-                File dir = new File(getFilesDir(), "sticker");
-                if (!dir.exists()) dir.mkdirs();
-                File file = new File(dir, "masques-"
-                        + System.currentTimeMillis() + ".bin");
-                byte[] bytes = StickerLogic.encodeMasks(width, height,
-                        sorted);
-                try (FileOutputStream out = new FileOutputStream(file)) {
-                    out.write(bytes);
-                    out.flush();
-                    try {
-                        out.getFD().sync();
-                    } catch (Throwable ignored) {
-                    }
+                float[] mask = StickerLogic.resizeMask(alpha, fw, fh,
+                        width, height);
+                if (!StickerLogic.isUsableSubject(
+                        StickerLogic.subjectFraction(mask))) {
+                    failNoSubject(null);
+                    return;
                 }
-                busy = false;
-                Bundle data = new Bundle();
-                data.putString(KEY_FILE, file.getAbsolutePath());
-                data.putInt(KEY_WIDTH, width);
-                data.putInt(KEY_HEIGHT, height);
-                send(MSG_RESULT, data);
+                sendMask(mask, width, height);
             } catch (Throwable error) {
                 main.post(() -> fail("Détourage impossible",
-                        "Le résultat du détourage n'a pas pu être "
-                                + "transmis.", true, error));
+                        "Le détourage a échoué sur cette photo.",
+                        true, error));
             }
         }).start();
     }
 
-    /** Masque d'un sujet replacé plein cadre (startX/startY, w/h). */
-    private float[] fullMask(Subject subject, int width, int height) {
-        FloatBuffer mask = subject.getConfidenceMask();
-        int subjectW = subject.getWidth();
-        int subjectH = subject.getHeight();
-        if (mask == null || subjectW <= 0 || subjectH <= 0
-                || mask.remaining() < subjectW * subjectH) {
-            return null;
-        }
-        float[] full = new float[width * height];
-        mask.rewind();
-        int startX = Math.max(0, subject.getStartX());
-        int startY = Math.max(0, subject.getStartY());
-        for (int y = 0; y < subjectH; y++) {
-            int targetY = startY + y;
-            for (int x = 0; x < subjectW; x++) {
-                float value = mask.get();
-                int targetX = startX + x;
-                if (targetX < width && targetY < height) {
-                    full[targetY * width + targetX] = value;
-                }
+    private void failNoSubject(Throwable cause) {
+        main.post(() -> fail("Aucun sujet détecté",
+                "Aucun sujet net n'a été trouvé dans cette photo. "
+                        + "Essayez une photo avec une personne, un "
+                        + "animal ou un objet bien détaché du fond.",
+                false, cause));
+    }
+
+    /** Masque unique plein cadre -> fichier privé -> activité. */
+    private void sendMask(float[] mask, int width, int height)
+            throws Exception {
+        File dir = new File(getFilesDir(), "sticker");
+        if (!dir.exists()) dir.mkdirs();
+        File file = new File(dir, "masques-"
+                + System.currentTimeMillis() + ".bin");
+        List<float[]> masks = new ArrayList<>();
+        masks.add(mask);
+        byte[] bytes = StickerLogic.encodeMasks(width, height, masks);
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(bytes);
+            out.flush();
+            try {
+                out.getFD().sync();
+            } catch (Throwable ignored) {
             }
         }
-        return full;
+        busy = false;
+        Bundle data = new Bundle();
+        data.putString(KEY_FILE, file.getAbsolutePath());
+        data.putInt(KEY_WIDTH, width);
+        data.putInt(KEY_HEIGHT, height);
+        send(MSG_RESULT, data);
+    }
+
+    // ---- Moteur de secours U²-Netp embarqué (0.6.5) ---------------------
+    // Généraliste (objet saillant : personnes, animaux, objets),
+    // hors ligne, aucun Play services. Modèle U²-Netp (Apache 2.0,
+    // Xuebin Qin et al.) converti du u2netp.onnx officiel rembg au
+    // format ORT mobile, exécuté par ONNX Runtime mobile (MIT),
+    // télémétrie désactivée. Voir libs/README.md pour la provenance
+    // et les empreintes. Entrée 320x320, sortie sigmoïde d0,
+    // pré-traitement ImageNet comme rembg.
+
+    private void runU2Net() {
+        if (source == null) return;
+        progress("Détourage du sujet…\nMoteur embarqué, hors ligne.");
+        final Bitmap bitmap = source;
+        new Thread(() -> {
+            try {
+                float[] mask320 = u2netMask(bitmap);
+                float[] mask = StickerLogic.resizeMask(
+                        StickerLogic.normalizeMask(mask320),
+                        StickerLogic.U2NET_INPUT, StickerLogic.U2NET_INPUT,
+                        bitmap.getWidth(), bitmap.getHeight());
+                if (!StickerLogic.isUsableSubject(
+                        StickerLogic.subjectFraction(mask))) {
+                    failNoSubject(null);
+                    return;
+                }
+                sendMask(mask, bitmap.getWidth(), bitmap.getHeight());
+            } catch (Throwable error) {
+                main.post(() -> fail("Détourage impossible",
+                        "Le détourage embarqué a échoué sur cette "
+                                + "photo.", true, error, false));
+            }
+        }).start();
+    }
+
+    private OrtSession u2netSession() throws Exception {
+        if (u2netSession == null) {
+            byte[] model;
+            try (InputStream in = getAssets().open(U2NET_ASSET);
+                 ByteArrayOutputStream out =
+                         new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                }
+                model = out.toByteArray();
+            }
+            OrtEnvironment environment = OrtEnvironment.getEnvironment();
+            try {
+                environment.setTelemetry(false);
+            } catch (Throwable ignored) {
+            }
+            OrtSession.SessionOptions options =
+                    new OrtSession.SessionOptions();
+            options.setIntraOpNumThreads(4);
+            u2netSession = environment.createSession(model, options);
+        }
+        return u2netSession;
+    }
+
+    /** Masque 320x320 brut (sigmoïde) du sujet saillant. */
+    private float[] u2netMask(Bitmap bitmap) throws Exception {
+        int size = StickerLogic.U2NET_INPUT;
+        Bitmap scaled = Bitmap.createScaledBitmap(bitmap, size, size,
+                true);
+        int[] pixels = new int[size * size];
+        scaled.getPixels(pixels, 0, size, 0, 0, size, size);
+        if (scaled != bitmap) scaled.recycle();
+        FloatBuffer input = FloatBuffer.allocate(3 * size * size);
+        for (int channel = 0; channel < 3; channel++) {
+            for (int i = 0; i < pixels.length; i++) {
+                int value = channel == 0 ? Color.red(pixels[i])
+                        : channel == 1 ? Color.green(pixels[i])
+                        : Color.blue(pixels[i]);
+                input.put(StickerLogic.u2netNormalize(channel, value));
+            }
+        }
+        input.rewind();
+        OrtSession session = u2netSession();
+        String inputName = session.getInputNames().iterator().next();
+        try (OnnxTensor tensor = OnnxTensor.createTensor(
+                OrtEnvironment.getEnvironment(), input,
+                new long[]{1, 3, size, size});
+             OrtSession.Result result = session.run(
+                     singletonMap(inputName, tensor))) {
+            Object value = result.get(0).getValue();
+            float[][][][] output = (float[][][][]) value;
+            float[] mask = new float[size * size];
+            for (int y = 0; y < size; y++) {
+                System.arraycopy(output[0][0][y], 0, mask, y * size,
+                        size);
+            }
+            return mask;
+        }
+    }
+
+    private static Map<String, OnnxTensor> singletonMap(String key,
+                                                        OnnxTensor v) {
+        Map<String, OnnxTensor> map = new HashMap<>();
+        map.put(key, v);
+        return map;
     }
 }

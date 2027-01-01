@@ -38,13 +38,15 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Sticker en appui long (0.6.0) : détourage du sujet sur l'appareil
- * avec ML Kit Subject Segmentation. Le modèle est téléchargé une fois
- * par Google Play services (état d'attente affiché, échec honnête et
- * réessayable), ensuite tout tourne hors ligne et la photo n'est
- * jamais envoyée. Le sujet se soulève sur la photo assombrie/floutée,
- * contour blanc, choix du sujet si plusieurs, Enregistrer (PNG
- * transparent dans l'album Stickers) et Partager.
+ * Sticker en appui long (0.6.0) : détourage du sujet sur l'appareil,
+ * personnes, animaux et objets. Deux moteurs en échelle (0.6.5) :
+ * ML Kit Subject simplifié (modèle téléchargé une fois par Google
+ * Play services), puis U²-Netp embarqué hors ligne en secours
+ * automatique si ML Kit échoue, ne trouve rien ou meurt en natif
+ * (crash terrain 0.6.4 sur photo d'objet). La photo n'est jamais
+ * envoyée. Le sujet se soulève sur la photo assombrie/floutée,
+ * contour blanc, Enregistrer (PNG transparent dans l'album
+ * Stickers) et Partager.
  */
 public class StickerActivity extends Activity {
 
@@ -61,6 +63,8 @@ public class StickerActivity extends Activity {
     private Messenger serviceMessenger;
     private boolean serviceBound = false;
     private boolean awaitingResult = false;
+    /** Moteur en cours (0.6.5) : ML Kit, puis U²-Netp en secours. */
+    private int engine = StickerLogic.ENGINE_MLKIT;
 
     private ImageView backgroundView;
     private ImageView shadowView;
@@ -407,16 +411,35 @@ public class StickerActivity extends Activity {
     private final Runnable resultTimeout = () -> {
         if (destroyed || !awaitingResult) return;
         awaitingResult = false;
-        processing = false;
-        CrashLog.clearStickerMarker(this);
         CrashLog.record(this, "sticker", "détourage sans réponse",
                 "Le processus de détourage n'a pas répondu à temps "
                         + "(modèle bloqué ou processus figé).");
         unbindStickerService();
+        if (fallbackToU2Net()) return;
+        processing = false;
+        CrashLog.clearStickerMarker(this);
         showError("Détourage sans réponse",
                 "Le détourage n'a pas répondu. Réessayez : le modèle "
                         + "se relancera proprement.", true);
     };
+
+    /**
+     * Bascule automatique sur U²-Netp embarqué (0.6.5) après échec,
+     * absence de sujet, timeout ou mort native de ML Kit. Vrai si
+     * la bascule a eu lieu (pas d'encadré : le sticker continue).
+     */
+    private boolean fallbackToU2Net() {
+        if (destroyed
+                || !StickerLogic.shouldFallback(engine, true)) {
+            return false;
+        }
+        engine = StickerLogic.ENGINE_U2NET;
+        processing = true;
+        setProgress("Détourage du sujet…\n"
+                + "Moteur embarqué, hors ligne.");
+        requestSegmentation();
+        return true;
+    }
 
     private final Messenger replyMessenger = new Messenger(
             new Handler(Looper.getMainLooper(), msg -> {
@@ -440,8 +463,13 @@ public class StickerActivity extends Activity {
                                 StickerService.KEY_FILE) : null);
                     } else if (msg.what == StickerService.MSG_ERROR) {
                         awaitingResult = false;
-                        processing = false;
                         main.removeCallbacks(resultTimeout);
+                        if (data != null && data.getBoolean(
+                                StickerService.KEY_FALLBACK, false)
+                                && fallbackToU2Net()) {
+                            return true;
+                        }
+                        processing = false;
                         CrashLog.clearStickerMarker(this);
                         showError(data != null ? data.getString(
                                         StickerService.KEY_TITLE,
@@ -492,15 +520,19 @@ public class StickerActivity extends Activity {
                     unbindStickerService();
                     if (destroyed || !awaitingResult) return;
                     awaitingResult = false;
-                    processing = false;
                     main.removeCallbacks(resultTimeout);
-                    CrashLog.clearStickerMarker(StickerActivity.this);
                     CrashLog.record(StickerActivity.this, "sticker",
                             "processus de détourage interrompu",
                             "Le processus isolé de détourage s'est arrêté "
                                     + "pendant le détourage : crash natif "
                                     + "du modèle ML Kit probable. "
                                     + "L'application n'a pas crashé.");
+                    // Secours automatique U²-Netp (0.6.5) : l'incident
+                    // est journalisé, mais le sticker continue sans
+                    // encadré. Le marqueur reste posé pour le secours.
+                    if (fallbackToU2Net()) return;
+                    processing = false;
+                    CrashLog.clearStickerMarker(StickerActivity.this);
                     showError("Détourage interrompu",
                             "Le modèle de détourage s'est arrêté sur "
                                     + "cette photo, mais Pixelle est "
@@ -572,6 +604,7 @@ public class StickerActivity extends Activity {
                     StickerService.MSG_SEGMENT);
             Bundle data = new Bundle();
             data.putString(StickerService.KEY_URI, uri);
+            data.putInt(StickerService.KEY_ENGINE, engine);
             message.setData(data);
             message.replyTo = replyMessenger;
             serviceMessenger.send(message);
@@ -931,6 +964,7 @@ public class StickerActivity extends Activity {
                 .setCancelable(false);
         if (retry) {
             builder.setPositiveButton("Réessayer", (dialog, which) -> {
+                engine = StickerLogic.ENGINE_MLKIT;
                 if (source == null) {
                     loadAndSegment();
                 } else {
