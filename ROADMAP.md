@@ -45,6 +45,25 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.6.4
+
+- Sticker « already initialized » 0.6.2 : `MlKit.initialize()`
+  non idempotent (bytecode prouvé) appelé deux fois dans
+  `:sticker`. Garde statique une fois par processus, cas déjà
+  initialisé = succès (`StickerLogic` testé). Comparaison
+  `android/androidify` + `googlesamples/mlkit` : même flux
+  ModuleInstall/process, segmenter unique ; initialisation
+  manuelle seulement due à notre processus isolé. Tests 433.
+  À tester : appui long même photo, téléchargement modèle une
+  fois puis sticker ; sinon rapporter le « Détail technique ».
+- Coffre suppression dernier élément visionneuse : récursion
+  filmstrip vide (StackOverflow, retour accueil, élément déjà
+  supprimé, index cohérent). Corrigé + réanalyse complète :
+  index d'abord, import tout-ou-rien, export pré-contrôlé,
+  threads journalisés. Tests 435. À tester : supprimer la
+  seule photo du coffre depuis la visionneuse et depuis la
+  liste, retour coffre vide attendu.
+
 ## Fait en 0.6.3
 
 - Coffre : miniature visible mais tap sans effet. Listeners de

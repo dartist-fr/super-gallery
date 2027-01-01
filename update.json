@@ -1,7 +1,7 @@
 {
-  "version": "0.6.3",
-  "versionCode": 21,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.3/Pixelle-0_6_3.apk",
-  "sha256": "22a0b27d65d7d519b1a3f26875e198f157c62b1c304242deef18a4ce7e8f25ff",
-  "notes": "Coffre réparé : toucher une miniature l'ouvre, appui long pour restaurer, supprimer ou sélectionner. Le tap et l'appui long passent maintenant par la grille elle-même, et un geste de sélection hérité ne peut plus avaler les touches en silence. Toute erreur d'ouverture s'affiche dans un encadré et part au journal des crashs. Contenu du coffre inchangé. Tout reste débloqué, sans publicité."
+  "version": "0.6.4",
+  "versionCode": 22,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.4/Pixelle-0_6_4.apk",
+  "sha256": "e802c6aa033c6a6aaca02020fdb23b8c0071d39dedb5bc2bc0ee342bc86ef0ea",
+  "notes": "Sticker : initialisation ML Kit exactement une fois. En 0.6.2, le modèle était initialisé deux fois dans le processus de détourage, et la deuxième fois levait « MlKitContext is already initialized », d'où l'encadré « Détourage indisponible » avant même le téléchargement du modèle. Comparaison faite avec les applis open source de référence (Androidify, exemples officiels ML Kit) : même enchaînement vérification du modèle, téléchargement avec progression, détourage. Réessayer et les stickers suivants ne replantent plus sur cette étape. Coffre : supprimer le dernier élément depuis la visionneuse ne renvoie plus sur l'écran d'accueil, et réanalyse complète du coffre (suppression sans perte si l'index échoue, import tout-ou-rien, export pré-contrôlé). Tout reste débloqué, sans publicité."
 }

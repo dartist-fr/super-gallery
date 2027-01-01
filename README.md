@@ -13,6 +13,27 @@ ML Kit Subject Segmentation pour le détourage du sticker (dépendances
 épinglées et vérifiées, voir `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.6.4 — sticker (init ML Kit une fois) + coffre (suppression sans crash)
+
+Retour terrain 0.6.2 avec détail technique exact :
+`IllegalStateException : MlKitContext is already initialized`.
+Cause prouvée (code + bytecode `common-18.10.0`) :
+`MlKit.initialize()` n'est pas idempotent, et la 0.6.2
+l'appelait deux fois dans le processus `:sticker` (démarrage du
+service puis création du segmenter) ; le 2e appel bloquait tout
+avant la vérification du modèle. Comparaison avec
+`android/androidify` et `googlesamples/mlkit` (lecture seule,
+aucun code copié) : même flux disponibilité →
+`installModules` → `process`, segmenter unique réutilisé ;
+eux tournent en processus principal sans initialisation
+manuelle, notre isolation `:sticker` l'impose, exactement une
+fois. Correction : garde statique par processus, cas « already
+initialized » = succès. Coffre : supprimer le dernier élément
+depuis la visionneuse bouclait sur la bande miniatures vide
+(StackOverflow, retour accueil) ; corrigé, réanalyse complète
+du coffre (index d'abord à la suppression, import
+tout-ou-rien, export pré-contrôlé). Tests JVM 435.
+
 ## Version 0.6.3 — coffre réparé (miniature qui ne répondait pas)
 
 Retour terrain : écran Coffre déverrouillé, miniature visible
@@ -55,9 +76,10 @@ La valeur `subject_segment` de la méta-donnée
 `com.google.mlkit.vision.DEPENDENCIES` est bien celle de la
 documentation officielle.
 
-Correction : `MlKit.initialize(context)` (API publique,
-idempotente) dans `StickerService.onCreate` et avant la
-création du segmenter, isolation `:sticker` conservée.
+Correction : `MlKit.initialize(context)` dans
+`StickerService.onCreate` et avant la création du segmenter,
+isolation `:sticker` conservée. (Rectifié en 0.6.4 : cette API
+n'est pas idempotente, le double appel bloquait le détourage.)
 Codes d'erreur exacts (`ApiException` statusCode,
 `MlKitException` errorCode, état ModuleInstall) journalisés
 et affichés en petit « Détail technique » dans l'encadré,
@@ -646,7 +668,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Pixelle-0_6_3.apk
+# -> build/Pixelle-0_6_4.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`

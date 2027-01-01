@@ -474,3 +474,94 @@ visionneuse journalisé. Aucun changement de format chiffré ni
 d'index : contenu existant préservé. Tests JVM 429, build
 propre prouvé, aucune permission nouvelle. Non testé Pixel :
 tap miniature, appui long menu, restaurer.
+
+## 0.6.4 — sticker : « already initialized »
+
+Retour terrain 0.6.2, capture avec détail technique exact :
+`IllegalStateException : MlKitContext is already initialized`.
+Cause prouvée dans le code et le bytecode
+(`common-18.10.0.aar`, `javap`) : `MlKit.initialize()` délègue
+à `MlKitContext.zza()`, qui lève cette exception dès le 2e appel
+dans le même processus — l'API publique n'est **pas**
+idempotente (seul `initializeIfNeeded`, interne, l'est). En
+0.6.2, `initialize()` était appelé dans `StickerService.onCreate`
+puis avant `SubjectSegmentation.getClient()` : le 1er appel
+réussissait dans `:sticker` (le provider, sans `android:process`,
+ne tourne que dans le processus principal), le 2e levait
+l'exception, rattrapée par le catch générique en encadré
+« Détourage indisponible » avant même la vérification du modèle.
+
+Comparaison demandée avec d'autres applis/repos open source
+(lecture seule, aucun code copié, réimplémentation originale) :
+`android/androidify` (`LocalSegmentationDataSource`, sticker
+mode) et `googlesamples/mlkit` (vision-quickstart, Subject
+Segmentation), plus la documentation officielle. Points
+communs avec notre implémentation : aucun `MlKit.initialize()`
+manuel chez eux (processus principal, provider automatique) —
+c'est notre isolation `:sticker` qui impose l'appel manuel,
+exactement une fois ; segmenter créé une fois et réutilisé
+(lazy chez Androidify, champ chez nous, fermé à la destruction
+du service) ; `areModulesAvailable(segmenter)` puis
+`installModules(addApi + listener)` en attendant
+`STATE_COMPLETED` / `STATE_FAILED` / `STATE_CANCELED` (pas
+d'option « urgent » dans cette version de l'API :
+`installModules` est la voie immédiate, `deferredInstall` la
+voie différée) ; `process(InputImage.fromBitmap(bitmap, 0))`.
+Différences assumées : options masques de confiance
+multi-sujets chez nous (choix du sujet) contre
+`enableForegroundBitmap()` seul chez Androidify ; progression
+du téléchargement affichée chez nous ; listener
+d'installation à usage unique désenregistré aux états
+terminaux et avant chaque nouvelle tentative (aligné sur
+Androidify, évite un refirement au Réessayer) ; échec de
+`areModulesAvailable` converti en tentative de téléchargement
+chez nous, propagé chez Androidify ; processus isolé chez nous
+(crash natif 0.6.0), principal chez eux.
+
+Correction : `ensureMlKitInitialized()` — garde statique par
+processus + cas « already initialized » traité comme succès
+(logique pure testée `StickerLogic.isAlreadyInitialized` /
+`shouldInitialize`), jamais d'encadré pour ce cas. Réessayer,
+2e sticker, retour puis nouvel appui long et service recréé
+dans le même processus passent par la même garde ; processus
+`:sticker` redémarré = garde et contexte repartent ensemble.
+Tests JVM 435, build propre prouvé, aucune permission
+nouvelle. Restent à confirmer sur l'appareil : téléchargement
+ModuleInstall depuis `:sticker` (échec = encadré « Modèle non
+téléchargé » + détail `ApiException (code …)` ou
+`ModuleInstall STATE_FAILED`) et détourage natif (mort native =
+encadré « Détourage interrompu », application vivante).
+
+Coffre, retour terrain 0.6.3 : supprimer une photo du coffre
+renvoyait sur l'écran d'accueil du téléphone, sans entrée au
+journal (3 entrées sticker seulement, journal borné aux 3
+dernières). Cause prouvée dans le code : supprimer le dernier
+élément depuis la visionneuse vidait la liste, puis
+`buildFilmstrip()` -> `updateFilmstripSelection()` ->
+`filmstripCovers(0,0,0,0)` faux -> `buildFilmstrip()` en
+récursion infinie, StackOverflowError, processus principal
+mort. L'élément était déjà supprimé (fichier + index) avant le
+crash, index cohérent, aucun fantôme. Même cause pour
+restaurer/mettre à la corbeille le dernier élément affiché.
+Correction : fenêtre vide couvre la liste vide
+(`PerfLogic.filmstripCovers`, testé), gardes visionneuse,
+retour liste propre sur dernier élément.
+
+Réanalyse complète du coffre (déverrouillage empreinte/PIN/
+schéma et limite d'essais partagée, ajout copie vérifiée puis
+corbeille système, migration, liste/miniatures, visionneuse
+photo/vidéo, menu, sélection, restaurer/supprimer un et
+plusieurs liste et visionneuse, export/import, verrouillage
+auto, bouton masqué, renommage, élément unique, coffre vide) :
+bugs prouvés corrigés en plus — suppression fichier avant
+index (perte si index illisible) inversée en index d'abord ;
+import laissant des fichiers chiffrés orphelins sur échec
+tardif, devenu tout-ou-rien ; export écrivant un fichier
+partiel si un élément manquait, pré-contrôlé ; threads
+restaurer/supprimer sans filet, erreurs journalisées ;
+suppression visionneuse déplacée hors fil principal ; mot de
+passe d'export effacé aussi à l'annulation. Suspects non
+prouvés, sans correction au hasard : import sans ré-auth PIN
+(ajoute sans lire), clair de migration non supprimable par le
+système de fichiers (index déjà chiffré), DEK illisible =
+lecture impossible hors export de secours (déjà dit).
