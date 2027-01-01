@@ -207,6 +207,7 @@ public class MainActivity extends Activity {
     private List<int[]> photosYearTicksCache;
     private long[] photosYearTicksSource;
     private Map<String, String> placeNameByUri;
+    private Map<String, String> placeSearchByUri;
     private int placeNameCacheSize = -1;
     private List<MediaItem> displayedPhotos = new ArrayList<>();
     private List<MediaStoreHelper.Album> displayedAlbums = new ArrayList<>();
@@ -310,6 +311,7 @@ public class MainActivity extends Activity {
         aiIndex = new AiIndex(this);
         smartIndex = new SmartCleanIndex(this);
         geoIndex = new GeoIndex(this);
+        if (store.placesEnabled()) CityNames.preload(this);
         if (store.hideInRecents()) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
@@ -1281,10 +1283,11 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Noms de lieux personnalisés par uri (bulle Photos), calculés
+     * Lieux par uri (bulle Photos et recherche par ville), calculés
      * une fois par taille de bibliothèque et seulement si les lieux
-     * sont activés. Sans nom personnalisé, aucun lieu n'est inventé :
-     * les coordonnées brutes ne sont pas affichées dans la bulle.
+     * sont activés. Nom personnalisé prioritaire, sinon ville
+     * GeoNames embarquée la plus proche ; les coordonnées brutes
+     * restent cherchables mais ne sont pas affichées dans la bulle.
      */
     private Map<String, String> placeNamesByUri() {
         if (!store.placesEnabled()) return null;
@@ -1294,20 +1297,26 @@ public class MainActivity extends Activity {
         }
         Map<String, String> names = store.placeNames();
         Map<String, String> byUri = new HashMap<>();
-        if (!names.isEmpty()) {
-            List<MemoriesLogic.PlaceGroup> places =
-                    MemoriesLogic.clusterPlaces(
-                            geoIndex.located(allMedia),
-                            MemoriesLogic.DEFAULT_RADIUS_METERS);
-            for (MemoriesLogic.PlaceGroup place : places) {
-                String custom = names.get(place.key);
-                if (custom == null || custom.trim().isEmpty()) continue;
-                for (MediaItem item : place.items) {
-                    byUri.put(item.uri, custom.trim());
-                }
+        Map<String, String> searchByUri = new HashMap<>();
+        List<MemoriesLogic.PlaceGroup> places =
+                MemoriesLogic.clusterPlaces(
+                        geoIndex.located(allMedia),
+                        MemoriesLogic.DEFAULT_RADIUS_METERS);
+        for (MemoriesLogic.PlaceGroup place : places) {
+            MemoriesLogic.City city = CityNames.nearest(this,
+                    place.centerLatitude, place.centerLongitude);
+            String label = place.label(names.get(place.key), city);
+            String search = label + " "
+                    + (city == null ? "" : city.name + " ")
+                    + MemoriesLogic.coordinateLabel(
+                            place.centerLatitude, place.centerLongitude);
+            for (MediaItem item : place.items) {
+                byUri.put(item.uri, label);
+                searchByUri.put(item.uri, search);
             }
         }
         placeNameByUri = byUri;
+        placeSearchByUri = searchByUri;
         placeNameCacheSize = allMedia.size();
         return byUri;
     }
@@ -2817,6 +2826,27 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        if (store.placesEnabled() && !searchQuery.trim().isEmpty()
+                && fullLoaded) {
+            placeNamesByUri();
+            if (placeSearchByUri != null && !placeSearchByUri.isEmpty()) {
+                String normalizedQuery =
+                        MediaLogic.normalize(searchQuery.trim());
+                Set<String> seen = new HashSet<>();
+                for (MediaItem item : displayedSearch) seen.add(item.uri);
+                for (MediaItem item : applyFilter(allMedia)) {
+                    String placeText = placeSearchByUri.get(item.uri);
+                    if (!seen.contains(item.uri) && placeText != null
+                            && (MediaLogic.normalize(placeText)
+                                    .contains(normalizedQuery)
+                                    || MediaLogic.normalize(placeText)
+                                            .contains(normalizedQuery
+                                                    .replace('.', ',')))) {
+                        displayedSearch.add(item);
+                    }
+                }
+            }
+        }
         MediaLogic.sort(displayedSearch, store.sortMode());
         if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
         reanchor(searchGrid, "search-results", searchSaved, searchAnchor,
@@ -4005,15 +4035,25 @@ public class MainActivity extends Activity {
                     rowLayout.setPadding(0, dp(12), 0, dp(12));
                     LinearLayout texts = column();
                     texts.setLayoutParams(weight(1f));
-                    texts.addView(text(place.label(names.get(place.key)),
+                    MemoriesLogic.City city = CityNames.nearest(this,
+                            place.centerLatitude, place.centerLongitude);
+                    texts.addView(text(place.label(
+                            names.get(place.key), city),
                             16, theme.text, false));
                     texts.addView(text(place.subtitle(
-                            java.util.TimeZone.getDefault()), 12, theme.muted, false));
+                            java.util.TimeZone.getDefault())
+                            + " · " + MemoriesLogic.coordinateLabel(
+                                    place.centerLatitude,
+                                    place.centerLongitude),
+                            12, theme.muted, false));
                     rowLayout.addView(texts);
                     addOverlapThumbs(rowLayout, place.items);
                     final MemoriesLogic.PlaceGroup pl = place;
                     rowLayout.setOnClickListener(v -> openCustomList(
-                            pl.label(store.placeNames().get(pl.key)), pl.items));
+                            CityNames.label(this,
+                                    store.placeNames().get(pl.key),
+                                    pl.centerLatitude, pl.centerLongitude),
+                            pl.items));
                     rowLayout.setOnLongClickListener(v -> {
                         renamePlace(pl);
                         return true;
@@ -4053,8 +4093,11 @@ public class MainActivity extends Activity {
         input.setSingleLine(true);
         new NiceDialog.Builder(this)
                 .setTitle("Renommer ce lieu")
-                .setMessage(MemoriesLogic.coordinateLabel(
+                .setMessage(CityNames.label(this, null,
                         place.centerLatitude, place.centerLongitude)
+                        + " · " + MemoriesLogic.coordinateLabel(
+                                place.centerLatitude,
+                                place.centerLongitude)
                         + " — le nom reste sur ce téléphone.")
                 .setView(input)
                 .setNegativeButton("Annuler", null)
@@ -4289,13 +4332,30 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.5", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.6", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.5")
-                .setMessage("• Swipe & clean : le rouge et "
+                .setTitle("Nouveautés 0.7.6")
+                .setMessage("• Lieux : les albums par lieu "
+                        + "affichent enfin un nom de ville "
+                        + "(« Cannes », « Près de "
+                        + "Carry-le-Rouet ») au lieu des seules "
+                        + "coordonnées, grâce à la base GeoNames "
+                        + "embarquée, hors ligne. Coordonnées en "
+                        + "secondaire, nom personnalisé toujours "
+                        + "prioritaire, recherche par ville, lieu "
+                        + "dans la bulle de défilement et les "
+                        + "infos photo.\n"
+                        + "• Doublons, similaires et rafales : "
+                        + "une copie sélectionnée pour "
+                        + "suppression se voit enfin — voile "
+                        + "rouge, badge « À supprimer », "
+                        + "bouton du groupe en rouge. "
+                        + "Retoucher la copie ou le bouton "
+                        + "désélectionne, sans encadré.\n"
+                        + "• Swipe & clean : le rouge et "
                         + "le vert reviennent vraiment. Au "
                         + "glissement, le voile plein couvre "
                         + "toute la carte — vert à droite, "
@@ -4744,6 +4804,20 @@ public class MainActivity extends Activity {
                                 + "de détourage du sticker via Google Play "
                                 + "services. Le détourage se fait ensuite sur "
                                 + "l'appareil.")
+                        .setPositiveButton("OK", null)
+                        .show()));
+        aboutCard.addView(divider());
+        aboutCard.addView(settingRow(IconView.PLACE, "Données de lieux",
+                "Villes GeoNames (cities5000), licence CC BY 4.0",
+                null, true, v -> new NiceDialog.Builder(this)
+                        .setTitle("Données de lieux")
+                        .setMessage("Les noms de villes viennent de "
+                                + "GeoNames (base cities5000 embarquée, "
+                                + "licence Creative Commons Attribution "
+                                + "4.0, https://www.geonames.org). "
+                                + "Le calcul de la ville la plus proche "
+                                + "se fait hors ligne, sur l'appareil : "
+                                + "aucune coordonnée n'est envoyée.")
                         .setPositiveButton("OK", null)
                         .show()));
         aboutCard.addView(divider());
@@ -7729,6 +7803,39 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+
+    private boolean inReview(String uri) {
+        for (MediaItem existing : reviewItems) {
+            if (existing.uri.equals(uri)) return true;
+        }
+        return false;
+    }
+
+    private java.util.Set<String> reviewUriSet() {
+        java.util.Set<String> uris = new java.util.LinkedHashSet<>();
+        for (MediaItem existing : reviewItems) uris.add(existing.uri);
+        return uris;
+    }
+
+    /** Applique l'ensemble d'URI à la vérification, ordre conservé. */
+    private void applyReviewUris(java.util.Set<String> uris,
+                                 List<MediaItem> candidates) {
+        List<MediaItem> next = new ArrayList<>();
+        for (MediaItem existing : reviewItems) {
+            if (uris.contains(existing.uri)) next.add(existing);
+        }
+        for (MediaItem candidate : candidates) {
+            if (uris.contains(candidate.uri) && !next.contains(candidate)) {
+                boolean present = false;
+                for (MediaItem kept : next) {
+                    if (kept.uri.equals(candidate.uri)) present = true;
+                }
+                if (!present) next.add(candidate);
+            }
+        }
+        reviewItems = next;
+    }
+
     private View buildGroupsScreen() {
         if (scanning) return buildScanScreen();
         LinearLayout layout = column();
@@ -7850,12 +7957,66 @@ public class MainActivity extends Activity {
                         badgeParams.setMargins(dp(6), 0, 0, dp(6));
                         thumbBox.addView(keepBadge, badgeParams);
                     }
+                    boolean extraSelected = i > 0 && inReview(item.uri);
+                    boolean extraFavorite = i > 0 && store.isFavorite(item.uri);
+                    if (extraSelected) {
+                        View veil = new View(this);
+                        GradientDrawable veilBg = rounded(0x59FF4040, 12);
+                        veilBg.setStroke(dp(3), RED);
+                        veil.setBackground(veilBg);
+                        thumbBox.addView(veil, new FrameLayout.LayoutParams(
+                                dp(84), dp(84)));
+                        TextView deleteBadge = text("À supprimer", 11,
+                                Color.WHITE, true);
+                        deleteBadge.setBackground(rounded(RED, 10));
+                        deleteBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+                        FrameLayout.LayoutParams deleteParams =
+                                new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                        deleteParams.gravity = Gravity.BOTTOM | Gravity.START;
+                        deleteParams.setMargins(dp(6), 0, 0, dp(6));
+                        thumbBox.addView(deleteBadge, deleteParams);
+                        TextView cross = text("✕", 13, Color.WHITE, true);
+                        cross.setGravity(Gravity.CENTER);
+                        GradientDrawable crossBg = new GradientDrawable();
+                        crossBg.setShape(GradientDrawable.OVAL);
+                        crossBg.setColor(RED);
+                        crossBg.setStroke(dp(2), Color.WHITE);
+                        cross.setBackground(crossBg);
+                        FrameLayout.LayoutParams crossParams =
+                                new FrameLayout.LayoutParams(dp(24), dp(24));
+                        crossParams.gravity = Gravity.TOP | Gravity.END;
+                        crossParams.setMargins(0, dp(5), dp(5), 0);
+                        thumbBox.addView(cross, crossParams);
+                    } else if (extraFavorite) {
+                        TextView favBadge = text("Favori gardé", 11,
+                                Color.WHITE, true);
+                        favBadge.setBackground(rounded(GREEN, 10));
+                        favBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+                        FrameLayout.LayoutParams favParams =
+                                new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                        favParams.gravity = Gravity.BOTTOM | Gravity.START;
+                        favParams.setMargins(dp(6), 0, 0, dp(6));
+                        thumbBox.addView(favBadge, favParams);
+                    }
                     LinearLayout.LayoutParams thumbParams =
                             new LinearLayout.LayoutParams(dp(84), dp(84));
                     thumbParams.setMargins(0, 0, dp(8), 0);
                     thumbBox.setLayoutParams(thumbParams);
                     final int indexInGroup = i;
                     thumbBox.setOnClickListener(v -> {
+                        if (indexInGroup > 0 && !store.isFavorite(item.uri)) {
+                            // Bascule silencieuse : l'état se voit sur la
+                            // copie, le bouton du groupe et le compteur bas.
+                            java.util.Set<String> uris = reviewUriSet();
+                            CleanLogic.toggleOne(uris, item.uri);
+                            applyReviewUris(uris, group);
+                            showScreen(SCR_GROUPS, false);
+                            return;
+                        }
                         if (openingViewer) return;
                         MediaHolder.items = new ArrayList<>(group);
                         MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
@@ -7863,34 +8024,72 @@ public class MainActivity extends Activity {
                         MediaHolder.trashed = false;
                         openViewer(v);
                     });
+                    thumbBox.setOnLongClickListener(v -> {
+                        if (openingViewer) return true;
+                        MediaHolder.items = new ArrayList<>(group);
+                        MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
+                                indexInGroup, MediaHolder.items.size()));
+                        MediaHolder.trashed = false;
+                        openViewer(v);
+                        return true;
+                    });
                     thumbs.addView(thumbBox);
                 }
                 thumbsScroll.addView(thumbs);
                 card.addView(thumbsScroll);
-                Button addExtras = pillButton(
-                        "Supprimer les " + (group.size() - 1) + " copie(s) en trop",
-                        theme.surface, RED, v -> {
-                            int added = 0;
-                            for (int i = 1; i < group.size(); i++) {
-                                MediaItem extra = group.get(i);
-                                if (store.isFavorite(extra.uri)) continue;
-                                boolean already = false;
-                                for (MediaItem existing : reviewItems) {
-                                    if (existing.uri.equals(extra.uri)) {
-                                        already = true;
-                                        break;
-                                    }
-                                }
-                                if (!already) {
-                                    reviewItems.add(extra);
-                                    added++;
-                                }
-                            }
-                            toast(added > 0
-                                    ? added + " copie(s) ajoutée(s) à la vérification"
-                                    : "Déjà dans la vérification");
+                TextView hint = text(
+                        "Touchez une copie pour la sélectionner ou la retirer"
+                                + " · appui long pour l'ouvrir",
+                        12, theme.muted, false);
+                hint.setPadding(dp(2), dp(6), dp(2), 0);
+                card.addView(hint);
+                List<MediaItem> eligible = new ArrayList<>();
+                List<String> eligibleUris = new ArrayList<>();
+                int selectedCount = 0;
+                for (int i = 1; i < group.size(); i++) {
+                    MediaItem extra = group.get(i);
+                    if (store.isFavorite(extra.uri)) continue;
+                    eligible.add(extra);
+                    eligibleUris.add(extra.uri);
+                    if (inReview(extra.uri)) selectedCount++;
+                }
+                int groupState = CleanLogic.groupSelectionState(
+                        selectedCount, eligible.size());
+                String buttonLabel;
+                int buttonBg;
+                int buttonFg;
+                if (eligible.isEmpty()) {
+                    buttonLabel = "Copies favorites gardées";
+                    buttonBg = theme.surface;
+                    buttonFg = theme.muted;
+                } else if (groupState == CleanLogic.GROUP_ALL) {
+                    buttonLabel = "✓ Sélectionné pour suppression"
+                            + " — toucher pour annuler";
+                    buttonBg = RED;
+                    buttonFg = Color.WHITE;
+                } else if (groupState == CleanLogic.GROUP_PARTIAL) {
+                    buttonLabel = "✓ " + selectedCount + "/" + eligible.size()
+                            + " sélectionnée(s) — toucher pour tout sélectionner";
+                    buttonBg = 0x33FF4040;
+                    buttonFg = RED;
+                } else {
+                    buttonLabel = "Supprimer les " + eligible.size()
+                            + " copie(s) en trop";
+                    buttonBg = theme.surface;
+                    buttonFg = RED;
+                }
+                Button addExtras = pillButton(buttonLabel, buttonBg, buttonFg,
+                        v -> {
+                            if (eligible.isEmpty()) return;
+                            java.util.Set<String> uris = reviewUriSet();
+                            CleanLogic.toggleGroup(uris, eligibleUris);
+                            applyReviewUris(uris, eligible);
                             showScreen(SCR_GROUPS, false);
                         });
+                if (eligible.isEmpty()) {
+                    addExtras.setEnabled(false);
+                    addExtras.setAlpha(0.6f);
+                }
                 LinearLayout.LayoutParams addParams = matchWrap();
                 addParams.setMargins(0, dp(8), 0, 0);
                 card.addView(addExtras, addParams);

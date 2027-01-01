@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Logique pure de la refonte 0.2.0 : regroupement par jour, mois,
@@ -421,5 +422,45 @@ public final class CleanLogic {
         Collections.sort(out, (a, b) -> Long.compare(
                 b.get(b.size() - 1).dateMillis, a.get(a.size() - 1).dateMillis));
         return out;
+    }
+
+    // ---- Sélection des copies en trop (0.7.6) ------------------------------
+    public static final int GROUP_NONE = 0;
+    public static final int GROUP_PARTIAL = 1;
+    public static final int GROUP_ALL = 2;
+
+    /** État visible d'un groupe : rien, une partie, ou tout sélectionné. */
+    public static int groupSelectionState(int selected, int eligible) {
+        if (eligible <= 0 || selected <= 0) return GROUP_NONE;
+        return selected >= eligible ? GROUP_ALL : GROUP_PARTIAL;
+    }
+
+    /** Bascule une copie : retourne true si elle est maintenant sélectionnée. */
+    public static boolean toggleOne(Set<String> reviewUris, String uri) {
+        if (reviewUris.contains(uri)) {
+            reviewUris.remove(uri);
+            return false;
+        }
+        reviewUris.add(uri);
+        return true;
+    }
+
+    /**
+     * Bascule tout un groupe : si toutes les copies éligibles sont déjà
+     * sélectionnées, les retire toutes ; sinon ajoute celles qui manquent.
+     * Retourne true si le groupe est maintenant entièrement sélectionné.
+     */
+    public static boolean toggleGroup(Set<String> reviewUris,
+                                      List<String> eligibleUris) {
+        int selected = 0;
+        for (String uri : eligibleUris) {
+            if (reviewUris.contains(uri)) selected++;
+        }
+        if (groupSelectionState(selected, eligibleUris.size()) == GROUP_ALL) {
+            reviewUris.removeAll(eligibleUris);
+            return false;
+        }
+        reviewUris.addAll(eligibleUris);
+        return !eligibleUris.isEmpty();
     }
 }

@@ -1854,7 +1854,16 @@ public class ViewerActivity extends Activity {
                     pills.addView(pill);
                 }
                 if (any) cameraCard.addView(pills);
-                if (exif[0] != null || any) cameraCard.setVisibility(View.VISIBLE);
+                if (exif.length > 4 && exif[4] != null) {
+                    TextView placeLabel = infoLabel("Lieu");
+                    placeLabel.setPadding(0, dp(14), 0, 0);
+                    cameraCard.addView(placeLabel);
+                    cameraCard.addView(infoValue(exif[4]));
+                }
+                if (exif[0] != null || any
+                        || (exif.length > 4 && exif[4] != null)) {
+                    cameraCard.setVisibility(View.VISIBLE);
+                }
             });
         }).start();
 
@@ -1938,7 +1947,7 @@ public class ViewerActivity extends Activity {
         });
     }
 
-    /** {appareil, ouverture, vitesse, ISO} — null si absent, jamais inventé. */
+    /** {appareil, ouverture, vitesse, ISO, lieu} — null si absent. */
     private String[] readExif(MediaItem item) {
         if (item.isVideo) return null;
         try (InputStream in = MediaStreams.open(this, item.uri)) {
@@ -1962,11 +1971,24 @@ public class ViewerActivity extends Activity {
             double exposure = exif.getAttributeDouble(
                     ExifInterface.TAG_EXPOSURE_TIME, 0);
             int iso = exif.getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, 0);
+            String place = null;
+            if (store.placesEnabled()) {
+                float[] latLong = new float[2];
+                if (exif.getLatLong(latLong)
+                        && MemoriesLogic.isValidCoordinate(
+                                latLong[0], latLong[1])) {
+                    place = CityNames.label(this, null,
+                            latLong[0], latLong[1])
+                            + " · " + MemoriesLogic.coordinateLabel(
+                                    latLong[0], latLong[1]);
+                }
+            }
             return new String[]{
                     device,
                     EditLogic.formatAperture(fNumber),
                     EditLogic.formatExposure(exposure),
-                    iso > 0 ? "ISO " + iso : null
+                    iso > 0 ? "ISO " + iso : null,
+                    place
             };
         } catch (Exception | OutOfMemoryError e) {
             return null;

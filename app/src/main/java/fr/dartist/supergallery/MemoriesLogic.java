@@ -31,8 +31,9 @@ import java.util.TimeZone;
  * proche, à DEFAULT_RADIUS_METERS près. Comparer à l'ancre plutôt
  * qu'au centre évite l'effet de chaîne (un lieu qui dérive de
  * proche en proche à travers une ville) et borne le diamètre d'un
- * lieu à environ 2 × le rayon. Sans géocodage, le libellé est la
- * coordonnée arrondie du centre : aucun nom de ville n'est inventé.
+ * lieu à environ 2 × le rayon. Le nom affiché vient de la ville
+ * GeoNames embarquée la plus proche (hors ligne, voir CityNames) ;
+ * les coordonnées arrondies restent en secondaire.
  */
 public final class MemoriesLogic {
 
@@ -59,8 +60,10 @@ public final class MemoriesLogic {
     public static final String PLACES_HONESTY =
             "Lieux d'après les coordonnées GPS enregistrées dans les "
                     + "photos, regroupées à 1 km près sur ce téléphone. "
-                    + "Sans nom de ville : aucun service de cartographie "
-                    + "n'est interrogé, rien ne quitte l'appareil. Les "
+                    + "Le nom est celui de la ville GeoNames embarquée "
+                    + "la plus proche (base hors ligne, aucun service "
+                    + "de cartographie interrogé, rien ne quitte "
+                    + "l'appareil). Les "
                     + "photos sans GPS et les vidéos n'ont pas de lieu.";
     public static final String OCR_HONESTY =
             "Le texte des captures d'écran est recherchable depuis "
@@ -322,6 +325,12 @@ public final class MemoriesLogic {
             return placeLabel(customName, centerLatitude, centerLongitude);
         }
 
+        /** Nom personnalisé prioritaire, sinon ville la plus proche. */
+        public String label(String customName, City nearest) {
+            return placeLabel(customName, nearest,
+                    centerLatitude, centerLongitude);
+        }
+
         /** « 128 éléments · juin 2024 – décembre 2026 ». */
         public String subtitle(TimeZone timeZone) {
             String count = items.size() + (items.size() > 1
@@ -399,21 +408,131 @@ public final class MemoriesLogic {
 
     public static String placeLabel(String customName, double latitude,
                                     double longitude) {
+        return placeLabel(customName, null, latitude, longitude);
+    }
+
+    /**
+     * Libellé d'un lieu : nom personnalisé d'abord, sinon ville la
+     * plus proche (« Cannes » à moins de 5 km, « Près de
+     * Carry-le-Rouet » au-delà), sinon coordonnée arrondie.
+     */
+    public static String placeLabel(String customName, City nearest,
+                                    double latitude, double longitude) {
         if (customName != null && !customName.trim().isEmpty()) {
             return customName.trim();
         }
+        if (nearest != null && nearest.name != null
+                && !nearest.name.trim().isEmpty()) {
+            String city = nearest.name.trim();
+            double distance = distanceMeters(latitude, longitude,
+                    nearest.latitude, nearest.longitude);
+            if (distance <= 5000.0) return city;
+            return startsWithVowel(city) ? "Près d'" + city
+                    : "Près de " + city;
+        }
         return "Lieu " + coordinateLabel(latitude, longitude);
+    }
+
+    private static boolean startsWithVowel(String name) {
+        if (name.isEmpty()) return false;
+        char c = Character.toLowerCase(name.charAt(0));
+        return "aeiouyàâäéèêëîïôöùûüÿh".indexOf(c) >= 0;
+    }
+
+    /** Une ville de la base GeoNames embarquée (cities5000). */
+    public static final class City {
+        public final String name;
+        public final double latitude;
+        public final double longitude;
+        public final String countryCode;
+
+        public City(String name, double latitude, double longitude,
+                    String countryCode) {
+            this.name = name;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.countryCode = countryCode == null ? "" : countryCode;
+        }
+    }
+
+    /** Ligne de l'asset compact « nom\tlat\tlon\tpays », ou null. */
+    public static City parseCityLine(String line) {
+        if (line == null) return null;
+        String[] parts = line.split("\t", -1);
+        if (parts.length < 3 || parts[0].trim().isEmpty()) return null;
+        try {
+            double lat = Double.parseDouble(parts[1]);
+            double lon = Double.parseDouble(parts[2]);
+            if (!isValidCoordinate(lat, lon)) return null;
+            return new City(parts[0].trim(), lat, lon,
+                    parts.length > 3 ? parts[3].trim() : "");
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Ville la plus proche (haversine). La liste doit être triée
+     * par latitude croissante (asset généré ainsi) : recherche
+     * dichotomique puis expansion jusqu'à ce que l'écart de
+     * latitude seul dépasse la meilleure distance trouvée.
+     */
+    public static City nearestCity(List<City> citiesByLatitude,
+                                   double latitude, double longitude) {
+        if (citiesByLatitude == null || citiesByLatitude.isEmpty()
+                || !isValidCoordinate(latitude, longitude)) return null;
+        int lo = 0;
+        int hi = citiesByLatitude.size();
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (citiesByLatitude.get(mid).latitude < latitude) lo = mid + 1;
+            else hi = mid;
+        }
+        City best = null;
+        double bestDistance = Double.MAX_VALUE;
+        int left = lo - 1;
+        int right = lo;
+        while (left >= 0 || right < citiesByLatitude.size()) {
+            double leftGap = left >= 0
+                    ? Math.abs(latitude - citiesByLatitude.get(left).latitude)
+                    : Double.MAX_VALUE;
+            double rightGap = right < citiesByLatitude.size()
+                    ? Math.abs(citiesByLatitude.get(right).latitude - latitude)
+                    : Double.MAX_VALUE;
+            // 110 574 m par degré de latitude au minimum : au-delà,
+            // aucune ville plus loin en latitude ne peut gagner.
+            if (best != null && Math.min(leftGap, rightGap)
+                    > bestDistance / 110574.0) break;
+            City candidate = leftGap <= rightGap
+                    ? citiesByLatitude.get(left--)
+                    : citiesByLatitude.get(right++);
+            double distance = distanceMeters(latitude, longitude,
+                    candidate.latitude, candidate.longitude);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best;
     }
 
     /** Recherche « lieu », nom personnalisé ou coordonnée (48,85 / 48.85). */
     public static boolean matchesPlaceQuery(PlaceGroup group, String customName,
                                             String query) {
+        return matchesPlaceQuery(group, customName, null, query);
+    }
+
+    /** Idem, plus le nom de la ville la plus proche. */
+    public static boolean matchesPlaceQuery(PlaceGroup group, String customName,
+                                            City nearest, String query) {
         String q = MediaLogic.normalize(query == null ? "" : query.trim());
         if (q.isEmpty()) return false;
         if (q.equals("lieu") || q.equals("lieux")) return true;
         String haystack = MediaLogic.normalize(
-                group.label(customName) + " " + coordinateLabel(
-                        group.centerLatitude, group.centerLongitude));
+                group.label(customName, nearest) + " "
+                        + (nearest == null ? "" : nearest.name + " ")
+                        + coordinateLabel(group.centerLatitude,
+                                group.centerLongitude));
         return haystack.contains(q) || haystack.contains(q.replace('.', ','));
     }
 
