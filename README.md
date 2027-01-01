@@ -1,4 +1,6 @@
-# Super Gallery
+# Pixelle
+
+*(anciennement Super Gallery, renommée en 0.5.3)*
 
 Galerie photo et vidéo pour Android, **sans publicité, sans compte et
 sans fonction bloquée** : tout est inclus. La galerie fonctionne hors
@@ -8,6 +10,22 @@ ligne ; Internet sert uniquement à la mise à jour directe depuis GitHub
 Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
+
+## Version 0.5.3 — Pixelle : nouveau nom, nouveau logo
+
+L'application change de nom : **Pixelle** (entre pixel et
+galerie), nom affiché partout (lanceur, Réglages, textes) ;
+le package `fr.dartist.supergallery`, les données et le
+coffre sont inchangés, l'installation se fait par-dessus.
+Nouveau logo fourni par l'utilisateur : moulinet aux quatre
+pétales dégradés (jaune-orange/rouge, violet/rose, bleu,
+vert) sur fond blanc, remplaçant l'ancien « Moulinet violet ».
+Coins noirs de l'image source retirés, pétales extraits sur
+transparence, icône adaptative (fond blanc, pétales dans la
+zone sûre : aucun pétale coupé en masque rond, squircle ou
+carré arrondi), icônes legacy toutes densités, variante
+monochrome pour les icônes thématiques, logo aussi affiché
+dans la carte Nouveautés des Réglages.
 
 ## Version 0.5.2 — vidéos lisibles dans le swipe & clean
 
@@ -442,7 +460,7 @@ absentes, pas de schéma de coffre, dialogues Android incompressibles.
 2. Compiler avec `./build.sh` en gardant **la même clé de signature**
    (hors dépôt), sinon Android refusera l'installation par-dessus.
 3. Mettre à jour `update.json` : `version`, `versionCode`, `apkUrl`
-   (asset de la release, nom exact `Super-Gallery-X_Y_Z.apk`), `sha256`
+   (asset de la release, nom exact `Pixelle-X_Y_Z.apk`), `sha256`
    de l'APK final, `notes` en français.
 4. Pousser sur `main`, puis créer la release GitHub `vX.Y.Z` avec l'APK
    signé en asset, sous le nom exact indiqué dans `apkUrl`.
@@ -498,7 +516,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Super-Gallery-0_4_3.apk
+# -> build/Pixelle-0_5_3.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
@@ -506,8 +524,9 @@ Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
 (`SUPER_GALLERY_KEYSTORE`, sinon `~/workspace/toolchains/super-gallery.keystore`
 s'il existe) pour que chaque version s'installe par-dessus la précédente ;
 à défaut, une clé de développement est générée dans `build/`.
-Le workflow GitHub Actions compile l'APK à chaque push et le publie en
-artefact (signature de développement, différente de l'APK de release).
+Le workflow GitHub Actions compile l'APK en déclenchement manuel
+uniquement (et sur pull requests) et le publie en artefact
+(signature de développement, différente de l'APK de release).
 
 Tests de la logique pure (tri, recherche, formats, mise à jour) :
 

@@ -1,4 +1,4 @@
-# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2
+# Test complet Pixelle (anciennement Super Gallery) — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -278,3 +278,28 @@ surprise sonore), codec illisible = poster + message, poster
 retriever selon codec. Non testé sur l'appareil côté
 développement : démarrage lecture, tap, swipe pendant lecture,
 vidéo suivante, codec exotique, fluidité à ~11 000 médias.
+
+## 0.5.3 — Pixelle : nouveau nom, nouveau logo
+
+Renommage Super Gallery → Pixelle : label du lanceur, À propos,
+Nouveautés et tous les textes in-app ; package
+`fr.dartist.supergallery`, autorités de providers, fichiers de
+données et clés de préférences inchangés (installation par-dessus,
+coffre préservé). Asset de mise à jour `Pixelle-0_5_3.apk` sur le
+même dépôt GitHub (dépôt non renommé) ; le validateur d'URL ne
+verrouille que le préfixe du dépôt, il accepte le nouvel asset
+(test JVM dédié). « Super Delete » (nom de la fonction de tri)
+est conservé.
+
+### Logo
+
+Logo fourni par l'utilisateur (moulinet 4 pétales dégradés sur
+fond blanc, coins noirs) intégré : extraction des pétales sur
+transparence par saturation, fond blanc, icône adaptative
+pétales dans la zone sûre (rayon max 29,5 % du canevas, sous
+le cercle sûr 66/108), aperçu masques rond/squircle/carré
+arrondi/monochrome vérifié visuellement sans pétale coupé,
+legacy mdpi-xxxhdpi, monochrome thématique, logo dans la
+carte Nouveautés des Réglages. Ancien « Moulinet violet »
+retiré. Non testé sur l'appareil côté développement : rendu
+sur le lanceur du Pixel à confirmer.

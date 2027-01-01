@@ -1,4 +1,4 @@
-# Feuille de route Super Gallery
+# Feuille de route Pixelle
 
 État au 1er janvier 2027 : **0.1.0** vague 1, **0.1.1** mise à jour
 directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
@@ -33,8 +33,21 @@ la barre de navigation à tout l'écran et floutait la galerie,
 capture Pixel ; pilule opaque nette centrée en bas), **0.5.2**
 vidéos lisibles dans le swipe & clean (poster net, lecture
 muette en boucle dans la carte, tap pause/lecture, posters
-corrigés vérification/groupes/coffre). Tout est
+corrigés vérification/groupes/coffre), **0.5.3** renommage en **Pixelle** et nouveau logo
+moulinet 4 pétales dégradés sur fond blanc (adaptatif zone
+sûre, legacy, monochrome, logo dans les Réglages ; package
+et données inchangés). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.5.3
+
+- Renommage Super Gallery → **Pixelle** : nom affiché partout
+  (lanceur, À propos, Nouveautés, textes), APK
+  `Pixelle-0_5_3.apk`, package/données/coffre inchangés.
+- Nouveau logo moulinet 4 pétales dégradés sur fond blanc :
+  coins noirs retirés, icône adaptative + monochrome, legacy
+  mdpi à xxxhdpi, logo dans la carte Nouveautés. Aperçu des
+  masques vérifié visuellement (aucun pétale coupé).
 
 ## Fait en 0.5.2
 

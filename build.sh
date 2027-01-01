@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Compilation de Super Gallery avec les outils officiels du SDK Android
+# Compilation de Pixelle avec les outils officiels du SDK Android
 # (aapt2, javac, d8, zipalign, apksigner), sans Gradle ni dépendance externe :
 # l'application n'utilise que le framework Android.
 #
 # Prérequis : JDK 17 (JAVA_HOME) et SDK Android (ANDROID_HOME ou
 # ANDROID_SDK_ROOT) avec une plateforme et des build-tools récents.
-# Produit : build/Super-Gallery-0_5_2.apk
+# Produit : build/Pixelle-0_5_3.apk
 #
 # Signature : clé stable conservée HORS du dépôt pour que chaque version
 # s'installe par-dessus la précédente. Emplacement choisi par
@@ -16,12 +16,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="0.5.2"
-VERSION_CODE=16
+VERSION_NAME="0.5.3"
+VERSION_CODE=17
 MIN_SDK=26
 TARGET_SDK=35
 PACKAGE="fr.dartist.supergallery"
-APK_NAME="Super-Gallery-0_5_2.apk"
+APK_NAME="Pixelle-0_5_3.apk"
 
 JAVA_HOME="${JAVA_HOME:?Définis JAVA_HOME vers un JDK 17}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -68,7 +68,7 @@ if [ ! -f "$KEYSTORE" ]; then
   echo "Génération d'une clé de signature : $KEYSTORE"
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
     -storepass android -keypass android -alias supergallery \
-    -dname "CN=Super Gallery,O=dartist-fr,C=FR" -keyalg RSA -keysize 2048 \
+    -dname "CN=Pixelle,O=dartist-fr,C=FR" -keyalg RSA -keysize 2048 \
     -validity 10000 >/dev/null 2>&1
 fi
 echo "Signature : $KEYSTORE"
