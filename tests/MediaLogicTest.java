@@ -25,6 +25,8 @@ import fr.dartist.supergallery.SwipeVideoLogic;
 import fr.dartist.supergallery.StickerLogic;
 import fr.dartist.supergallery.VaultLogic;
 import fr.dartist.supergallery.EphemeralLogic;
+import fr.dartist.supergallery.AppLockLogic;
+import fr.dartist.supergallery.ThemeLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -1406,6 +1408,75 @@ public class MediaLogicTest {
                 "0.7.0 : rappel mensuel, stats, dossier captures");
         check(MemoriesLogic.OCR_HONESTY.contains("Captures éphémères"),
                 "0.7.0 : OCR captures annoncé honnêtement");
+
+        // 0.7.1 : flèches de défilement rapide.
+        check(ScrollLogic.fastScrollOffset(true, 1000, 120) == 850
+                        && ScrollLogic.fastScrollOffset(false, 1000, 120)
+                                == -850,
+                "0.7.1 : saut flèche = 85 % de l'écran");
+        check(ScrollLogic.fastScrollOffset(true, 100, 120) == 120
+                        && ScrollLogic.fastScrollOffset(false, 0, 120)
+                                == -120,
+                "0.7.1 : saut flèche minimum garanti");
+        check(ScrollLogic.fastScrollTarget(true, 500) == 499
+                        && ScrollLogic.fastScrollTarget(false, 500) == 0
+                        && ScrollLogic.fastScrollTarget(true, 0) == -1,
+                "0.7.1 : appui long flèche haut/bas borné");
+
+        // 0.7.1 lot 1 : verrou d'application.
+        check(!AppLockLogic.expired(true, true, 1000L, 1000L + 30_000L)
+                        && AppLockLogic.expired(true, true, 1000L,
+                                1000L + 30_001L)
+                        && !AppLockLogic.expired(false, true, 1000L,
+                                999_999L)
+                        && !AppLockLogic.expired(true, false, 1000L,
+                                999_999L)
+                        && !AppLockLogic.expired(true, true, 0L, 999_999L),
+                "0.7.1 : délai de grâce verrou 30 s");
+        check(AppLockLogic.secondaryMustClose(true, true, false, 0L, 0L)
+                        && !AppLockLogic.secondaryMustClose(true, true,
+                                true, 1000L, 2000L)
+                        && AppLockLogic.secondaryMustClose(true, true,
+                                true, 1000L, 1000L + 31_000L)
+                        && !AppLockLogic.secondaryMustClose(false, true,
+                                false, 0L, 999_999L),
+                "0.7.1 : éditeurs fermés si verrou expiré ou session "
+                        + "jamais déverrouillée");
+
+        // 0.7.1 lot 2 : contraste texte sur accent.
+        check(ThemeLogic.onAccentFor(0xFFFF6D00) == 0xFF141418
+                        && ThemeLogic.onAccentFor(0xFFC49000) == 0xFF141418
+                        && ThemeLogic.onAccentFor(0xFF00A651) == 0xFF141418
+                        && ThemeLogic.onAccentFor(0xFF7C4DFF) == 0xFFFFFFFF,
+                "0.7.1 : texte noir sur Orange/Ambre/Vert, blanc sur Violet");
+        check(ThemeLogic.contrastRatio(0xFFFF6D00, 0xFF141418) >= 4.5
+                        && ThemeLogic.contrastRatio(0xFFC49000, 0xFF141418)
+                                >= 4.5
+                        && ThemeLogic.contrastRatio(0xFF00A651, 0xFF141418)
+                                >= 4.5,
+                "0.7.1 : contraste >= 4,5:1 sur les accents clairs");
+
+        // 0.7.1 lot 2 : albums sans nom, sélection partielle du jour.
+        check("Camera".equals(MediaLogic.albumDisplayName("Camera",
+                        "DCIM/Camera/"))
+                        && "Screenshots".equals(MediaLogic.albumDisplayName(
+                                "", "Pictures/Screenshots/"))
+                        && "Sans nom".equals(MediaLogic.albumDisplayName(
+                                null, null))
+                        && "Sans nom".equals(MediaLogic.albumDisplayName(
+                                "  ", "/")),
+                "0.7.1 : nom d'album de repli");
+        java.util.Set<String> partialSel =
+                new java.util.HashSet<String>();
+        partialSel.add(plage.uri);
+        java.util.List<MediaItem> dayGroup =
+                new java.util.ArrayList<MediaItem>();
+        dayGroup.add(plage);
+        dayGroup.add(foret);
+        check(SelectionLogic.isGroupPartiallySelected(partialSel, dayGroup)
+                        && !SelectionLogic.isGroupPartiallySelected(
+                                new java.util.HashSet<String>(), dayGroup),
+                "0.7.1 : sélection partielle du jour détectée");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
