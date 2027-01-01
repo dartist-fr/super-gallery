@@ -262,7 +262,16 @@ public class StickerService extends Service {
     }
 
     private void startSegmentation(String uri, int requestedEngine) {
-        if (busy) return;
+        if (busy) {
+            // Jamais de silence (0.6.6) : une demande pendant un
+            // détourage en cours reçoit une erreur explicite et
+            // journalisée, pas un abandon muet jusqu'au délai.
+            fail("Détourage déjà en cours",
+                    "Un détourage est déjà en cours. Fermez cet écran, "
+                            + "puis réessayez.", true,
+                    new IllegalStateException("service occupé"), false);
+            return;
+        }
         engine = requestedEngine == StickerLogic.ENGINE_U2NET
                 ? StickerLogic.ENGINE_U2NET : StickerLogic.ENGINE_MLKIT;
         if (uri == null) {

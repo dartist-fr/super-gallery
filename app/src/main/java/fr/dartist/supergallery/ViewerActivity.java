@@ -581,10 +581,12 @@ public class ViewerActivity extends Activity {
             image.setBackgroundColor(Color.BLACK);
             image.setPageDragListener(pageDragListener);
             image.setTapListener(() -> setUiVisible(!uiVisible));
-            if (!preview) {
-                // Appui long = sticker (0.6.0), photo courante seulement.
-                image.setLongPressListener(() -> openSticker(item));
-            }
+            // Appui long = sticker (0.6.0). Posé sur TOUTES les pages
+            // photo, voisines comprises (0.6.6) : une voisine promue
+            // page courante par le pager gardait sinon aucun écouteur
+            // et l'appui long ne relançait plus le détourage après un
+            // premier sticker. openSticker vérifie la page courante.
+            image.setLongPressListener(() -> openSticker(item));
             page.image = image;
             page.root = image;
             // Voisine plafonnée (~4 Mo), courante nette (~12 Mo) :
@@ -606,13 +608,17 @@ public class ViewerActivity extends Activity {
      * sortirait du coffre en clair.
      */
     private void openSticker(MediaItem item) {
-        if (item == null || item.isVideo) return;
-        if (vault.isVaultItem(item)) {
-            toast("Sticker désactivé dans le coffre : restaurez d'abord");
-            return;
-        }
-        if (MediaHolder.trashed) {
-            toast("Restaurez d'abord cette photo pour en faire un sticker");
+        if (item == null) return;
+        boolean isCurrent = currentPage != null
+                && currentPage.item == item
+                || item == current();
+        if (!StickerLogic.canOpenSticker(isCurrent, item.isVideo,
+                vault.isVaultItem(item), MediaHolder.trashed)) {
+            if (isCurrent && !item.isVideo && vault.isVaultItem(item)) {
+                toast("Sticker désactivé dans le coffre : restaurez d'abord");
+            } else if (isCurrent && !item.isVideo && MediaHolder.trashed) {
+                toast("Restaurez d'abord cette photo pour en faire un sticker");
+            }
             return;
         }
         Intent intent = new Intent(this, StickerActivity.class);

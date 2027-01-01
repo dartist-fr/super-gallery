@@ -175,10 +175,101 @@ public final class CleanLogic {
     public static final int PICK_WHATSAPP = 3;
     public static final int PICK_BIG_PHOTOS = 4;
 
+    // ---- Périmètre du swipe & clean (0.6.6) -------------------------------
+    public static final int SCOPE_ALL = 0;
+    public static final int SCOPE_PHOTOS = 1;
+    public static final int SCOPE_SCREENSHOTS = 2;
+    public static final int SCOPE_VIDEOS = 3;
+
+    public static int normalizeScope(int scope) {
+        return scope < SCOPE_ALL || scope > SCOPE_VIDEOS ? SCOPE_ALL : scope;
+    }
+
+    public static String scopeLabel(int scope) {
+        switch (normalizeScope(scope)) {
+            case SCOPE_PHOTOS: return "Photos";
+            case SCOPE_SCREENSHOTS: return "Captures d'écran";
+            case SCOPE_VIDEOS: return "Vidéos";
+            default: return "Tout confondu";
+        }
+    }
+
+    public static String scopeEmptyMessage(int scope) {
+        switch (normalizeScope(scope)) {
+            case SCOPE_PHOTOS: return "Aucune photo à trier dans ce périmètre.";
+            case SCOPE_SCREENSHOTS:
+                return "Aucune capture d'écran à trier dans ce périmètre.";
+            case SCOPE_VIDEOS: return "Aucune vidéo à trier dans ce périmètre.";
+            default: return "Tout est trié, bravo !";
+        }
+    }
+
+    /**
+     * Capture d'écran : dossier/album Screenshots (Pictures/Screenshots,
+     * DCIM/Screenshots), nom Screenshot_* / Capture*, ou — en complément
+     * prudent — dimensions exactes de l'écran du téléphone pour une image
+     * qui ne vient pas de l'appareil photo (ni dossier Camera, ni nom
+     * IMG_/PXL_/DSC_ d'appareil). Une photo d'appareil aux dimensions de
+     * l'écran n'est donc pas une capture.
+     */
+    public static boolean isScreenshot(MediaItem item, int screenW, int screenH) {
+        if (item.isVideo) return false;
+        String path = MediaLogic.normalize(
+                (item.relativePath == null ? "" : item.relativePath)
+                        + " " + item.bucketName);
+        String name = MediaLogic.normalize(item.name);
+        if (path.contains("screenshot") || path.contains("captures d ecran")
+                || path.contains("captures")) return true;
+        if (name.startsWith("screenshot") || name.startsWith("capture")
+                || name.contains("screenshot_")
+                || name.contains("screenshot-")) return true;
+        boolean cameraLike = path.contains("dcim/camera")
+                || path.contains("dcim") && path.contains("camera")
+                || name.startsWith("img_") || name.startsWith("img-")
+                || name.startsWith("pxl_") || name.startsWith("dsc_")
+                || name.startsWith("dscn") || name.startsWith("mvimg");
+        if (cameraLike) return false;
+        return screenW > 0 && screenH > 0
+                && ((item.width == screenW && item.height == screenH)
+                        || (item.width == screenH && item.height == screenW));
+    }
+
     public static boolean isScreenshot(MediaItem item) {
-        String hay = MediaLogic.normalize(item.bucketName + " " + item.name + " "
-                + (item.relativePath == null ? "" : item.relativePath));
-        return hay.contains("screenshot") || hay.contains("capture");
+        return isScreenshot(item, 0, 0);
+    }
+
+    public static boolean inScope(MediaItem item, int scope,
+                                  int screenW, int screenH) {
+        switch (normalizeScope(scope)) {
+            case SCOPE_PHOTOS:
+                return !item.isVideo && !isScreenshot(item, screenW, screenH);
+            case SCOPE_SCREENSHOTS:
+                return isScreenshot(item, screenW, screenH);
+            case SCOPE_VIDEOS:
+                return item.isVideo;
+            default:
+                return true;
+        }
+    }
+
+    public static List<MediaItem> filterScope(List<MediaItem> items, int scope,
+                                              int screenW, int screenH) {
+        List<MediaItem> out = new ArrayList<>();
+        for (MediaItem item : items) {
+            if (inScope(item, scope, screenW, screenH)) out.add(item);
+        }
+        return out;
+    }
+
+    /** Catégories intrinsèquement images : pas de session vidéos. */
+    public static boolean scopeAllowsImages(int scope) {
+        return normalizeScope(scope) != SCOPE_VIDEOS;
+    }
+
+    /** Photos floues : photos hors captures uniquement. */
+    public static boolean scopeAllowsBlur(int scope) {
+        int s = normalizeScope(scope);
+        return s == SCOPE_ALL || s == SCOPE_PHOTOS;
     }
 
     public static boolean isWhatsApp(MediaItem item) {
@@ -187,7 +278,14 @@ public final class CleanLogic {
         return hay.contains("whatsapp");
     }
 
-    public static List<MediaItem> quickPick(List<MediaItem> items, int pick, long nowMillis) {
+    public static List<MediaItem> quickPick(List<MediaItem> items, int pick,
+                                            long nowMillis) {
+        return quickPick(items, pick, nowMillis, 0, 0);
+    }
+
+    public static List<MediaItem> quickPick(List<MediaItem> items, int pick,
+                                            long nowMillis,
+                                            int screenW, int screenH) {
         List<MediaItem> out = new ArrayList<>();
         long weekAgo = nowMillis - 7L * 24 * 3600 * 1000;
         for (MediaItem item : items) {
@@ -197,7 +295,7 @@ public final class CleanLogic {
                     match = item.dateMillis >= weekAgo;
                     break;
                 case PICK_SCREENSHOTS:
-                    match = !item.isVideo && isScreenshot(item);
+                    match = isScreenshot(item, screenW, screenH);
                     break;
                 case PICK_BIG_VIDEOS:
                     match = item.isVideo && item.sizeBytes >= BIG_VIDEO_BYTES;
@@ -206,7 +304,8 @@ public final class CleanLogic {
                     match = isWhatsApp(item);
                     break;
                 case PICK_BIG_PHOTOS:
-                    match = !item.isVideo && item.sizeBytes >= BIG_PHOTO_BYTES;
+                    match = !item.isVideo && !isScreenshot(item, screenW, screenH)
+                        && item.sizeBytes >= BIG_PHOTO_BYTES;
                     break;
                 default:
                     match = false;

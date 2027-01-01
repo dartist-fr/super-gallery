@@ -3714,13 +3714,27 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.5", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.6", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.5")
-                .setMessage("• Sticker : deux moteurs de détourage. "
+                .setTitle("Nouveautés 0.6.6")
+                .setMessage("• Sticker : les stickers "
+                        + "s'enchaînent. Après en avoir fermé un, "
+                        + "l'appui long sur une autre photo relance "
+                        + "le détourage (la page voisine promue par "
+                        + "le balayage n'avait pas l'appui long).\n"
+                        + "• Swipe & clean : choisissez le "
+                        + "périmètre en haut de Super Delete — "
+                        + "Photos, Captures d'écran, Vidéos ou "
+                        + "Tout confondu. Le choix est mémorisé et "
+                        + "s'applique à toutes les sessions "
+                        + "(aléatoire, mois, doublons, similaires, "
+                        + "rafales) comme aux compteurs. Photos "
+                        + "floues reste réservé aux photos hors "
+                        + "captures, et c'est dit dans l'écran.\n"
+                        + "• Sticker : deux moteurs de détourage. "
                         + "ML Kit est simplifié (une seule sortie, "
                         + "image 1024 px) après son crash natif sur "
                         + "photo d'objet, et si il échoue, ne trouve "
@@ -4174,6 +4188,85 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---- Périmètre du swipe & clean (0.6.6) --------------------------------
+    private int cleanScreenW() {
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int cleanScreenH() {
+        return getResources().getDisplayMetrics().heightPixels;
+    }
+
+    private List<MediaItem> scopedCleanMedia() {
+        return CleanLogic.filterScope(allMedia, store.cleanScope(),
+                cleanScreenW(), cleanScreenH());
+    }
+
+    private void scopeUnavailable(String category) {
+        new NiceDialog.Builder(this)
+                .setTitle(category)
+                .setMessage("Cette catégorie ne concerne que les "
+                        + (CleanLogic.scopeAllowsBlur(store.cleanScope())
+                                ? "images" : "photos hors captures")
+                        + ". Périmètre actuel : "
+                        + CleanLogic.scopeLabel(store.cleanScope())
+                        + ". Changez le périmètre en haut de Super Delete "
+                        + "pour l'utiliser.")
+                .setPositiveButton("Compris", null)
+                .show();
+    }
+
+    /** Choix Photos / Captures d'écran / Vidéos / Tout confondu. */
+    private View cleanScopeSelector() {
+        LinearLayout card = column();
+        card.setBackground(rounded(theme.card, 22));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams cardParams = matchWrap();
+        cardParams.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(cardParams);
+        card.addView(text("Que voulez-vous trier ?", 16, theme.text, true));
+        TextView note = text("Le choix s'applique à toutes les sessions "
+                + "ci-dessous et reste mémorisé. Photos floues : photos "
+                + "hors captures uniquement.", 12, theme.muted, false);
+        note.setPadding(0, dp(4), 0, dp(12));
+        card.addView(note);
+        int[] scopes = {CleanLogic.SCOPE_PHOTOS, CleanLogic.SCOPE_SCREENSHOTS,
+                CleanLogic.SCOPE_VIDEOS, CleanLogic.SCOPE_ALL};
+        int current = store.cleanScope();
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout rowLayout = row();
+            if (rowIndex > 0) {
+                LinearLayout.LayoutParams rp = matchWrap();
+                rp.setMargins(0, dp(8), 0, 0);
+                rowLayout.setLayoutParams(rp);
+            }
+            for (int col = 0; col < 2; col++) {
+                final int scope = scopes[rowIndex * 2 + col];
+                int count = CleanLogic.filterScope(allMedia, scope,
+                        cleanScreenW(), cleanScreenH()).size();
+                boolean selected = scope == current;
+                Button pill = pillButton(CleanLogic.scopeLabel(scope)
+                                + " · " + CleanLogic.formatCount(count),
+                        selected ? theme.accent : theme.background,
+                        selected ? theme.onAccent : theme.text,
+                        v -> {
+                            store.setCleanScope(scope);
+                            showScreen(SCR_CLEAN, false);
+                        });
+                LinearLayout.LayoutParams pp = weight(1f);
+                pp.setMargins(col == 0 ? 0 : dp(4), 0, col == 0 ? dp(4) : 0, 0);
+                pill.setLayoutParams(pp);
+                pill.setContentDescription("Périmètre "
+                        + CleanLogic.scopeLabel(scope)
+                        + (selected ? ", sélectionné" : ""));
+                rowLayout.addView(pill);
+            }
+            card.addView(rowLayout);
+        }
+        return card;
+    }
+
     // ---- Super Delete : accueil ---------------------------------------------------
     private View buildCleanScreen() {
         LinearLayout layout = column();
@@ -4187,14 +4280,16 @@ public class MainActivity extends Activity {
         layout.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        body.addView(cleanScopeSelector());
+        final List<MediaItem> scoped = scopedCleanMedia();
         Set<String> done = store.cleanDone();
         int remaining = 0;
-        for (MediaItem item : allMedia) {
+        for (MediaItem item : scoped) {
             if (!done.contains(item.uri)) remaining++;
         }
-        int sorted = allMedia.size() - remaining;
-        int percent = allMedia.isEmpty() ? 100
-                : Math.round(100f * sorted / allMedia.size());
+        int sorted = scoped.size() - remaining;
+        int percent = scoped.isEmpty() ? 100
+                : Math.round(100f * sorted / scoped.size());
 
         LinearLayout hero = column();
         hero.setBackground(rounded(theme.card, 24));
@@ -4215,17 +4310,19 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutParams(weight(1f));
         heroTexts.addView(text(CleanLogic.formatCount(remaining)
                 + " restant à trier", 19, theme.text, true));
-        heroTexts.addView(text(MediaLogic.formatSize(CleanLogic.totalBytes(allMedia))
-                + " dans votre galerie", 13, theme.muted, false));
+        heroTexts.addView(text(MediaLogic.formatSize(CleanLogic.totalBytes(scoped))
+                + " · " + CleanLogic.scopeLabel(store.cleanScope()),
+                13, theme.muted, false));
         heroTop.addView(heroTexts);
         hero.addView(heroTop);
         Button start = pillButton("Commencer le nettoyage",
                 theme.accent, theme.onAccent, v -> {
-                    List<MediaItem> scope = unsorted(allMedia);
+                    List<MediaItem> scope = unsorted(scopedCleanMedia());
                     if (scope.isEmpty()) {
-                        toast("Tout est trié, bravo !");
+                        toast(CleanLogic.scopeEmptyMessage(store.cleanScope()));
                     } else {
-                        startSession("Tout trier", scope);
+                        startSession(CleanLogic.scopeLabel(store.cleanScope()),
+                                scope);
                     }
                 });
         LinearLayout.LayoutParams startParams = matchWrap();
@@ -4238,9 +4335,9 @@ public class MainActivity extends Activity {
         View dup = cleanTile(IconView.COPY, "Doublons", v -> openGroups(true));
         View sim = cleanTile(IconView.SIMILAR, "Similaires", v -> openGroups(false));
         View random = cleanTile(IconView.DICE, "Aléatoire 30", v -> {
-            List<MediaItem> scope = unsorted(allMedia);
+            List<MediaItem> scope = unsorted(scopedCleanMedia());
             if (scope.isEmpty()) {
-                toast("Tout est trié, bravo !");
+                toast(CleanLogic.scopeEmptyMessage(store.cleanScope()));
                 return;
             }
             Collections.shuffle(scope, new Random());
@@ -4290,7 +4387,8 @@ public class MainActivity extends Activity {
                 "Grosses vidéos", "WhatsApp", "Grosses photos"};
         boolean first = true;
         for (int pick = 0; pick < pickLabels.length; pick++) {
-            List<MediaItem> items = CleanLogic.quickPick(allMedia, pick, now);
+            List<MediaItem> items = CleanLogic.quickPick(scoped, pick, now,
+                    cleanScreenW(), cleanScreenH());
             if (items.isEmpty()) continue;
             if (!first) quickCard.addView(divider());
             first = false;
@@ -4298,8 +4396,9 @@ public class MainActivity extends Activity {
             final String label = pickLabels[pick];
             quickCard.addView(cleanRow(label, items, v -> {
                 List<MediaItem> scope = unsorted(
-                        CleanLogic.quickPick(allMedia, pickIndex,
-                                System.currentTimeMillis()));
+                        CleanLogic.quickPick(scopedCleanMedia(), pickIndex,
+                                System.currentTimeMillis(),
+                                cleanScreenW(), cleanScreenH()));
                 if (scope.isEmpty()) {
                     toast("Déjà tout trié dans « " + label + " »");
                 } else {
@@ -4314,7 +4413,7 @@ public class MainActivity extends Activity {
         }
         body.addView(quickCard);
 
-        List<CleanLogic.MonthGroup> months = CleanLogic.monthsOf(allMedia, now);
+        List<CleanLogic.MonthGroup> months = CleanLogic.monthsOf(scoped, now);
         int currentYear = -1;
         LinearLayout monthCard = null;
         for (CleanLogic.MonthGroup month : months) {
@@ -4436,7 +4535,19 @@ public class MainActivity extends Activity {
 
     // ---- Session de tri swipe-and-clean ------------------------------------------
     private void startSession(String title, List<MediaItem> scope) {
-        sessionTitle = title;
+        if (scope == null || scope.isEmpty()) {
+            new NiceDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(CleanLogic.scopeEmptyMessage(store.cleanScope()))
+                    .setPositiveButton("Compris", null)
+                    .show();
+            return;
+        }
+        int cleanScope = store.cleanScope();
+        sessionTitle = cleanScope == CleanLogic.SCOPE_ALL
+                || title.equals(CleanLogic.scopeLabel(cleanScope))
+                ? title
+                : title + " · " + CleanLogic.scopeLabel(cleanScope);
         session = new SwipeSession(scope);
         sessionPrevFavorite.clear();
         sessionPrevDone.clear();
@@ -5314,6 +5425,10 @@ public class MainActivity extends Activity {
 
     // ---- Doublons et similaires -----------------------------------------------------
     private void openGroups(boolean duplicates) {
+        if (!duplicates && !CleanLogic.scopeAllowsImages(store.cleanScope())) {
+            scopeUnavailable("Similaires");
+            return;
+        }
         groupsAreDuplicates = duplicates;
         groupsBurst = false;
         groupsTitle = duplicates ? "Doublons" : "Similaires";
@@ -5322,7 +5437,8 @@ public class MainActivity extends Activity {
         scanning = true;
         scanCancelled = false;
         scanPercent = 0;
-        scanThumbUri = allMedia.isEmpty() ? null : allMedia.get(0).uri;
+        List<MediaItem> scopedThumb = scopedCleanMedia();
+        scanThumbUri = scopedThumb.isEmpty() ? null : scopedThumb.get(0).uri;
         scanGeneration++;
         showScreen(SCR_GROUPS, false);
         if (duplicates) scanDuplicates();
@@ -5330,6 +5446,10 @@ public class MainActivity extends Activity {
     }
 
     private void openBurst() {
+        if (!CleanLogic.scopeAllowsImages(store.cleanScope())) {
+            scopeUnavailable("Rafales");
+            return;
+        }
         groupsAreDuplicates = false;
         groupsBurst = true;
         groupsTitle = "Rafales";
@@ -5338,13 +5458,18 @@ public class MainActivity extends Activity {
         scanning = true;
         scanCancelled = false;
         scanPercent = 0;
-        scanThumbUri = allMedia.isEmpty() ? null : allMedia.get(0).uri;
+        List<MediaItem> scopedThumb = scopedCleanMedia();
+        scanThumbUri = scopedThumb.isEmpty() ? null : scopedThumb.get(0).uri;
         scanGeneration++;
         showScreen(SCR_GROUPS, false);
         scanBurst();
     }
 
     private void openBlur() {
+        if (!CleanLogic.scopeAllowsBlur(store.cleanScope())) {
+            scopeUnavailable("Photos floues");
+            return;
+        }
         groupsAreDuplicates = false;
         groupsBurst = false;
         groupsTitle = "Photos floues";
@@ -5353,7 +5478,8 @@ public class MainActivity extends Activity {
         scanning = true;
         scanCancelled = false;
         scanPercent = 0;
-        scanThumbUri = allMedia.isEmpty() ? null : allMedia.get(0).uri;
+        List<MediaItem> scopedThumb = scopedCleanMedia();
+        scanThumbUri = scopedThumb.isEmpty() ? null : scopedThumb.get(0).uri;
         scanGeneration++;
         showScreen(SCR_GROUPS, false);
         scanSmart(true);
@@ -5393,8 +5519,9 @@ public class MainActivity extends Activity {
                 19, theme.text, true);
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
-        TextView subtitle = text(CleanLogic.formatCount(allMedia.size())
-                + " photos et vidéos. Tout reste sur ce téléphone.",
+        TextView subtitle = text(CleanLogic.formatCount(scopedCleanMedia().size())
+                + " éléments · " + CleanLogic.scopeLabel(store.cleanScope())
+                + ". Tout reste sur ce téléphone.",
                 14, theme.muted, false);
         subtitle.setGravity(Gravity.CENTER);
         subtitle.setPadding(dp(12), dp(10), dp(12), dp(30));
@@ -5461,7 +5588,7 @@ public class MainActivity extends Activity {
 
     private void scanBurst() {
         final int generation = scanGeneration;
-        final List<MediaItem> snapshot = new ArrayList<>(allMedia);
+        final List<MediaItem> snapshot = scopedCleanMedia();
         new Thread(() -> {
             List<List<MediaItem>> result = CleanLogic.similarGroups(snapshot);
             if (scanCancelled || generation != scanGeneration) return;
@@ -5479,9 +5606,10 @@ public class MainActivity extends Activity {
     private void scanSmart(boolean blur) {
         final int generation = scanGeneration;
         final List<MediaItem> snapshot = new ArrayList<>();
-        for (MediaItem item : allMedia) {
+        for (MediaItem item : scopedCleanMedia()) {
             if (item.isVideo) continue;
-            if (blur && CleanLogic.isScreenshot(item)) continue;
+            if (blur && CleanLogic.isScreenshot(item,
+                    cleanScreenW(), cleanScreenH())) continue;
             snapshot.add(item);
         }
         final Set<String> favorites = store.favorites();
@@ -5743,7 +5871,7 @@ public class MainActivity extends Activity {
     private void scanDuplicates() {
         final int generation = scanGeneration;
         List<List<MediaItem>> candidateGroups =
-                CleanLogic.duplicateCandidates(allMedia);
+                CleanLogic.duplicateCandidates(scopedCleanMedia());
         List<MediaItem> candidates = new ArrayList<>();
         for (List<MediaItem> group : candidateGroups) candidates.addAll(group);
         if (candidates.isEmpty()) {

@@ -53,6 +53,20 @@ public final class StickerLogic {
     }
 
     /**
+     * Appui long sticker autorisé (0.6.6) : photo courante seulement.
+     * Retour terrain 0.6.5 : après un premier sticker, l'appui long
+     * sur une autre image (page voisine promue par le pager) ne
+     * relançait rien, car l'écouteur n'était posé que sur la page
+     * créée comme courante. L'écouteur est maintenant posé sur
+     * toutes les pages photo et ce garde-fou décide au moment du
+     * geste, selon la page réellement courante.
+     */
+    public static boolean canOpenSticker(boolean isCurrent, boolean isVideo,
+                                         boolean inVault, boolean trashed) {
+        return isCurrent && !isVideo && !inVault && !trashed;
+    }
+
+    /**
      * Détail d'erreur lisible et journalisable (0.6.2) : classe,
      * code numérique quand l'API en fournit un (ApiException
      * statusCode, MlKitException errorCode), message tronqué.

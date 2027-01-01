@@ -247,6 +247,15 @@ public final class Store {
         prefs.edit().remove("clean_done").apply();
     }
 
+    /** Périmètre swipe & clean mémorisé (0.6.6) : voir CleanLogic.SCOPE_*. */
+    public int cleanScope() {
+        return CleanLogic.normalizeScope(prefs.getInt("clean_scope", 0));
+    }
+
+    public void setCleanScope(int scope) {
+        prefs.edit().putInt("clean_scope", CleanLogic.normalizeScope(scope)).apply();
+    }
+
     // ---- Reprise de position vidéo --------------------------------------
     private static String videoKey(String uri) {
         // hashCode() seul entre en collision entre vidéos différentes.
