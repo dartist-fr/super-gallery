@@ -1161,6 +1161,79 @@ public class MediaLogicTest {
         check(!SwipeVideoLogic.isTap(2f, 2f, 900L, 36f),
                 "tap vidéo : appui long pas un tap");
 
+        // ---- 0.7.4 : rotation vidéo swipe-and-clean ----------------------
+        // MediaPlayer applique déjà la rotation métadonnée et
+        // rapporte les dimensions pivotées : aucune re-rotation.
+        // Carte portrait 1000x1800 dans tous les cas ci-dessous.
+        float[] fit90 = SwipeVideoLogic.textureFit(1000, 1800,
+                1080, 1920, 1920, 1080, 90);
+        check(fit90[2] == 0f,
+                "vidéo swipe : portrait 90 déjà pivotée, pas de double rotation");
+        check(Math.abs(fit90[0] - 1f) < 0.001f
+                && Math.abs(fit90[1] - 0.9877f) < 0.001f,
+                "vidéo swipe : portrait 90 cadrée 1000x1778 dans la carte");
+        float[] fit270 = SwipeVideoLogic.textureFit(1000, 1800,
+                1080, 1920, 1920, 1080, 270);
+        check(fit270[2] == 0f && Math.abs(fit270[0] - fit90[0]) < 0.001f
+                && Math.abs(fit270[1] - fit90[1]) < 0.001f,
+                "vidéo swipe : portrait 270 déjà pivotée, même cadrage");
+        float[] fit0 = SwipeVideoLogic.textureFit(1000, 1800,
+                1920, 1080, 1920, 1080, 0);
+        check(fit0[2] == 0f && Math.abs(fit0[0] - 1f) < 0.001f
+                && Math.abs(fit0[1] - 0.3125f) < 0.001f,
+                "vidéo swipe : paysage 0 cadrée 1000x562");
+        float[] fit180 = SwipeVideoLogic.textureFit(1000, 1800,
+                1920, 1080, 1920, 1080, 180);
+        check(fit180[2] == 0f && Math.abs(fit180[0] - fit0[0]) < 0.001f
+                && Math.abs(fit180[1] - fit0[1]) < 0.001f,
+                "vidéo swipe : 180 appliquée par le lecteur, pas re-pivotée");
+        // Vidéo codée portrait pivotée 90 : affichage paysage.
+        float[] fitCodedPortrait = SwipeVideoLogic.textureFit(1000, 1800,
+                1920, 1080, 1080, 1920, 90);
+        check(fitCodedPortrait[2] == 0f
+                && Math.abs(fitCodedPortrait[0] - 1f) < 0.001f
+                && Math.abs(fitCodedPortrait[1] - 0.3125f) < 0.001f,
+                "vidéo swipe : codée portrait 90, affichage paysage cadré");
+        // Décodeur qui n'aurait pas pivoté : lecteur = dimensions
+        // codées, on pivote nous-mêmes, empreinte bornée.
+        float[] fitManual = SwipeVideoLogic.textureFit(1000, 1800,
+                1920, 1080, 1920, 1080, 90);
+        check(fitManual[2] == 90f,
+                "vidéo swipe : lecteur non pivoté, rotation manuelle 90");
+        check(Math.abs(1800f * fitManual[1] - 1000f) < 1f
+                && Math.abs(1000f * fitManual[0] - 1777.8f) < 1f,
+                "vidéo swipe : rotation manuelle, empreinte 1000x1778");
+        float[] fitManual270 = SwipeVideoLogic.textureFit(1000, 1800,
+                1920, 1080, 1920, 1080, 270);
+        check(fitManual270[2] == 270f,
+                "vidéo swipe : lecteur non pivoté, rotation manuelle 270");
+        // Dimensions codées inconnues : confiance au lecteur.
+        float[] fitUnknown = SwipeVideoLogic.textureFit(1000, 1800,
+                1080, 1920, 0, 0, 90);
+        check(fitUnknown[2] == 0f
+                && Math.abs(fitUnknown[0] - fit90[0]) < 0.001f,
+                "vidéo swipe : codées inconnues, cadrage lecteur sans rotation");
+        check(SwipeVideoLogic.normalizeRotation(-90) == 270
+                && SwipeVideoLogic.normalizeRotation(450) == 90,
+                "vidéo swipe : rotation normalisée");
+
+        // ---- 0.7.4 : voiles colorés du swipe & clean ----------------------
+        check(SwipeVideoLogic.veilStrength(0f, 300f) == 0f,
+                "voile swipe : repos = aucun voile");
+        check(Math.abs(SwipeVideoLogic.veilStrength(150f, 300f) - 0.5f) < 0.001f
+                && Math.abs(SwipeVideoLogic.veilStrength(-150f, 300f) - 0.5f) < 0.001f,
+                "voile swipe : proportionnel, gauche comme droite");
+        check(SwipeVideoLogic.veilStrength(300f, 300f) == 1f
+                && SwipeVideoLogic.veilStrength(900f, 300f) == 1f,
+                "voile swipe : plein au seuil et au-delà");
+        check(SwipeVideoLogic.veilStrength(100f, 0f) == 0f,
+                "voile swipe : seuil nul sans voile");
+        check(SwipeVideoLogic.veilAlpha(0f) == 0f
+                && Math.abs(SwipeVideoLogic.veilAlpha(1f) - 0.88f) < 0.001f
+                && Math.abs(SwipeVideoLogic.veilAlpha(0.5f) - 0.44f) < 0.001f
+                && SwipeVideoLogic.veilAlpha(2f) == SwipeVideoLogic.veilAlpha(1f),
+                "voile swipe : opacité proportionnelle jusqu'à pleine");
+
         // ---- 0.6.0 : sticker en appui long --------------------------------
         check(StickerLogic.alphaForConfidence(0f) == 0,
                 "sticker : confiance nulle = transparent");
