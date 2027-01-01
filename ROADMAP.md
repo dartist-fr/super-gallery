@@ -27,8 +27,20 @@ vers le bas dans la visionneuse pour retourner à la galerie (photo
 et vidéo, fond éclairci, retour élastique sous le seuil), **0.5.0**
 les cinq vagues (nettoyage intelligent, coffre chiffré + schéma +
 export, souvenirs et lieux, recadrage vidéo/pinceau/collages,
-transition miniature/verre dépoli/police Nunito). Tout est
+transition miniature/verre dépoli/police Nunito), **0.5.1**
+correction visuelle urgente (verre dépoli retiré : il gonflait
+la barre de navigation à tout l'écran et floutait la galerie,
+capture Pixel ; pilule opaque nette centrée en bas). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.5.1
+
+- Cause prouvée du « gros problème de visuel » 0.5.0 : couche
+  verre dépoli MATCH_PARENT dans pilule wrap_content -> barre
+  pleine hauteur, icônes au centre, screensBox redessiné flouté
+  par-dessus tout l'écran. Mécanisme supprimé, pilule opaque
+  0.4.6, halo largeur fixe 322 dp, aucun redraw de contenu.
+  Seul flou restant : fond de carte de tri, clippé à la carte.
 
 ## Fait en 0.5.0
 
@@ -41,7 +53,8 @@ débloqué, sans publicité ni badge « Pro ».
 - Vague 3 souvenirs 1/2/3 ans, lieux EXIF opt-in sans réseau ni
   Geocoder, OCR impossible localement dit dans l'écran (Lens).
 - Vague 4 recadrage vidéo H.264, masque pinceau, collages 2-9.
-- Vague 5 transition miniature, pilule verre dépoli API 31+,
+- Vague 5 transition miniature, pilule verre dépoli API 31+
+  (retirée en 0.5.1),
   police Nunito OFL. Tests JVM 374. Non testé sur l'appareil.
 
 ## Fait en 0.4.6

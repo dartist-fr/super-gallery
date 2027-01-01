@@ -1,4 +1,4 @@
-# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0
+# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -229,3 +229,26 @@ dépoli Android 12+ seulement. Non testé sur l'appareil côté
 développement : scans à ~11 000 photos, migration du coffre réel,
 vidéo du coffre, export/import SAF, recadrage selon codec,
 fluidité du flou, transitions, métriques Nunito.
+
+## 0.5.1 — correction visuelle (capture Pixel 0.5.0)
+
+Symptôme : écran Photos entièrement flouté avec halos,
+miniatures floues, icônes de navigation vers 48 % de la
+hauteur sans pilule visible, bouton corbeille à droite à la
+même hauteur, barre du bas absente. Cause prouvée dans le
+code : `GlassBackdrop` (MATCH_PARENT x MATCH_PARENT) ajouté à
+`pillBox`, un FrameLayout wrap_content dans la rangée du bas ;
+un enfant MATCH_PARENT dans un parent wrap_content est mesuré
+à la taille disponible maximale, donc pilule, rangée et
+`bottomBar` gonflaient à tout l'écran, le groupe centré
+verticalement plaçait les icônes au milieu, et le backdrop
+redessinait `screensBox` entier avec un flou RenderEffect
+par-dessus la galerie. Correction : classe et redraw supprimés,
+pilule opaque `theme.nav` comme en 0.4.6, halo passé de
+MATCH_PARENT à 322 dp fixes centré. Vérification des autres
+surfaces : le seul `setRenderEffect` restant est le fond de la
+carte de tri Super Delete, dans une carte à taille explicite
+et clippée en coins arrondis (voulu depuis la 0.3.0) ; aucun
+autre redraw de contenu dans le code. Non testé sur l'appareil
+côté développement : netteté et centrage à confirmer sur le
+Pixel, le reste des vagues 0.5.0 inchangé.

@@ -9,6 +9,19 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.5.1 — correction visuelle urgente
+
+La 0.5.0 affichait tout l'écran Photos flouté, icônes de
+navigation au milieu : la couche « verre dépoli » redessinait le
+contenu de la galerie dans une vue MATCH_PARENT placée dans une
+pilule wrap_content, ce qui gonflait la barre de navigation à
+tout l'écran et repeignait la galerie floutée par-dessus.
+Corrigé : mécanisme retiré entièrement, retour à la pilule
+opaque nette centrée en bas de la 0.4.6, halo à largeur fixe,
+aucun redraw de contenu, aucun flou hors fond de carte de tri
+Super Delete (clippé à la carte, voulu). Le reste des cinq
+vagues 0.5.0 est inchangé. À revalider sur le Pixel.
+
 ## Version 0.5.0 — les cinq vagues
 
 1. **Nettoyage intelligent** : similaires visuels par empreintes
@@ -58,15 +71,14 @@ Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 5. **Finition** : la photo grandit depuis sa cellule de galerie et
    y retourne au Retour (position conservée, animations désactivées
    respectées, repli fondu si la cellule est inconnue), pilule de
-   navigation en verre dépoli (flou RenderEffect Android 12+,
-   repli opaque avant), police arrondie Nunito intégrée (SIL OFL
+   navigation en verre dépoli (retiré en 0.5.1, voir ci-dessus :
+   pilule opaque nette), police arrondie Nunito intégrée (SIL OFL
    1.1, licence dans le dépôt).
 
 Tests JVM : 374 vérifications. Aucune de ces nouveautés n'a été
 testée sur l'appareil côté développement : premier scan nettoyage
 et lieux à ~11 000 photos, migration du coffre réel, lecture vidéo
-du coffre, export/import, recadrage vidéo selon codec, fluidité du
-verre dépoli et sensation des transitions restent à valider sur le
+du coffre, export/import, recadrage vidéo selon codec, sensation des transitions restent à valider sur le
 Pixel.
 
 ## Version 0.4.6 — glisser vers le bas pour retourner à la galerie
