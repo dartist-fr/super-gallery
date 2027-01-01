@@ -6,6 +6,7 @@
         <item name="android:windowBackground">#101418</item>
         <item name="android:statusBarColor">#101418</item>
         <item name="android:navigationBarColor">#101418</item>
+        <item name="android:fontFamily">@font/nunito</item>
     </style>
 
     <!-- Visionneuse translucide (0.4.6) : glisser la photo vers le
