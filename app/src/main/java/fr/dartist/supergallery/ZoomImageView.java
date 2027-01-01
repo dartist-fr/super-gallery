@@ -15,11 +15,15 @@ import android.widget.ImageView;
 
 /**
  * Image plein écran avec zoom au pincement, double tap pour zoomer,
- * déplacement au doigt quand zoomée, et balayage horizontal suivi au
- * doigt (0.4.1) : non zoomée, le glissement horizontal est transmis
- * à la visionneuse qui fait glisser la photo et sa voisine ; zoomée,
- * le doigt déplace d'abord dans la photo et le balayage ne prend le
- * relais qu'au bord de l'image, en continuant de pousser.
+ * déplacement au doigt quand zoomée, balayage horizontal suivi au
+ * doigt (0.4.1) et glisser vers le bas pour fermer (0.4.6) : l'axe
+ * dominant verrouille le geste (horizontal = pager, vertical
+ * descendant = fermeture, jamais de diagonale cassée). Zoomée, le
+ * doigt déplace d'abord dans la photo ; pager et fermeture ne
+ * prennent le relais qu'au bord de l'image, en continuant de
+ * pousser (bord horizontal, ou haut de l'image pour fermer).
+ * Coordonnées brutes écran : la vue bouge sous le doigt pendant le
+ * geste, les coordonnées locales fausseraient le suivi.
  */
 public class ZoomImageView extends ImageView {
 
@@ -37,6 +41,15 @@ public class ZoomImageView extends ImageView {
 
         /** Geste interrompu (pincement, annulation système). */
         void onPageCancel();
+
+        /** Déplacement vertical descendant cumulé, en pixels. */
+        void onDismissDrag(float dy);
+
+        /** Relâchement : vélocité verticale en pixels/seconde. */
+        void onDismissRelease(float velocityY);
+
+        /** Fermeture interrompue (pincement, annulation système). */
+        void onDismissCancel();
     }
 
     private final Matrix matrix = new Matrix();
@@ -53,6 +66,9 @@ public class ZoomImageView extends ImageView {
     private float pageDx;
     private float edgeOverscroll;
     private boolean pageDragging;
+    private float dismissDy;
+    private float verticalOverscroll;
+    private boolean dismissDragging;
     private boolean pendingTransform = false;
     private final int touchSlop;
     private VelocityTracker velocityTracker;
@@ -222,14 +238,22 @@ public class ZoomImageView extends ImageView {
         scaleDetector.onTouchEvent(event);
         gestureDetector.onTouchEvent(event);
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
-        velocityTracker.addMovement(event);
+        // Vélocité en coordonnées brutes : la vue suit le doigt, les
+        // coordonnées locales sous-estimeraient la vitesse réelle.
+        MotionEvent raw = MotionEvent.obtain(event);
+        raw.setLocation(event.getRawX(), event.getRawY());
+        velocityTracker.addMovement(raw);
+        raw.recycle();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = event.getX();
-                downY = lastY = event.getY();
+                downX = lastX = event.getRawX();
+                downY = lastY = event.getRawY();
                 pageDx = 0f;
                 edgeOverscroll = 0f;
                 pageDragging = false;
+                dismissDy = 0f;
+                verticalOverscroll = 0f;
+                dismissDragging = false;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 // Pincement : le balayage en cours est annulé proprement,
@@ -238,7 +262,14 @@ public class ZoomImageView extends ImageView {
                     pageDragging = false;
                     if (pageDragListener != null) pageDragListener.onPageCancel();
                 }
+                if (dismissDragging) {
+                    dismissDragging = false;
+                    if (pageDragListener != null) {
+                        pageDragListener.onDismissCancel();
+                    }
+                }
                 edgeOverscroll = 0f;
+                verticalOverscroll = 0f;
                 break;
             case MotionEvent.ACTION_POINTER_UP: {
                 // Recaler l'origine sur le doigt restant : sinon le
@@ -246,10 +277,16 @@ public class ZoomImageView extends ImageView {
                 // balayage de page quand on lève un doigt.
                 int remaining = event.getActionIndex() == 0 ? 1 : 0;
                 if (remaining < event.getPointerCount()) {
-                    downX = lastX = event.getX(remaining);
-                    downY = lastY = event.getY(remaining);
+                    // Coordonnées brutes du doigt restant, via le
+                    // décalage brut/local du premier doigt.
+                    downX = lastX = event.getX(remaining)
+                            + (event.getRawX() - event.getX());
+                    downY = lastY = event.getY(remaining)
+                            + (event.getRawY() - event.getY());
                     pageDx = 0f;
                     edgeOverscroll = 0f;
+                    dismissDy = 0f;
+                    verticalOverscroll = 0f;
                 }
                 break;
             }
@@ -257,16 +294,24 @@ public class ZoomImageView extends ImageView {
                 if (event.getPointerCount() == 1) {
                     handleMove(event);
                 }
-                lastX = event.getX();
-                lastY = event.getY();
+                lastX = event.getRawX();
+                lastY = event.getRawY();
                 break;
             case MotionEvent.ACTION_UP:
-                if (pageDragging) {
+                if (pageDragging || dismissDragging) {
                     velocityTracker.computeCurrentVelocity(1000);
-                    float velocityX = velocityTracker.getXVelocity();
-                    pageDragging = false;
-                    if (pageDragListener != null) {
-                        pageDragListener.onPageRelease(velocityX);
+                    if (pageDragging) {
+                        float velocityX = velocityTracker.getXVelocity();
+                        pageDragging = false;
+                        if (pageDragListener != null) {
+                            pageDragListener.onPageRelease(velocityX);
+                        }
+                    } else {
+                        float velocityY = velocityTracker.getYVelocity();
+                        dismissDragging = false;
+                        if (pageDragListener != null) {
+                            pageDragListener.onDismissRelease(velocityY);
+                        }
                     }
                 }
                 recycleVelocityTracker();
@@ -275,6 +320,12 @@ public class ZoomImageView extends ImageView {
                 if (pageDragging) {
                     pageDragging = false;
                     if (pageDragListener != null) pageDragListener.onPageCancel();
+                }
+                if (dismissDragging) {
+                    dismissDragging = false;
+                    if (pageDragListener != null) {
+                        pageDragListener.onDismissCancel();
+                    }
                 }
                 recycleVelocityTracker();
                 break;
@@ -292,48 +343,76 @@ public class ZoomImageView extends ImageView {
     }
 
     private void handleMove(MotionEvent event) {
-        float stepX = event.getX() - lastX;
-        float stepY = event.getY() - lastY;
+        float stepX = event.getRawX() - lastX;
+        float stepY = event.getRawY() - lastY;
         if (pageDragging) {
             pageDx += stepX;
             if (pageDragListener != null) pageDragListener.onPageDrag(pageDx);
             return;
         }
-        float totalX = event.getX() - downX;
-        float totalY = event.getY() - downY;
-        boolean horizontal = Math.abs(totalX) > touchSlop
-                && Math.abs(totalX) > Math.abs(totalY) * 1.2f;
-        if (!isZoomed()) {
-            if (horizontal) startPageDrag(totalX);
-            return;
-        }
-        // Zoomée : panoramique d'abord. Le balayage ne prend le relais
-        // qu'au bord horizontal de l'image, si on continue de pousser.
-        float drawnW = drawnWidth();
-        if (drawnW <= getWidth()) {
-            // Image zoomée mais plus étroite que l'écran : rien à
-            // déplacer horizontalement, le glissement change de page.
-            translateY += stepY;
-            applyMatrix();
-            if (horizontal) startPageDrag(totalX);
-            return;
-        }
-        float minTranslateX = getWidth() - drawnW;
-        boolean atLeftEdge = translateX >= -0.5f && stepX > 0;
-        boolean atRightEdge = translateX <= minTranslateX + 0.5f && stepX < 0;
-        if (atLeftEdge || atRightEdge) {
-            edgeOverscroll += stepX;
-            translateY += stepY;
-            applyMatrix();
-            if (Math.abs(edgeOverscroll) > touchSlop
-                    && Math.abs(edgeOverscroll) > Math.abs(totalY) * 1.2f) {
-                startPageDrag(edgeOverscroll);
+        if (dismissDragging) {
+            dismissDy += stepY;
+            if (pageDragListener != null) {
+                pageDragListener.onDismissDrag(dismissDy);
             }
+            return;
+        }
+        float totalX = event.getRawX() - downX;
+        float totalY = event.getRawY() - downY;
+        if (!isZoomed()) {
+            // Axe dominant verrouillé : horizontal = pager, vertical
+            // descendant = fermeture, diagonale = rien pour l'instant.
+            int axis = DismissLogic.axisFor(totalX, totalY, touchSlop);
+            if (axis == DismissLogic.AXIS_HORIZONTAL) {
+                startPageDrag(totalX);
+            } else if (axis == DismissLogic.AXIS_VERTICAL) {
+                startDismissDrag(totalY);
+            }
+            return;
+        }
+        // Zoomée : panoramique d'abord. Chaque axe accumule un
+        // dépassement quand son bord est atteint (ou quand l'image
+        // tient dans l'écran sur cet axe : rien à déplacer) ; le
+        // geste correspondant démarre quand le dépassement franchit
+        // le seuil sans être dominé par l'autre axe.
+        float drawnW = drawnWidth();
+        float drawnH = drawnHeight();
+        boolean canPanX = drawnW > getWidth();
+        boolean canPanY = drawnH > getHeight();
+        if (!canPanX) {
+            edgeOverscroll += stepX;
         } else {
-            edgeOverscroll = 0f;
-            translateX += stepX;
+            float minTranslateX = getWidth() - drawnW;
+            boolean atLeftEdge = translateX >= -0.5f && stepX > 0;
+            boolean atRightEdge = translateX <= minTranslateX + 0.5f
+                    && stepX < 0;
+            if (atLeftEdge || atRightEdge) {
+                edgeOverscroll += stepX;
+            } else {
+                edgeOverscroll = 0f;
+                translateX += stepX;
+            }
+        }
+        if (!canPanY) {
+            // Image zoomée mais moins haute que l'écran : glisser
+            // vers le bas ferme, vers le haut annule le dépassement.
+            verticalOverscroll = Math.max(0f, verticalOverscroll + stepY);
+        } else if (DismissLogic.canDismissFromZoom(drawnH, getHeight(),
+                translateY) && stepY > 0) {
+            // Haut de l'image atteint : continuer vers le bas pousse
+            // vers la fermeture au lieu de déplacer dans la photo.
+            verticalOverscroll += stepY;
+        } else {
+            if (stepY < 0) verticalOverscroll = 0f;
             translateY += stepY;
-            applyMatrix();
+        }
+        applyMatrix();
+        if (DismissLogic.overscrollReady(verticalOverscroll,
+                edgeOverscroll, touchSlop)) {
+            startDismissDrag(verticalOverscroll);
+        } else if (DismissLogic.overscrollReady(Math.abs(edgeOverscroll),
+                verticalOverscroll, touchSlop)) {
+            startPageDrag(edgeOverscroll);
         }
     }
 
@@ -348,6 +427,17 @@ public class ZoomImageView extends ImageView {
         if (pageDragListener != null) pageDragListener.onPageDrag(pageDx);
     }
 
+    private void startDismissDrag(float rawDy) {
+        dismissDragging = true;
+        dismissDy = rawDy - touchSlop;
+        if (getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (pageDragListener != null) {
+            pageDragListener.onDismissDrag(dismissDy);
+        }
+    }
+
     private float drawnWidth() {
         if (bitmap == null || getWidth() == 0 || getHeight() == 0) return 0f;
         float baseScale = Math.min(
@@ -355,4 +445,13 @@ public class ZoomImageView extends ImageView {
                 (float) getHeight() / bitmap.getHeight());
         return bitmap.getWidth() * baseScale * userScale;
     }
+
+    private float drawnHeight() {
+        if (bitmap == null || getWidth() == 0 || getHeight() == 0) return 0f;
+        float baseScale = Math.min(
+                (float) getWidth() / bitmap.getWidth(),
+                (float) getHeight() / bitmap.getHeight());
+        return bitmap.getHeight() * baseScale * userScale;
+    }
+
 }

@@ -50,7 +50,10 @@ import java.util.Locale;
  * doux ou retour élastique selon distance/vélocité (PagerLogic).
  * Seules la courante et la voisine existent comme vues ; les voisines
  * ±1 sont préchargées échantillonnées écran, jamais redécodées pendant
- * le geste.
+ * le geste. Glisser vers le bas (0.4.6) : la photo ou la vidéo suit
+ * le doigt, le fond noir s'éclaircit sur la galerie derrière (fenêtre
+ * translucide), relâcher au-delà du seuil ou lancer vers le bas ferme
+ * vers la galerie à la position conservée, sinon retour élastique.
  */
 public class ViewerActivity extends Activity {
 
@@ -110,6 +113,15 @@ public class ViewerActivity extends Activity {
     private float videoDownY;
     private float videoPageDx;
     private boolean videoPageDragging = false;
+    private float videoDismissDy;
+    private boolean videoDismissDragging = false;
+    // Glisser vers le bas pour fermer (0.4.6).
+    private float dismissOffset = 0f;
+    private boolean dismissDragging = false;
+    private boolean dismissAnimating = false;
+    private ValueAnimator dismissAnimator;
+    private boolean wasVideoPlayingBeforeDismiss = false;
+    private boolean dismissFinishing = false;
     private long videoDownAt;
     private VelocityTracker videoVelocityTracker;
 
@@ -139,6 +151,18 @@ public class ViewerActivity extends Activity {
 
                 @Override public void onPageCancel() {
                     handlePageCancel();
+                }
+
+                @Override public void onDismissDrag(float dy) {
+                    handleDismissDrag(dy);
+                }
+
+                @Override public void onDismissRelease(float velocityY) {
+                    handleDismissRelease(velocityY);
+                }
+
+                @Override public void onDismissCancel() {
+                    handleDismissCancel();
                 }
             };
 
@@ -425,6 +449,17 @@ public class ViewerActivity extends Activity {
         }
         pageAnimating = false;
         pageDragging = false;
+        if (dismissAnimator != null) {
+            dismissAnimator.removeAllListeners();
+            dismissAnimator.removeAllUpdateListeners();
+            dismissAnimator.cancel();
+            dismissAnimator = null;
+        }
+        dismissAnimating = false;
+        dismissDragging = false;
+        dismissOffset = 0f;
+        wasVideoPlayingBeforeDismiss = false;
+        resetDismissVisuals();
         neighborPage = null;
         neighborDirection = 0;
         pageOffset = 0f;
@@ -656,6 +691,138 @@ public class ViewerActivity extends Activity {
         startSettle(false);
     }
 
+    // ---- Glisser vers le bas pour fermer (0.4.6) -------------------------
+
+    private int pageHeight() {
+        int height = content != null ? content.getHeight() : 0;
+        return height > 0 ? height : displayHeight();
+    }
+
+    private void handleDismissDrag(float dy) {
+        if (pageAnimating || dismissAnimating || pageDragging
+                || currentPage == null) return;
+        if (!dismissDragging) {
+            dismissDragging = true;
+            wasVideoPlayingBeforeDismiss = videoPlaying;
+            freezeVideoPoster();
+            if (videoPlaying && videoView != null) {
+                saveVideoPosition();
+                safePause();
+                updatePlayIcon();
+            }
+        }
+        dismissOffset = DismissLogic.visualOffset(dy);
+        applyDismissOffset();
+    }
+
+    /** Photo descend, fond noir s'éclaircit, léger rétrécissement. */
+    private void applyDismissOffset() {
+        int height = pageHeight();
+        float alpha = DismissLogic.backgroundAlpha(dismissOffset, height);
+        float scale = DismissLogic.scaleFor(dismissOffset, height);
+        if (content != null) {
+            content.setTranslationY(dismissOffset);
+            content.setScaleX(scale);
+            content.setScaleY(scale);
+        }
+        if (root != null) {
+            root.setBackgroundColor(
+                    Color.argb(Math.round(alpha * 255f), 0, 0, 0));
+        }
+        // L'interface s'efface avec le fond, sans changer sa
+        // visibilité : un retour élastique la retrouve telle quelle.
+        if (header != null) header.setAlpha(alpha);
+        if (filmstripScroll != null) filmstripScroll.setAlpha(alpha);
+        if (actionBar != null) actionBar.setAlpha(alpha);
+    }
+
+    private void resetDismissVisuals() {
+        if (content != null) {
+            content.setTranslationY(0f);
+            content.setScaleX(1f);
+            content.setScaleY(1f);
+        }
+        if (root != null) root.setBackgroundColor(Color.BLACK);
+        if (header != null) header.setAlpha(1f);
+        if (filmstripScroll != null) filmstripScroll.setAlpha(1f);
+        if (actionBar != null) actionBar.setAlpha(1f);
+    }
+
+    private void handleDismissRelease(float velocityY) {
+        if (!dismissDragging || dismissAnimating) return;
+        dismissDragging = false;
+        float threshold = DismissLogic.thresholdPx(pageHeight(), dp(120));
+        boolean dismiss = DismissLogic.shouldDismiss(dismissOffset,
+                velocityY, threshold);
+        startDismissSettle(dismiss);
+    }
+
+    private void handleDismissCancel() {
+        if (!dismissDragging || dismissAnimating) return;
+        dismissDragging = false;
+        startDismissSettle(false);
+    }
+
+    private void startDismissSettle(boolean dismiss) {
+        int height = pageHeight();
+        float target = dismiss ? height : 0f;
+        long duration = DismissLogic.settleDuration(dismissOffset, target,
+                height, animationsEnabled());
+        if (duration == 0) {
+            dismissOffset = target;
+            applyDismissOffset();
+            finishDismissSettle(dismiss);
+            return;
+        }
+        dismissAnimating = true;
+        final ValueAnimator animator =
+                ValueAnimator.ofFloat(dismissOffset, target);
+        dismissAnimator = animator;
+        animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator(1.5f));
+        animator.addUpdateListener(animation -> {
+            dismissOffset = (float) animation.getAnimatedValue();
+            applyDismissOffset();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (dismissAnimator != animator || !dismissAnimating) return;
+                dismissAnimator = null;
+                dismissAnimating = false;
+                finishDismissSettle(dismiss);
+            }
+        });
+        animator.start();
+    }
+
+    private void finishDismissSettle(boolean dismiss) {
+        if (dismiss) {
+            // Comme Retour : position vidéo sauvée, lecture en pause,
+            // galerie retrouvée à l'endroit conservé (0.4.5). Aucune
+            // transition système par-dessus l'animation du geste.
+            saveVideoPosition();
+            safePause();
+            dismissFinishing = true;
+            finish();
+            return;
+        }
+        dismissOffset = 0f;
+        resetDismissVisuals();
+        unfreezeVideoPoster();
+        if (wasVideoPlayingBeforeDismiss && videoView != null
+                && current() != null && current().isVideo) {
+            try {
+                videoView.start();
+                videoPlaying = true;
+            } catch (Exception e) {
+                videoPlaying = false;
+            }
+            updatePlayIcon();
+        }
+        wasVideoPlayingBeforeDismiss = false;
+    }
+
     private void startSettle(boolean settle) {
         int width = pageWidth();
         float target = PagerLogic.settleTarget(pageOffset, width, dp(16),
@@ -746,7 +913,8 @@ public class ViewerActivity extends Activity {
 
     /** Aller à un index : pager animé si voisin, fondu-glissement sinon. */
     private void goToIndex(int index) {
-        if (pageAnimating || pageDragging) return;
+        if (pageAnimating || pageDragging
+                || dismissAnimating || dismissDragging) return;
         if (index < 0 || index >= MediaHolder.items.size()
                 || index == MediaHolder.index) return;
         int direction = index > MediaHolder.index ? 1 : -1;
@@ -1084,35 +1252,65 @@ public class ViewerActivity extends Activity {
 
     /**
      * Toucher sur la vidéo : tap = interface, glissement horizontal =
-     * pager comme pour une photo. Les contrôles (lecture, curseur)
-     * consomment leurs propres touchers et ne déclenchent pas de page.
+     * pager, glisser vers le bas = fermer, comme pour une photo. Les
+     * contrôles (lecture, curseur) consomment leurs propres touchers
+     * et ne déclenchent ni page ni fermeture.
      */
     private boolean onVideoTouch(View view, MotionEvent event) {
         if (videoVelocityTracker == null) {
             videoVelocityTracker = VelocityTracker.obtain();
         }
-        videoVelocityTracker.addMovement(event);
+        // Coordonnées brutes écran : la vue descend sous le doigt
+        // pendant la fermeture, le local fausserait le suivi.
+        MotionEvent raw = MotionEvent.obtain(event);
+        raw.setLocation(event.getRawX(), event.getRawY());
+        videoVelocityTracker.addMovement(raw);
+        raw.recycle();
         int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                videoDownX = event.getX();
-                videoDownY = event.getY();
+                videoDownX = event.getRawX();
+                videoDownY = event.getRawY();
                 videoDownAt = event.getEventTime();
                 videoPageDx = 0f;
                 videoPageDragging = false;
+                videoDismissDy = 0f;
+                videoDismissDragging = false;
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Deuxième doigt : geste en cours annulé proprement.
+                if (videoPageDragging) {
+                    handlePageCancel();
+                    videoPageDragging = false;
+                }
+                if (videoDismissDragging) {
+                    handleDismissCancel();
+                    videoDismissDragging = false;
+                }
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                float totalX = event.getX() - videoDownX;
-                float totalY = event.getY() - videoDownY;
-                if (!videoPageDragging
-                        && Math.abs(totalX) > slop
-                        && Math.abs(totalX) > Math.abs(totalY) * 1.2f) {
-                    videoPageDragging = true;
+                float totalX = event.getRawX() - videoDownX;
+                float totalY = event.getRawY() - videoDownY;
+                if (videoPageDragging) {
                     videoPageDx = totalX - Math.signum(totalX) * slop;
                     handlePageDrag(videoPageDx);
-                } else if (videoPageDragging) {
-                    videoPageDx = totalX - Math.signum(totalX) * slop;
-                    handlePageDrag(videoPageDx);
+                } else if (videoDismissDragging) {
+                    videoDismissDy = totalY - slop;
+                    handleDismissDrag(videoDismissDy);
+                } else {
+                    // Axe dominant verrouillé, comme pour une photo.
+                    // Les contrôles (lecture, curseur) consomment
+                    // leurs touchers et n'arrivent jamais ici.
+                    int axis = DismissLogic.axisFor(totalX, totalY, slop);
+                    if (axis == DismissLogic.AXIS_HORIZONTAL) {
+                        videoPageDragging = true;
+                        videoPageDx = totalX - Math.signum(totalX) * slop;
+                        handlePageDrag(videoPageDx);
+                    } else if (axis == DismissLogic.AXIS_VERTICAL) {
+                        videoDismissDragging = true;
+                        videoDismissDy = totalY - slop;
+                        handleDismissDrag(videoDismissDy);
+                    }
                 }
                 return true;
             }
@@ -1121,9 +1319,13 @@ public class ViewerActivity extends Activity {
                     videoVelocityTracker.computeCurrentVelocity(1000);
                     handlePageRelease(videoVelocityTracker.getXVelocity());
                     videoPageDragging = false;
+                } else if (videoDismissDragging) {
+                    videoVelocityTracker.computeCurrentVelocity(1000);
+                    handleDismissRelease(videoVelocityTracker.getYVelocity());
+                    videoDismissDragging = false;
                 } else if (event.getEventTime() - videoDownAt < 300
-                        && Math.abs(event.getX() - videoDownX) <= slop
-                        && Math.abs(event.getY() - videoDownY) <= slop) {
+                        && Math.abs(event.getRawX() - videoDownX) <= slop
+                        && Math.abs(event.getRawY() - videoDownY) <= slop) {
                     setUiVisible(!uiVisible);
                 }
                 recycleVideoVelocityTracker();
@@ -1132,6 +1334,10 @@ public class ViewerActivity extends Activity {
                 if (videoPageDragging) {
                     handlePageCancel();
                     videoPageDragging = false;
+                }
+                if (videoDismissDragging) {
+                    handleDismissCancel();
+                    videoDismissDragging = false;
                 }
                 recycleVideoVelocityTracker();
                 return true;
@@ -2068,6 +2274,17 @@ public class ViewerActivity extends Activity {
         }
         pageAnimating = false;
         pageDragging = false;
+        if (dismissAnimator != null) {
+            dismissAnimator.removeAllListeners();
+            dismissAnimator.removeAllUpdateListeners();
+            dismissAnimator.cancel();
+            dismissAnimator = null;
+        }
+        dismissAnimating = false;
+        dismissDragging = false;
+        dismissOffset = 0f;
+        wasVideoPlayingBeforeDismiss = false;
+        resetDismissVisuals();
         unfreezeVideoPoster();
         removeNeighborPage();
         pageOffset = 0f;
@@ -2088,6 +2305,12 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (dismissAnimator != null) {
+            dismissAnimator.removeAllListeners();
+            dismissAnimator.removeAllUpdateListeners();
+            dismissAnimator.cancel();
+            dismissAnimator = null;
+        }
         if (pageAnimator != null) {
             pageAnimator.removeAllListeners();
             pageAnimator.removeAllUpdateListeners();
@@ -2102,7 +2325,11 @@ public class ViewerActivity extends Activity {
     @Override
     public void finish() {
         super.finish();
-        if (animationsEnabled()) {
+        if (dismissFinishing) {
+            // Le geste a déjà animé la sortie : pas de fondu système
+            // par-dessus, la galerie est déjà visible derrière.
+            overridePendingTransition(0, 0);
+        } else if (animationsEnabled()) {
             overridePendingTransition(android.R.anim.fade_in,
                     android.R.anim.fade_out);
         }

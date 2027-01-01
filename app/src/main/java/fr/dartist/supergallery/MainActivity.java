@@ -3301,24 +3301,22 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.4.5", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.4.6", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.4.5")
-                .setMessage("• L'endroit où vous étiez est conservé "
-                        + "après chaque action, partout : Photos, "
-                        + "Albums, Recherche, Favoris, Corbeille, "
-                        + "Coffre, Réglages, Super Delete, "
-                        + "visionneuse et éditeurs.\n"
-                        + "• Si l'élément visé disparaît "
-                        + "(suppression, retrait de favori), le "
-                        + "voisin prend sa place : plus de retour "
-                        + "en haut.\n"
-                        + "• Retour de la visionneuse ou de "
-                        + "l'éditeur, changement d'onglet et "
-                        + "rotation gardent aussi la position.\n"
+                .setTitle("Nouveautés 0.4.6")
+                .setMessage("• Sur une photo ou une vidéo, "
+                        + "glissez vers le bas pour retourner à "
+                        + "la galerie : elle suit votre doigt, le "
+                        + "fond s'éclaircit, et vous retrouvez "
+                        + "l'endroit où vous étiez.\n"
+                        + "• Relâchez trop tôt et elle revient "
+                        + "en place en douceur. Zoomée, déplacez "
+                        + "d'abord dans la photo : la fermeture "
+                        + "prend le relais quand le haut de "
+                        + "l'image est atteint.\n"
                         + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
