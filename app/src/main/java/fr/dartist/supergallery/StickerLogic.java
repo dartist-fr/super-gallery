@@ -34,6 +34,41 @@ public final class StickerLogic {
     }
 
     /**
+     * Détail d'erreur lisible et journalisable (0.6.2) : classe,
+     * code numérique quand l'API en fournit un (ApiException
+     * statusCode, MlKitException errorCode), message tronqué.
+     * Jamais de nom de photo ni d'URI : l'appelant ne passe que
+     * l'erreur de l'API.
+     */
+    public static String errorDetail(String className, Integer code,
+                                     String message) {
+        StringBuilder out = new StringBuilder();
+        out.append(className == null || className.isEmpty()
+                ? "Erreur inconnue" : className);
+        if (code != null) out.append(" (code ").append(code).append(')');
+        if (message != null && !message.trim().isEmpty()) {
+            String clean = message.trim();
+            if (clean.length() > 160) clean = clean.substring(0, 160) + "…";
+            out.append(" : ").append(clean);
+        }
+        return out.toString();
+    }
+
+    /** Nom lisible d'un état ModuleInstall (valeurs officielles). */
+    public static String installStateName(int state) {
+        switch (state) {
+            case 1: return "STATE_PENDING";
+            case 2: return "STATE_DOWNLOADING";
+            case 3: return "STATE_DOWNLOAD_PAUSED";
+            case 4: return "STATE_INSTALLING";
+            case 5: return "STATE_COMPLETED";
+            case 6: return "STATE_FAILED";
+            case 7: return "STATE_CANCELED";
+            default: return "STATE_" + state;
+        }
+    }
+
+    /**
      * Alpha 0..255 depuis la confiance 0..1 : seuil doux entre 0,35 et
      * 0,65 pour un bord antialiasé plutôt qu'un escalier.
      */

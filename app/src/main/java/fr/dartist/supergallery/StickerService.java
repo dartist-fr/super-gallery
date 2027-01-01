@@ -16,6 +16,9 @@ import com.google.android.gms.common.moduleinstall.ModuleInstall;
 import com.google.android.gms.common.moduleinstall.ModuleInstallClient;
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest;
 import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate;
+import com.google.android.gms.common.api.ApiException;
+import com.google.mlkit.common.MlKit;
+import com.google.mlkit.common.MlKitException;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.segmentation.subject.Subject;
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation;
@@ -62,6 +65,7 @@ public class StickerService extends Service {
     public static final String KEY_FILE = "file";
     public static final String KEY_WIDTH = "width";
     public static final String KEY_HEIGHT = "height";
+    public static final String KEY_DETAIL = "detail";
 
     private static final int MAX_SUBJECTS = 8;
 
@@ -90,6 +94,19 @@ public class StickerService extends Service {
     public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
+        // 0.6.2, cause prouvée du « Détourage indisponible » 0.6.1 :
+        // MlKitInitProvider n'est déclaré sans android:process, il ne
+        // tourne donc que dans le processus principal. Dans :sticker,
+        // SubjectSegmentation.getClient() levait « MlKitContext has
+        // not been initialized ». Initialisation manuelle publique,
+        // idempotente, dans ce processus.
+        try {
+            MlKit.initialize(this);
+        } catch (Throwable error) {
+            CrashLog.record(this, "sticker",
+                    "initialisation ML Kit impossible",
+                    detailOf(error));
+        }
         CrashLog.setScreen("sticker (processus détourage)");
     }
 
@@ -137,21 +154,33 @@ public class StickerService extends Service {
     private void fail(String title, String message, boolean retry,
                       Throwable cause) {
         busy = false;
+        String detail = cause != null ? detailOf(cause) : null;
         if (cause != null) {
             CrashLog.record(this, "sticker",
-                    "erreur de détourage rattrapée",
-                    cause.getClass().getSimpleName()
-                            + (cause.getMessage() != null
-                            ? " : " + cause.getMessage() : ""));
+                    "erreur de détourage rattrapée", detail);
         }
         Bundle data = new Bundle();
         data.putString(KEY_TITLE, title);
         data.putString(KEY_TEXT, message);
         data.putBoolean(KEY_RETRY, retry);
+        if (detail != null) data.putString(KEY_DETAIL, detail);
         send(MSG_ERROR, data);
     }
 
     // ---- Détourage -------------------------------------------------------------
+
+    /** Code d'erreur exact de l'API, pour journal et encadré. */
+    static String detailOf(Throwable error) {
+        Integer code = null;
+        if (error instanceof ApiException) {
+            code = ((ApiException) error).getStatusCode();
+        } else if (error instanceof MlKitException) {
+            code = ((MlKitException) error).getErrorCode();
+        }
+        return StickerLogic.errorDetail(
+                error.getClass().getSimpleName(), code,
+                error.getMessage());
+    }
 
     private void startSegmentation(String uri) {
         if (busy) return;
@@ -211,6 +240,7 @@ public class StickerService extends Service {
 
     private SubjectSegmenter segmenter() {
         if (segmenter == null) {
+            MlKit.initialize(this);
             SubjectSegmenterOptions.SubjectResultOptions subjectOptions =
                     new SubjectSegmenterOptions.SubjectResultOptions.Builder()
                             .enableConfidenceMask()
@@ -299,7 +329,11 @@ public class StickerService extends Service {
                             "Le modèle de détourage n'a pas pu être "
                                     + "téléchargé. Vérifiez la connexion, "
                                     + "puis réessayez : il ne se télécharge "
-                                    + "qu'une fois.", true, null);
+                                    + "qu'une fois.", true,
+                            new IllegalStateException(
+                                    "ModuleInstall "
+                                            + StickerLogic.installStateName(
+                                                    state)));
                 }
             } catch (Throwable error) {
                 fail("Modèle non téléchargé",

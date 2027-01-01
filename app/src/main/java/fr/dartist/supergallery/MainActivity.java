@@ -3681,13 +3681,21 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.1", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.2", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.1")
-                .setMessage("• Correction du crash de détourage : le "
+                .setTitle("Nouveautés 0.6.2")
+                .setMessage("• Sticker réparé : le détourage démarre "
+                        + "maintenant correctement dans son "
+                        + "processus isolé. Si un détourage échoue, "
+                        + "le code d'erreur exact s'affiche en "
+                        + "petit dans l'encadré et part au "
+                        + "journal. Titre et bouton fermer de "
+                        + "l'écran sticker replacés sous la barre "
+                        + "de statut.\n"
+                        + "• Correction du crash de détourage : le "
                         + "modèle tourne maintenant dans un processus "
                         + "isolé, s'il s'arrête sur une photo Pixelle "
                         + "reste ouverte et propose de réessayer. Le "

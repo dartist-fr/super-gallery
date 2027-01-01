@@ -71,6 +71,11 @@ public class StickerActivity extends Activity {
     private HorizontalScrollView selectorScroll;
     private LinearLayout selectorRow;
     private LinearLayout buttonsRow;
+    private LinearLayout header;
+    private FrameLayout.LayoutParams headerParams;
+    private FrameLayout.LayoutParams buttonsParams;
+    private int topInset = 0;
+    private int bottomInset = 0;
     private TextView saveButton;
     private TextView shareButton;
 
@@ -140,6 +145,18 @@ public class StickerActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        // Insets système (0.6.2) : sans eux, le titre « Sticker » et
+        // le bouton fermer passaient sous l'heure et les icônes de
+        // la barre de statut (capture du 2027-01-01).
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            topInset = insets.getSystemWindowInsetTop();
+            bottomInset = insets.getSystemWindowInsetBottom();
+            layoutChrome();
+            return insets;
+        });
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
 
         backgroundView = new ImageView(this);
         backgroundView.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -164,7 +181,7 @@ public class StickerActivity extends Activity {
         root.addView(stickerView, stickerParams);
 
         // En-tête : titre + fermer.
-        LinearLayout header = row();
+        header = row();
         header.setPadding(dp(18), dp(14), dp(10), dp(8));
         TextView title = text("Sticker", 21, Color.WHITE, true);
         title.setLayoutParams(weight(1f));
@@ -179,7 +196,7 @@ public class StickerActivity extends Activity {
         closeBox.setContentDescription("Fermer");
         closeBox.setOnClickListener(v -> finish());
         header.addView(closeBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
+        headerParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
         headerParams.gravity = Gravity.TOP;
@@ -227,7 +244,7 @@ public class StickerActivity extends Activity {
         shareParams.setMargins(dp(10), 0, dp(10), 0);
         buttonsRow.addView(shareButton, shareParams);
         buttonsRow.addView(closeButton, weight(1f));
-        FrameLayout.LayoutParams buttonsParams = new FrameLayout.LayoutParams(
+        buttonsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
         buttonsParams.gravity = Gravity.BOTTOM;
@@ -262,6 +279,20 @@ public class StickerActivity extends Activity {
         root.addView(progressCard, progressParams);
 
         setContentView(root);
+        layoutChrome();
+    }
+
+    /** En-tête sous la barre de statut, boutons au-dessus de la
+     *  barre de navigation (insets système, 0.6.2). */
+    private void layoutChrome() {
+        if (headerParams != null) {
+            headerParams.setMargins(0, topInset, 0, 0);
+        }
+        if (buttonsParams != null) {
+            buttonsParams.setMargins(0, 0, 0, dp(28) + bottomInset);
+        }
+        if (header != null) header.requestLayout();
+        if (buttonsRow != null) buttonsRow.requestLayout();
     }
 
     private TextView pillButton(String label, int background, int color,
@@ -421,7 +452,10 @@ public class StickerActivity extends Activity {
                                         "Le détourage a échoué.")
                                         : "Le détourage a échoué.",
                                 data != null && data.getBoolean(
-                                        StickerService.KEY_RETRY, true));
+                                        StickerService.KEY_RETRY, true),
+                                data != null ? data.getString(
+                                        StickerService.KEY_DETAIL)
+                                        : null);
                     }
                 } catch (Throwable error) {
                     awaitingResult = false;
@@ -881,7 +915,16 @@ public class StickerActivity extends Activity {
     // ---- Erreurs -----------------------------------------------------------------
 
     private void showError(String title, String message, boolean retry) {
+        showError(title, message, retry, null);
+    }
+
+    private void showError(String title, String message, boolean retry,
+                           String detail) {
         hideProgress();
+        if (detail != null && !detail.isEmpty()) {
+            // Code exact en petit, lisible sur capture (0.6.2).
+            message = message + "\n\nDétail technique : " + detail;
+        }
         NiceDialog.Builder builder = new NiceDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
