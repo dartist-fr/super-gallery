@@ -14,6 +14,13 @@ import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 import fr.dartist.supergallery.ScrollLogic;
 import fr.dartist.supergallery.DismissLogic;
+import fr.dartist.supergallery.SmartCleanLogic;
+import fr.dartist.supergallery.VaultCryptoLogic;
+import fr.dartist.supergallery.MemoriesLogic;
+import fr.dartist.supergallery.CollageLogic;
+import fr.dartist.supergallery.BrushMaskLogic;
+import fr.dartist.supergallery.TransitionLogic;
+import fr.dartist.supergallery.VideoCropLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -38,7 +45,8 @@ import java.util.Set;
  *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/ScrollLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/DismissLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/DismissLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/SmartCleanLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -819,6 +827,176 @@ public class MediaLogicTest {
                 "ancre disparue : même rangée");
         check(ScrollLogic.restoreRowForItem(10, 3, 4, 0) == -1,
                 "aucune rangée : aucun index");
+
+
+        // ---- 0.5.0 vague 1 : nettoyage intelligent -------------------------
+        int[] checker = new int[64 * 64];
+        int[] uniform = new int[64 * 64];
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                checker[y * 64 + x] = ((x / 4 + y / 4) % 2 == 0) ? 230 : 25;
+                uniform[y * 64 + x] = 128;
+            }
+        }
+        check(SmartCleanLogic.laplacianVariance(checker, 64, 64)
+                > SmartCleanLogic.laplacianVariance(uniform, 64, 64),
+                "netteté : damier plus net qu'un fond uni");
+        check(SmartCleanLogic.blurVerdict(
+                SmartCleanLogic.analyzeGray(uniform, 64, 64))
+                == SmartCleanLogic.BlurVerdict.INDETERMINATE_LOW_TEXTURE,
+                "fond uni indéterminé, jamais flou");
+        SmartCleanLogic.Candidate simA = new SmartCleanLogic.Candidate(
+                "content://a", 3000, 4000, 3000, 1000, 0L, 0L, 500,
+                SmartCleanLogic.BlurVerdict.SHARP, false);
+        SmartCleanLogic.Candidate simB = new SmartCleanLogic.Candidate(
+                "content://b", 2000, 2000, 1500, 2000, 3L, 7L, 400,
+                SmartCleanLogic.BlurVerdict.SHARP, false);
+        SmartCleanLogic.Candidate simFav = new SmartCleanLogic.Candidate(
+                "content://c", 1000, 1000, 750, 3000, 1L, 1L, 100,
+                SmartCleanLogic.BlurVerdict.SHARP, true);
+        SmartCleanLogic.Candidate different = new SmartCleanLogic.Candidate(
+                "content://d", 2000, 4000, 3000, 4000, -1L, -1L, 500,
+                SmartCleanLogic.BlurVerdict.SHARP, false);
+        check(SmartCleanLogic.areSimilar(simA, simB), "similaires visuels proches");
+        check(!SmartCleanLogic.areSimilar(simA, different),
+                "empreintes opposées non similaires");
+        java.util.List<SmartCleanLogic.SimilarGroup> simGroups =
+                SmartCleanLogic.groupSimilar(java.util.Arrays.asList(
+                        simA, simB, simFav, different));
+        check(simGroups.size() == 1 && simGroups.get(0).members.size() == 3,
+                "groupe de similaires de 3");
+        check(SmartCleanLogic.bestOf(simGroups.get(0).members) == simFav,
+                "le favori est toujours la copie gardée");
+        check(SmartCleanLogic.parseCacheLine(
+                SmartCleanLogic.encodeCacheLine(simA)) != null,
+                "cache nettoyage aller-retour");
+
+        // ---- 0.5.0 vague 2 : coffre chiffré --------------------------------
+        try {
+            javax.crypto.SecretKey dek = VaultCryptoLogic.dekFromBytes(
+                    VaultCryptoLogic.generateDek());
+            byte[] plain = "photo secrète du coffre".getBytes("UTF-8");
+            java.io.ByteArrayOutputStream encrypted =
+                    new java.io.ByteArrayOutputStream();
+            VaultCryptoLogic.StreamResult encResult = VaultCryptoLogic.encryptStream(
+                    new java.io.ByteArrayInputStream(plain), encrypted, dek,
+                    plain.length);
+            java.io.ByteArrayOutputStream decrypted =
+                    new java.io.ByteArrayOutputStream();
+            VaultCryptoLogic.StreamResult decResult = VaultCryptoLogic.decryptStream(
+                    new java.io.ByteArrayInputStream(encrypted.toByteArray()),
+                    decrypted, dek, VaultCryptoLogic.MAGIC_VAULT_FILE);
+            check(java.util.Arrays.equals(plain, decrypted.toByteArray()),
+                    "coffre : chiffrement aller-retour");
+            check(encResult.plainSha256Hex.equals(decResult.plainSha256Hex),
+                    "coffre : empreinte du clair stable");
+            byte[] blob = VaultCryptoLogic.encryptSmallBlob(dek, "index-v2", plain);
+            check(java.util.Arrays.equals(plain,
+                    VaultCryptoLogic.decryptSmallBlob(dek, "index-v2", blob)),
+                    "coffre : index chiffré aller-retour");
+            boolean tamperRejected = false;
+            byte[] tampered = encrypted.toByteArray();
+            tampered[tampered.length - 20] ^= 1;
+            try {
+                VaultCryptoLogic.decryptStream(
+                        new java.io.ByteArrayInputStream(tampered),
+                        new java.io.ByteArrayOutputStream(), dek,
+                        VaultCryptoLogic.MAGIC_VAULT_FILE);
+            } catch (Exception e) {
+                tamperRejected = true;
+            }
+            check(tamperRejected, "coffre : altération détectée (GCM)");
+            java.util.List<Integer> pattern = VaultCryptoLogic.normalizePattern(
+                    java.util.Arrays.asList(0, 2, 8, 6));
+            check(pattern != null && pattern.size() >= 4
+                    && VaultCryptoLogic.isValidPattern(pattern),
+                    "schéma : points intermédiaires insérés");
+            byte[] salt = VaultCryptoLogic.randomBytes(16);
+            String patternHash = VaultCryptoLogic.hashPattern(pattern, salt);
+            check(patternHash != null && VaultCryptoLogic.verifyPattern(pattern,
+                    VaultCryptoLogic.toHex(salt), patternHash),
+                    "schéma : hash salé vérifiable");
+            VaultCryptoLogic.ExportPreamble preamble =
+                    VaultCryptoLogic.parseExportPreamble(
+                            VaultCryptoLogic.encodeExportPreamble(
+                                    VaultCryptoLogic.EXPORT_ITERATIONS, salt));
+            check(preamble.iterations == VaultCryptoLogic.EXPORT_ITERATIONS,
+                    "export coffre : préambule aller-retour");
+            check(VaultCryptoLogic.isSafeExportEntryName("files/abc.jpg")
+                    && !VaultCryptoLogic.isSafeExportEntryName("../abc.jpg"),
+                    "export coffre : anti zip-slip");
+        } catch (Exception e) {
+            throw new AssertionError("coffre : " + e);
+        }
+
+        // ---- 0.5.0 vague 3 : souvenirs et lieux ----------------------------
+        long souvenirNow = at("now.jpg", 2027, Calendar.JANUARY, 1, 12, 1, false)
+                .dateMillis;
+        MediaItem souvenir = at("souvenir.jpg", 2026, Calendar.JANUARY, 1, 12,
+                1, false);
+        MediaItem recent = at("recent.jpg", 2026, Calendar.DECEMBER, 30, 12,
+                1, false);
+        java.util.List<MemoriesLogic.MemoryGroup> memories =
+                MemoriesLogic.memories(java.util.Arrays.asList(souvenir, recent),
+                        souvenirNow);
+        check(memories.size() == 1 && memories.get(0).yearsAgo == 1
+                && memories.get(0).items.contains(souvenir),
+                "souvenir il y a un an");
+        check(!MemoriesLogic.isValidCoordinate(0, 0)
+                && MemoriesLogic.isValidCoordinate(48.85, 2.35),
+                "coordonnées : (0,0) rejeté");
+        java.util.List<MemoriesLogic.PlaceGroup> places =
+                MemoriesLogic.clusterPlaces(java.util.Arrays.asList(
+                        new MemoriesLogic.LocatedMedia(souvenir, 48.850, 2.350),
+                        new MemoriesLogic.LocatedMedia(recent, 48.851, 2.351),
+                        new MemoriesLogic.LocatedMedia(plage, 43.300, 5.400)),
+                        MemoriesLogic.DEFAULT_RADIUS_METERS);
+        check(places.size() == 2, "lieux regroupés par proximité");
+        check(MemoriesLogic.OCR_HONESTY.contains("Lens")
+                || MemoriesLogic.OCR_HONESTY.length() > 20,
+                "OCR : limite honnête écrite");
+
+        // ---- 0.5.0 vague 4 : collages, pinceau, recadrage vidéo ------------
+        for (int count = 2; count <= 9; count++) {
+            for (CollageLogic.Layout layout : CollageLogic.layoutsFor(count)) {
+                int[][] rects = CollageLogic.cellRects(layout, 1200, 900, 12);
+                check(rects.length == count,
+                        "collage " + count + " : cellules " + layout.id);
+            }
+        }
+        check(CollageLogic.isValidCount(9) && !CollageLogic.isValidCount(10),
+                "collage borné à 9 photos");
+        int[] export = CollageLogic.exportSize(1f, 2400);
+        check(export[0] == 2400 && export[1] == 2400, "collage export carré");
+        java.util.List<BrushMaskLogic.Stroke> strokes = java.util.Arrays.asList(
+                new BrushMaskLogic.Stroke(
+                        BrushMaskLogic.stampsAlongSegment(0.2f, 0.5f, 0.8f, 0.5f,
+                                0.08f, 0.5f, 1000, 750), false, 1f));
+        check(BrushMaskLogic.weightAt(0.5f, 0.5f, strokes, 1000, 750) > 0.5f,
+                "pinceau : poids au centre du trait");
+        check(BrushMaskLogic.weightAt(0.5f, 0.05f, strokes, 1000, 750) == 0f,
+                "pinceau : aucun poids loin du trait");
+        check(BrushMaskLogic.exposureFactor(0f, 2f) == 1f,
+                "pinceau : exposition identité hors masque");
+        int[] crop = VideoCropLogic.cropRect(1920, 1080, 9f / 16f);
+        check(crop != null && crop[2] % 2 == 0 && crop[3] == 1080,
+                "recadrage vidéo 9:16 pair et centré");
+        int[] coded = VideoCropLogic.displayToCoded(0, 0, 1080, 1920,
+                1920, 1080, 90);
+        check(coded[0] == 0 && coded[1] == 1079,
+                "recadrage vidéo : rotation 90");
+        check(VideoCropLogic.outputPtsUs(3_000_000, 1_000_000, 2.0) == 1_000_000,
+                "recadrage vidéo : PTS vitesse 2x");
+
+        // ---- 0.5.0 vague 5 : transition miniature --------------------------
+        float[] fit = TransitionLogic.fitRect(4000, 3000, 1080, 2400);
+        check(fit != null && Math.round(fit[2]) == 1080
+                && Math.round(fit[3]) == 810, "transition : image contenue");
+        float[] mid = TransitionLogic.lerpRect(new float[]{0, 0, 100, 100},
+                new float[]{100, 200, 300, 300}, 0.5f);
+        check(mid[0] == 50 && mid[2] == 200, "transition : interpolation");
+        check(TransitionLogic.easeOut(0f) == 0f
+                && TransitionLogic.easeOut(1f) == 1f, "transition : adoucissement");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
