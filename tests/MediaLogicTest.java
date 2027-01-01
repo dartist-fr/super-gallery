@@ -1203,6 +1203,56 @@ public class MediaLogicTest {
                         && !StickerLogic.shouldInitialize(true),
                 "0.6.4 : garde init une fois par processus");
 
+
+        // 0.6.5 : échelle des moteurs sticker (ML Kit -> U²-Netp).
+        check(StickerLogic.nextEngine(StickerLogic.ENGINE_MLKIT)
+                        == StickerLogic.ENGINE_U2NET
+                        && StickerLogic.nextEngine(
+                                StickerLogic.ENGINE_U2NET) == -1,
+                "0.6.5 : échelle ML Kit puis U²-Netp, puis épuisée");
+        check(StickerLogic.shouldFallback(StickerLogic.ENGINE_MLKIT, true)
+                        && !StickerLogic.shouldFallback(
+                                StickerLogic.ENGINE_MLKIT, false)
+                        && !StickerLogic.shouldFallback(
+                                StickerLogic.ENGINE_U2NET, true),
+                "0.6.5 : bascule seulement si éligible et moteur restant");
+        int[] fitMlkit = StickerLogic.fitDimensions(1600, 1200,
+                StickerLogic.MLKIT_MAX_DIMENSION);
+        check(fitMlkit[0] == 1024 && fitMlkit[1] == 768
+                        && StickerLogic.fitDimensions(800, 600,
+                                StickerLogic.MLKIT_MAX_DIMENSION)[0] == 800,
+                "0.6.5 : image ML Kit bornée à 1024, petites intactes");
+        check(Math.abs(StickerLogic.u2netNormalize(0, 255)
+                        - (1f - 0.485f) / 0.229f) < 1e-6f
+                        && Math.abs(StickerLogic.u2netNormalize(1, 0)
+                                - (0f - 0.456f) / 0.224f) < 1e-6f
+                        && StickerLogic.u2netNormalize(9, 128)
+                                == StickerLogic.u2netNormalize(2, 128),
+                "0.6.5 : normalisation U²-Netp ImageNet, canal borné");
+        float[] normalized = StickerLogic.normalizeMask(
+                new float[]{0.2f, 0.6f, 1.0f});
+        check(normalized[0] == 0f && Math.abs(normalized[1] - 0.5f) < 1e-6f
+                        && normalized[2] == 1f,
+                "0.6.5 : masque U²-Netp normalisé min-max");
+        float[] flat = StickerLogic.normalizeMask(new float[]{0.7f, 0.7f});
+        check(flat[0] == 0.7f && flat[1] == 0.7f
+                        && StickerLogic.normalizeMask(null).length == 0,
+                "0.6.5 : masque plat sans division par zéro");
+        float[] resized = StickerLogic.resizeMask(
+                new float[]{0f, 1f, 1f, 0f}, 2, 2, 3, 3);
+        check(resized.length == 9 && resized[0] == 0f && resized[2] == 1f
+                        && Math.abs(resized[4] - 0.5f) < 1e-6f
+                        && resized[8] == 0f,
+                "0.6.5 : masque redimensionné en bilinéaire, coins alignés");
+        float[] sameSize = StickerLogic.resizeMask(
+                new float[]{0.1f, 0.9f}, 2, 1, 2, 1);
+        check(sameSize[0] == 0.1f && sameSize[1] == 0.9f
+                        && StickerLogic.resizeMask(null, 2, 2, 3, 3)
+                                .length == 0
+                        && StickerLogic.resizeMask(new float[]{1f},
+                                2, 2, 3, 3).length == 0,
+                "0.6.5 : masque même taille copié, entrées invalides vides");
+
         System.out.println("OK — " + checks + " vérifications réussies");
     }
 
