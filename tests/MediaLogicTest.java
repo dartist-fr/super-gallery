@@ -13,6 +13,7 @@ import fr.dartist.supergallery.SelectionLogic;
 import fr.dartist.supergallery.PerfLogic;
 import fr.dartist.supergallery.UpdateLogic;
 import fr.dartist.supergallery.ScrollLogic;
+import fr.dartist.supergallery.DismissLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -36,7 +37,8 @@ import java.util.Set;
  *       app/src/main/java/fr/dartist/supergallery/LightCraftLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/VideoEditLogic.java \
  *       app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java \
- *       app/src/main/java/fr/dartist/supergallery/ScrollLogic.java tests/MediaLogicTest.java
+ *       app/src/main/java/fr/dartist/supergallery/ScrollLogic.java \
+ *       app/src/main/java/fr/dartist/supergallery/DismissLogic.java tests/MediaLogicTest.java
  *   java -cp /tmp/sg-test MediaLogicTest
  */
 public class MediaLogicTest {
@@ -484,6 +486,94 @@ public class MediaLogicTest {
                 "animations désactivées = accrochage immédiat");
         check(PagerLogic.settleDuration(-1128, -1128, 1080, true) == 0,
                 "déjà à la cible = aucune animation");
+
+        // Glisser vers le bas pour fermer (0.4.6) : axe dominant.
+        check(DismissLogic.axisFor(10, 200, 24)
+                == DismissLogic.AXIS_VERTICAL, "bas dominant = fermeture");
+        check(DismissLogic.axisFor(-200, 10, 24)
+                == DismissLogic.AXIS_HORIZONTAL, "gauche dominant = pager");
+        check(DismissLogic.axisFor(200, 150, 24)
+                == DismissLogic.AXIS_HORIZONTAL, "diagonale à dominante horizontale");
+        check(DismissLogic.axisFor(150, 200, 24)
+                == DismissLogic.AXIS_VERTICAL, "diagonale à dominante verticale");
+        check(DismissLogic.axisFor(100, 100, 24)
+                == DismissLogic.AXIS_NONE, "diagonale franche sans axe");
+        check(DismissLogic.axisFor(10, 20, 24)
+                == DismissLogic.AXIS_NONE, "sous le seuil tactile sans axe");
+        check(DismissLogic.axisFor(10, -200, 24)
+                == DismissLogic.AXIS_NONE, "glisser vers le haut ne ferme pas");
+        check(DismissLogic.axisFor(0, 25, 24)
+                == DismissLogic.AXIS_VERTICAL, "bas juste au-delà du seuil");
+        // Seuil : 120 dp plafonné au quart de la hauteur.
+        check(DismissLogic.thresholdPx(2400, 360) == 360f,
+                "seuil 120 dp en portrait");
+        check(DismissLogic.thresholdPx(1080, 360) == 270f,
+                "seuil plafonné au quart en paysage");
+        check(DismissLogic.thresholdPx(0, 360) == 360f,
+                "hauteur inconnue seuil dp");
+        // Fermeture : distance, lancer, rejet vers le haut.
+        check(DismissLogic.shouldDismiss(360, 0, 360),
+                "seuil atteint = fermeture");
+        check(!DismissLogic.shouldDismiss(359, 0, 360),
+                "sous le seuil = retour élastique");
+        check(DismissLogic.shouldDismiss(40, 1200, 360),
+                "lancer rapide vers le bas = fermeture");
+        check(!DismissLogic.shouldDismiss(10, 1200, 360),
+                "lancer sans déplacement minimal = retour");
+        check(!DismissLogic.shouldDismiss(40, 800, 360),
+                "lancer trop lent = retour");
+        check(!DismissLogic.shouldDismiss(500, -1500, 360),
+                "lancer vers le haut rejette la fermeture");
+        check(!DismissLogic.shouldDismiss(0, 2000, 360),
+                "aucun déplacement = pas de fermeture");
+        check(!DismissLogic.shouldDismiss(-100, 2000, 360),
+                "déplacement vers le haut = pas de fermeture");
+        // Visuel : fond qui s'éclaircit, léger rétrécissement, bornes.
+        check(DismissLogic.visualOffset(-50) == 0f,
+                "jamais au-dessus du repos");
+        check(DismissLogic.backgroundAlpha(0, 2400) == 1f,
+                "fond opaque au repos");
+        check(DismissLogic.backgroundAlpha(600, 2400)
+                < DismissLogic.backgroundAlpha(200, 2400),
+                "fond plus clair en glissant");
+        check(DismissLogic.backgroundAlpha(10000, 2400)
+                == DismissLogic.MIN_BACKGROUND_ALPHA,
+                "fond borné en bas de course");
+        check(DismissLogic.scaleFor(0, 2400) == 1f,
+                "échelle 1 au repos");
+        check(DismissLogic.scaleFor(10000, 2400)
+                == 1f - DismissLogic.MAX_SHRINK,
+                "rétrécissement borné");
+        // Zoomée : fermeture seulement haut de l'image atteint.
+        check(DismissLogic.canDismissFromZoom(3000, 2400, 0),
+                "haut atteint = fermeture possible");
+        check(!DismissLogic.canDismissFromZoom(3000, 2400, -400),
+                "milieu de l'image zoomée = panoramique");
+        check(DismissLogic.canDismissFromZoom(1200, 2400, 600),
+                "image zoomée tenant en hauteur = fermeture possible");
+        check(!DismissLogic.canDismissFromZoom(3000, 0, 0),
+                "hauteur nulle sans fermeture");
+        // Dépassement au bord : seuil et dominance entre axes.
+        check(DismissLogic.overscrollReady(100, 0, 24),
+                "dépassement franc démarre le geste");
+        check(!DismissLogic.overscrollReady(24, 0, 24),
+                "dépassement au seuil ne démarre pas");
+        check(!DismissLogic.overscrollReady(100, 100, 24),
+                "dépassements égaux sans geste");
+        check(DismissLogic.overscrollReady(130, 100, 24),
+                "dépassement dominant démarre");
+        check(!DismissLogic.overscrollReady(100, -130, 24),
+                "autre axe dominant bloque");
+        // Durées bornées, animations désactivées respectées.
+        long dismissFull = DismissLogic.settleDuration(0, 2400, 2400, true);
+        check(dismissFull >= 160 && dismissFull <= 320,
+                "durée fermeture bornée");
+        check(DismissLogic.settleDuration(2300, 2400, 2400, true) == 160,
+                "petite distance restante fermeture = durée minimale");
+        check(DismissLogic.settleDuration(0, 2400, 2400, false) == 0,
+                "animations désactivées = fermeture immédiate");
+        check(DismissLogic.settleDuration(0, 0, 2400, true) == 0,
+                "déjà au repos = aucune animation fermeture");
 
 
         // ---- Anti-crash visionneuse (0.4.2) ----
