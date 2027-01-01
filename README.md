@@ -14,6 +14,32 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.6 — Noms de villes et sélection des doublons
+
+Retour de l'utilisateur, capture Recherche à l'appui : « il ne dit
+pas quels lieux mais leur position ». Les albums par lieu affichent
+maintenant un nom de ville (« Cannes », « Près de Carry-le-Rouet »,
+« Près d'Embrun ») au lieu des seules coordonnées, grâce à la base
+**GeoNames cities5000 embarquée** (70 272 villes, asset compact gzip
+~1,0 Mo, licence CC BY 4.0, attribution dans Réglages > À propos et
+`libs/README.md`), chargée paresseusement, plus proche voisin
+haversine hors ligne, aucun réseau ni permission nouvelle.
+Coordonnées en secondaire, nom personnalisé toujours prioritaire,
+recherche par nom de ville, lieu dans la bulle de défilement rapide
+et dans les infos photo (si les lieux sont activés).
+
+
+Retour de l'utilisateur, captures à l'appui : « il n'y a pas de truc
+qui dit que j'ai déjà sélectionné un doublon ». Dans Doublons,
+Similaires et Rafales, une copie sélectionnée pour suppression porte
+maintenant un voile rouge, une bordure, un badge « À supprimer » et
+une croix ; le bouton du groupe passe en rouge « ✓ Sélectionné pour
+suppression » (état partiel chiffré). Retoucher la copie ou le bouton
+désélectionne, sans encadré « Déjà dans la vérification » ; toucher
+une copie la sélectionne ou la retire, appui long pour l'ouvrir,
+copies favorites gardées et dites, compteur du bas cohérent, position
+dans la liste conservée.
+
 ## Version 0.7.5 — Le rouge et le vert du swipe & clean
 
 Retour de l'utilisateur, vidéo d'écran à l'appui : « il n'y a pas le
@@ -134,8 +160,8 @@ souvenirs raccourcis, thème Clair/Sombre/Système, interrupteurs
 éteints gris, section Lecture, filtres Super Delete secondaires,
 « restants à trier », contraste texte sur accents clairs.
 Lieux : coordonnées renommables conservées ; noms de ville hors
-ligne proposés (asset GeoNames CC-BY + plus proche voisin), non
-codés sans validation.
+ligne proposés alors (asset GeoNames CC-BY + plus proche voisin),
+codés en 0.7.6 après validation par l'utilisateur.
 
 ## Version 0.7.0 — Captures éphémères
 

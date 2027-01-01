@@ -819,3 +819,28 @@ Visuel session (captures + vidéo de référence) : voile noir en bas = navVeil,
 ## 0.7.5 — « Il n'y a pas le rouge et le vert »
 
 Vidéo d'écran 0.7.4 : boutons corrigés, mais aucun voile au glissement. Cause prouvée par le code : setCardFeedback écrivait la clé d'icône dans badge.setTag(...), écrasant « swipeBadge » ; findViewWithTag rendait ensuite null et la fonction abandonnait avant de mettre à jour voile et rond, figés à l'opacité du premier ACTION_MOVE (quasi nulle). L'ordre des vues et la taille du voile étaient corrects (plein carte, au-dessus de la photo et de la TextureView). Correction : clé sur l'icône enfant (SwipeVideoLogic.badgeKey, testée), étiquette du rond immuable, bringToFront voile puis rond à chaque mise à jour, animations annulées au repos. Session normale et Glisser et trier partagent la même carte. Non testé sur appareil.
+
+## 0.7.6 — « Il n'y a pas de truc qui dit que j'ai déjà sélectionné un doublon »
+
+Captures 0.7.5 : groupes Doublons sans aucun état sur la copie déjà ajoutée à la vérification ni sur le bouton du groupe ; retoucher affichait l'encadré « Déjà dans la vérification ». Cause : buildGroupsScreen ne lisait jamais reviewItems pour le rendu, et le bouton ne faisait qu'ajouter. Correction : état lu depuis reviewItems à chaque construction (voile rouge, bordure, badge « À supprimer », croix sur la copie ; bouton rouge plein si tout le groupe est sélectionné, teinté chiffré si partiel), bascule copie et bouton via CleanLogic.toggleOne/toggleGroup (pures, testées), aucun encadré, compteur bas inchangé et cohérent, reconstruction même écran donc position ScrollKeeper conservée. Même écran pour Similaires et Rafales ; Photos floues passe par la session swipe (décision par carte, pas de groupe). Copies favorites : jamais sélectionnées, badge « Favori gardé » désormais. Non testé sur appareil.
+
+## 0.7.6 — « Il ne dit pas quels lieux mais leur position »
+
+Capture Recherche : lieux en coordonnées brutes (« Lieu 43,33° N,
+5,13° E »). Correction : base GeoNames cities5000 embarquée en
+asset compact gzip (70 272 villes, ~1,0 Mo, nom/lat/lon/pays triés
+par latitude, licence CC BY 4.0, attribution Réglages > À propos
+et libs/README.md, génération reproductible par
+tools/build-cities-asset.py), chargement paresseux unique,
+préchargement en arrière-plan si les lieux sont activés, plus
+proche voisin haversine par expansion en latitude (logique pure
+MemoriesLogic.nearestCity testée), cache par coordonnée arrondie.
+Libellé : nom personnalisé prioritaire, sinon ville si < 5 km,
+« Près de/d'Ville » au-delà, coordonnées en secondaire. Appliqué :
+carte Souvenirs et lieux, titre de l'album par lieu, renommage,
+bulle de défilement rapide Photos, recherche par nom de ville
+(résultats), infos photo si lieux activés. Exemples d'après la
+capture : 43,33/5,13 = Près de Carry-le-Rouet (1,8 km, pas
+Marseille), 43,55/7,02 = Cannes, 44,66/6,65 = Près d'Embrun,
+38,11/13,37 = Palermo (nom local GeoNames). Aucun réseau, aucune
+permission nouvelle, aucun Geocoder. Non testé sur appareil.

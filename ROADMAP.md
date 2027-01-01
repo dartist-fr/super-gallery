@@ -63,7 +63,7 @@ débloqué, sans publicité ni badge « Pro ».
   albums ellipse/repli/dégradé, Recherche padding + loupe,
   souvenirs raccourcis, thème 3 choix, switchs gris, section
   Lecture, filtres Super Delete, restants, contraste accents.
-  Lieux ville hors ligne : proposé, non codé. Tests voir TESTS.
+  Lieux ville hors ligne : proposé alors, codé en 0.7.6.
 
 ## Fait en 0.7.0
 
@@ -406,9 +406,8 @@ débloqué, sans publicité ni badge « Pro ».
 Poignée de défilement rapide glissable proportionnelle (rail +
 années + bulle mois/articles/lieu/miniature) sur toutes les
 surfaces défilantes, icônes verre complètes (84 par thème).
-Reste : noms de ville hors ligne pour la bulle (asset GeoNames
-CC-BY + plus proche voisin, non codés sans validation),
-vérification du geste sur le Pixel.
+Reste : vérification du geste sur le Pixel (noms de ville hors
+ligne codés en 0.7.6).
 
 ## 0.7.3 (local, non publiée)
 
@@ -422,3 +421,8 @@ Visuel session : voile noir du bas supprimé (dégradé navigation lié à la ba
 ## 0.7.5 (local, non publiée)
 
 Voiles rouge/vert du swipe & clean réparés : la clé d'icône écrasait l'étiquette de recherche du rond central, voile figé dès le premier mouvement ; clé déplacée sur l'icône enfant, voile plein carte au-dessus photo/vidéo, rond blanc au-dessus. Tests 532/532.
+
+## 0.7.6 (local, non publiée)
+
+Sélection visible dans Doublons/Similaires/Rafales (même écran groupes) : copie sélectionnée voile rouge + bordure + badge « À supprimer » + croix, bouton du groupe rouge « ✓ Sélectionné pour suppression », état partiel chiffré, bascule copie/bouton sans encadré « Déjà dans la vérification », appui long ouvre la copie, favoris gardés dits, position conservée. Logique pure CleanLogic testée.
+Noms de lieux : base GeoNames cities5000 embarquée (70 272 villes, asset gzip ~1,0 Mo, CC BY 4.0), chargement paresseux, plus proche voisin haversine, « Ville » < 5 km sinon « Près de Ville », coordonnées secondaires, nom personnalisé prioritaire, recherche par ville, bulle défilement et infos photo. Aucun réseau, aucune permission nouvelle.

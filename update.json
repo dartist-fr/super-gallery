@@ -1,7 +1,7 @@
 {
-  "version": "0.7.5",
-  "versionCode": 30,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.5/Pixelle-0_7_5.apk",
-  "sha256": "19f8b3df44fb560dba0c64e8565b9043a3ab851feb7164eac55665c4e21bf956",
-  "notes": "Le rouge et le vert du swipe & clean reviennent vraiment. Au glissement, le voile plein couvre toute la carte comme la vidéo : vert à droite avec la coche verte dans le rond blanc au centre, rouge à gauche avec la corbeille rouge, rose en haut avec le cœur ou l'horloge, opacité proportionnelle jusqu'à pleine au seuil, fondu au retour élastique. Cause : l'étiquette du rond central était écrasée dès le premier mouvement, le voile restait figé invisible. Vidéos droites, boutons pleins lumineux et « Supprimer » sur une ligne inchangés. Tout reste débloqué, sans publicité."
+  "version": "0.7.6",
+  "versionCode": 31,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.6/Pixelle-0_7_6.apk",
+  "sha256": "9ad9d8309cf8c4375557ba3608939109cbf5008a6086e865284897745502d49b",
+  "notes": "Lieux : les albums par lieu affichent enfin un nom de ville (« Cannes », « Près de Carry-le-Rouet », « Près d'Embrun ») au lieu des seules coordonnées, grâce à la base GeoNames cities5000 embarquée (70 272 villes, hors ligne, aucun envoi). Coordonnées en secondaire, nom personnalisé toujours prioritaire, recherche par nom de ville, lieu dans la bulle de défilement rapide et dans les infos photo. Doublons : la sélection se voit enfin. Dans Doublons, Similaires et Rafales, une copie sélectionnée pour suppression porte un voile rouge, une bordure, un badge « À supprimer » et une croix ; le bouton du groupe passe en rouge « ✓ Sélectionné pour suppression ». Retoucher la copie ou le bouton désélectionne, sans encadré « Déjà dans la vérification » ; toucher une copie la sélectionne ou la retire, appui long pour l'ouvrir, les copies favorites restent gardées et le disent. Le compteur du bas suit, et votre position dans la liste est conservée. Tout reste débloqué, sans publicité."
 }

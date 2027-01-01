@@ -673,3 +673,17 @@ Visuel session : 5 nouveaux tests JVM SwipeVideoLogic.veilStrength/veilAlpha (52
 ## 0.7.5 — Voiles rouge/vert du swipe & clean
 
 3 nouveaux tests JVM SwipeVideoLogic.badgeKey (532/532) : clé par décision, horloge captures distincte du cœur, droite/gauche distinctes. Le bug d'étiquette écrasée est un bug d'Android View, non reproductible en JVM ; correction par construction (clé sur l'enfant, étiquette immuable). Rendu réel du voile au doigt non testé sur appareil.
+
+## 0.7.6 — Sélection des copies en trop
+
+7 nouveaux tests JVM CleanLogic (539/539) (état rien/partiel/tout, bascule copie, bascule groupe sans toucher les autres groupes, partiel complété, aucune éligible). Rendu réel (voile, badge, bouton rouge, position conservée au doigt) non testé sur appareil.
+
+## 0.7.6 — Noms de villes GeoNames
+
+9 nouveaux tests JVM (548/548) : parsing lignes asset, plus proche
+voisin sur les coordonnées de la capture (43,33/5,13 =
+Carry-le-Rouet et non Marseille, 43,55/7,02 = Cannes,
+38,11/13,37 = Palermo, centre Marseille = Marseille), libellés
+ville proche / « Près d'Embrun », nom personnalisé prioritaire,
+recherche par nom de ville. Chargement asset et rendu réel sur le
+Pixel non testés côté développement.
