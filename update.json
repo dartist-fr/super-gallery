@@ -1,7 +1,7 @@
 {
-  "version": "0.7.1",
-  "versionCode": 26,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.1/Pixelle-0_7_1.apk",
-  "sha256": "a0a5326668198c1baef0a4ecd1ac971d23f78a887fb0dd236f587577162f8ab8",
-  "notes": "Flèches de défilement rapide, nouvelles icônes verre pour les actions principales et correctifs. Les 2 flèches descendent et remontent vraiment (appui = un écran, appui long = extrémités), visibles seulement pendant le défilement avec une bulle mois et année sur Photos. Photos, Albums, Recherche, Réglages, favori, partage, corbeille, supprimer, copier, déplacer, informations et crayon ont de nouvelles icônes verre, variante sombre ou claire selon le thème. Verrou : éditer plus de 30 secondes ne redemande plus le code, et les éditeurs se referment après un vrai arrière-plan. Timeline : pagination et affichage trient enfin dans le même ordre. Visuel : barre de navigation opaque sans rectangle violacé, bouton de sélection du jour lisible, albums nommés et lisibles sur images claires, tuiles Recherche non rognées, thème Clair/Sombre/Système en un choix, interrupteurs éteints en gris, réglages vidéo dans Lecture, filtres Super Delete lisibles, texte contrasté sur les accents clairs. Tout reste débloqué, sans publicité."
+  "version": "0.7.2",
+  "versionCode": 27,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.2/Pixelle-0_7_2.apk",
+  "sha256": "c9d9d85c10d2ab3d147de5926005a9d5fd5cac8ca85802a4b258e2df2e439b06",
+  "notes": "Défilement rapide glissable et icônes verre partout. La poignée au bord droit se glisse verticalement pour parcourir toute la timeline proportionnellement, comme dans la vidéo : pendant le geste, un rail avec graduations et années apparaît, et une bulle indique le mois, le nombre d'articles et le lieu si vous l'avez nommé, avec une miniature du mois. Relâcher reste à l'endroit ; la poignée s'efface après le défilement et réapparaît dès que la liste bouge. Photos, Albums, dossier ouvert, Recherche, Coffre, Super Delete, captures éphémères et Réglages. Les anciennes flèches appui/appui long disparaissent. Icônes verre complètes : les 12 actions principales et 72 nouvelles icônes dans le même style (œil, lecture, pause, tri, verrou, éditeur, empreinte et schéma du coffre, Super Delete, doublons, photos floues, rafales, programmées, collections, captures…), variante sombre ou claire selon le thème. Tout reste débloqué, sans publicité."
 }

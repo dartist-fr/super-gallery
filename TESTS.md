@@ -641,3 +641,21 @@ Tests JVM ajoutés : délai de grâce verrou et fermeture éditeurs
 repli, sélection partielle du jour. Le reste (nav, flèches/bulle,
 albums, réglages, Super Delete, icônes verre) est visuel et n'est
 pas couvert par les tests JVM : à vérifier sur le Pixel.
+
+
+## 0.7.2 — Poignée glissable et icônes verre complètes
+
+Tests JVM (500 vérifications) : logique proportionnelle de la
+poignée (fraction du rail ↔ index, bornes, NaN, liste vide,
+aller-retour stable, ScrollView), bulle mois + articles
+(ScrollLogic.monthRange : plage du mois, même mois autre année
+non fusionné, index borné) et graduations d'années du rail
+(yearTicks). Les tests des anciennes flèches appui/appui long
+(0.7.1) sont retirés avec la fonctionnalité.
+
+Icônes : 72 planches découpées contrôlées une par une sur fond
+noir et en miniature (28 px), variantes claires contrôlées sur
+fond clair contre les 12 références ; palette libimagequant
+256 couleurs (bandes invisibles à taille d'interface, quasi
+identique à 192 px). Le geste réel de la poignée, le rail et la
+bulle restent à vérifier sur le Pixel.

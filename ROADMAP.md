@@ -399,3 +399,13 @@ débloqué, sans publicité ni badge « Pro ».
   gain + décalage (matrice couleur), pas de courbe sélective.
 - Diaporama, informations EXIF encore plus détaillées, réglage de la
   qualité des miniatures.
+
+
+## 0.7.2 (local, non publiée)
+
+Poignée de défilement rapide glissable proportionnelle (rail +
+années + bulle mois/articles/lieu/miniature) sur toutes les
+surfaces défilantes, icônes verre complètes (84 par thème).
+Reste : noms de ville hors ligne pour la bulle (asset GeoNames
+CC-BY + plus proche voisin, non codés sans validation),
+vérification du geste sur le Pixel.

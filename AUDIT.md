@@ -784,3 +784,24 @@ avant codage, non codé.
 Icônes : jeu verre complet rejeté, glyphes 0.7.0 restaurés + 12
 icônes verre fournies par l'utilisateur (sombre/clair).
 Non testé sur appareil : tout ce lot (voir rapport de livraison).
+
+
+## 0.7.2 — Poignée glissable et icônes verre complètes
+
+Défilement rapide : réimplémentation originale du comportement
+montré en vidéo (poignée glissée proportionnellement, rail avec
+années, bulle mois/articles/lieu + miniature), aucun code ni asset
+repris. Écarts assumés : le lieu de la bulle n'apparaît que si
+l'utilisateur a nommé le lieu (pas de noms de ville hors ligne
+pour l'instant, les coordonnées brutes ne sont pas affichées) ;
+l'en-tête de période reste l'en-tête de jour existant de la liste,
+la bulle donne le mois pendant le geste ; pendant un glissement
+lointain avant l'arrivée des métadonnées complètes, le compteur
+d'articles est suffixé « (chargement…) ».
+
+Icônes : 72 icônes générées dans le style des 12 fournies,
+découpées et déclinées en clair par dérivation (glyphe violet
+foncé, tuile éclaircie en gardant la teinte). Ce n'est pas un
+jeu dessiné à la main : quelques glyphes sont approximatifs
+(floutage en gouttes, retournement avec micro-taches de
+génération), lisibles en miniature.

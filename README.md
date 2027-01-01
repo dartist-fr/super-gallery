@@ -14,6 +14,40 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.2 — Poignée glissable et icônes verre complètes
+
+Défilement rapide refait d'après la vidéo de l'utilisateur : la
+poignée au bord droit se **glisse verticalement** pour parcourir
+toute la timeline proportionnellement (fini les flèches appui/appui
+long de la 0.7.1). Pendant le geste, un rail fin avec graduations
+et années (2026, 2025, 2024…) apparaît à droite et une bulle
+flottante près de la poignée indique le mois et l'année, le nombre
+d'articles du mois, le lieu si vous l'avez nommé, avec une
+miniature du mois. Relâcher reste à l'endroit ; la poignée
+s'efface après le défilement et réapparaît dès que la liste bouge.
+Surfaces : Photos, Albums (bulle nom d'album + compteur), dossier
+ouvert, Recherche (corps et résultats), Coffre, vérification
+Super Delete, Super Delete, captures éphémères, groupes, Réglages
+(bulle mois/année si daté, sinon pourcentage).
+
+Pagination Photos : un glissement lointain demande les
+métadonnées complètes (légères, ~11 000 lignes, aucun bitmap,
+mécanisme existant) dès la saisie de la poignée ; la fraction
+visée est réappliquée quand elles arrivent. Les miniatures restent
+chargées au fur et à mesure du défilement, jamais toutes d'un coup.
+
+Icônes verre complètes : les 12 actions principales fournies par
+l'utilisateur plus 72 icônes générées dans le même style (tuile
+verre dégradée, glyphe blanc épais), découpées des planches,
+variante claire dérivée (tuile pâle, glyphe violet foncé
+#2E1065), PNG transparents 192×192 optimisés palette dans
+`app/src/main/assets/icons/dark|light/` (84 par thème). Tous les
+types d'icônes ont un asset ; repli glyphe dessiné si un asset est
+absent. Nouveaux concepts branchés : Super Delete, doublons,
+photos floues, rafales, programmées, collections, captures,
+lieux, empreinte, schéma, outils d'annotation de l'éditeur
+(pinceau, texte, formes, emoji, flouter).
+
 ## Version 0.7.1 — Flèches de défilement et icônes refaites
 
 Les 2 flèches au bord droit de l'écran Photos défilent vraiment :
