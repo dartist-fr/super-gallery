@@ -1,4 +1,4 @@
-# Test complet Pixelle (anciennement Super Gallery) — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3, sticker appui long 0.6.0
+# Test complet Pixelle (anciennement Super Gallery) — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3, sticker appui long 0.6.0, correction crash détourage/journal 0.6.1
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -303,6 +303,63 @@ legacy mdpi-xxxhdpi, monochrome thématique, logo dans la
 carte Nouveautés des Réglages. Ancien « Moulinet violet »
 retiré. Non testé sur l'appareil côté développement : rendu
 sur le lanceur du Pixel à confirmer.
+
+## 0.6.1 — crash détourage et journal vide : cause et correction
+
+Retour terrain : crash pendant « Détourage du sujet… », journal
+des crashs « aucun crash ». Vérification statique systématique
+de l'APK 0.6.0 livré : 4230 classes définies, références de
+types non résolues hors framework = 10, dont 7 annotations
+(errorprone/checker/jspecify, sans effet à l'exécution),
+`org.xmlpull` (fourni par Android) et
+`androidx.customview.view.AbsSavedState` (super-classe de
+ViewPager.SavedState, déclarée par le POM viewpager 1.0.0,
+oubliée par l'élagage, aucun rapport avec le sticker — ajoutée
+en 0.6.1). Aucune référence AppCompat/Kotlin/coroutines/
+emoji2/coordinatorlayout. Références de méthodes/champs vers
+des classes embarquées : seules `ContextCompat.registerReceiver`
+(6 args) et `BuildCompat.isAtLeastU` sont introuvables (API
+core plus récentes que core 1.2.0, chemins non sticker).
+Manifeste de l'APK relu : provider ML Kit, découverte de
+composants (3 registrars), GoogleApiActivity, DataTransport,
+méta-données modèle/version présents ; versions des artefacts
+conformes aux POM officiels. Conclusion : pas de
+NoClassDefFoundError d'élagage sur le chemin sticker. Le crash
+est une mort sans exception Java — crash natif du modèle
+ML Kit beta (MediaPipe chargé en dynamite depuis Play
+services, crashs natifs documentés sur cette API) ou kill du
+processus — qu'un UncaughtExceptionHandler ne voit jamais.
+Journal vide expliqué en plus par son installation tardive
+(activités seulement, pas Application ni service) ; fichier
+écrit et lu : le même (`files/dernier-crash.txt`), pas
+d'effacement à la réouverture dans le code.
+
+Correction 0.6.1 : détourage isolé dans `StickerService`
+(processus `:sticker`, Messenger, masques par fichier privé
+codec testé en JVM) ; mort du service constatée par
+l'activité = encadré Réessayer/Fermer + entrée de journal
+« processus de détourage interrompu », application vivante.
+Marqueur « détourage commencé » persisté (fsync) avant l'appel
+ML Kit, effacé au succès/échec propre ; resté en place au
+démarrage du processus principal, il devient une entrée de
+journal « interruption pendant le détourage » avec dimensions,
+sans nom ni URI — diagnostic possible sans logcat même si tout
+le processus meurt. Journal installé dans
+`PixelleApplication.attachBaseContext` (les deux processus,
+avant providers/écrans), `CrashLog.record` pour les
+interruptions constatées, écriture forcée sur disque.
+`catch Throwable` sur tout le chemin sticker (service,
+callbacks Task, composition, enregistrement, partage),
+délai d'inactivité 240 s, bitmap source gardé vivant jusqu'au
+résultat, requêtes sérialisées par le service. `<queries>`
+`com.google.android.gms` ajouté (visibilité Play services
+Android 11+), customview 1.0.0 épinglé SHA-256, image bornée
+1600 px. Aucune permission nouvelle. Tests JVM 414 (codec
+masques, marqueur, entrée d'interruption). Limite honnête :
+cause native non prouvable sans l'appareil/logcat ; si le
+modèle crash encore, la 0.6.1 doit le montrer en encadré et
+le journal doit le contenir — sinon le marqueur dira au moins
+que le détourage avait commencé.
 
 ## 0.6.0 — sticker en appui long (ML Kit)
 

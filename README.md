@@ -13,6 +13,42 @@ ML Kit Subject Segmentation pour le détourage du sticker (dépendances
 épinglées et vérifiées, voir `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.6.1 — correction du crash de détourage et du journal
+
+Retour terrain 0.6.0 : l'application crashait pendant
+« Détourage du sujet… » et le journal des crashs disait
+« Aucun crash enregistré ». Analyse statique de l'APK 0.6.0 :
+fermeture des classes quasi complète (aucune référence
+AppCompat/Kotlin/coroutines ; seul `androidx.customview`
+manquait, via viewpager, sans rapport avec le sticker — ajouté),
+manifeste fusionné complet, versions conformes aux POM. Le
+crash n'est donc pas une classe manquante de l'élagage : tout
+indique une mort native du modèle ML Kit (beta, code natif
+MediaPipe chargé depuis Play services), qu'aucun
+`try/catch` ni handler Java ne voit — d'où le journal vide,
+le handler n'étant en plus installé que dans les activités.
+
+Correction : le détourage tourne maintenant dans un processus
+séparé (`StickerService`, processus `:sticker`). Si le modèle
+crash en natif, seul ce processus meurt : l'écran sticker reste
+ouvert, affiche un encadré honnête avec Réessayer et inscrit
+l'interruption au journal. Avant l'appel ML Kit, un marqueur
+« détourage commencé » est persisté et effacé en cas de succès :
+si l'application entière meurt quand même, le prochain
+lancement convertit le marqueur en entrée de journal (date,
+écran, type, dimensions — jamais nom ni URI). Le journal est
+installé dès le démarrage du processus (`PixelleApplication`,
+avant providers et écrans, dans les deux processus), écriture
+forcée sur disque, et toutes les erreurs du chemin sticker
+sont rattrapées (`Throwable`) en encadré, jamais en crash.
+Ajouts : visibilité du package Play services (`<queries>`),
+dépendance `androidx.customview` 1.0.0 épinglée, image de
+détourage bornée à 1600 px (2048 en 0.6.0). Tests JVM 414.
+Non testé sur l'appareil côté développement : si le modèle
+crash encore sur la même photo, l'écran doit rester ouvert
+avec l'encadré et le journal doit contenir l'interruption —
+c'est le test à faire en premier.
+
 ## Version 0.6.0 — sticker en appui long
 
 Sur une photo ouverte dans la visionneuse, **appui long** (photo non
@@ -558,7 +594,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Pixelle-0_6_0.apk
+# -> build/Pixelle-0_6_1.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`

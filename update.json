@@ -1,1 +1,7 @@
-{"apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.0/Pixelle-0_6_0.apk", "notes": "Sticker en appui long : sur une photo ouverte, appuyez longtemps, le sujet se détoure sur l'appareil et se soulève avec un contour blanc. Enregistrez-le en PNG transparent dans l'album Stickers ou partagez-le ; s'il y a plusieurs sujets, choisissez le vôtre. Le modèle de détourage se télécharge une seule fois via Google Play services, ensuite tout se fait sur l'appareil, photo jamais envoyée. Tout reste débloqué, sans publicité.", "sha256": "f800aabec42f95c271f182ef4a2108a7407134eb934d9119586c1894a05ba677", "version": "0.6.0", "versionCode": 18}
+{
+  "version": "0.6.1",
+  "versionCode": 19,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.1/Pixelle-0_6_1.apk",
+  "sha256": "e85e5d7f810dfa80c4e0405971e614514df79b720b17ca695f67ab7b6cb78e90",
+  "notes": "Correction du crash de détourage : le modèle tourne maintenant dans un processus séparé. S'il s'arrête sur une photo, Pixelle reste ouverte, propose de réessayer et inscrit l'incident au journal des crashs, qui fonctionne dès le démarrage. Sticker en appui long, enregistrement PNG transparent et partage inchangés. Tout reste débloqué, sans publicité."
+}

@@ -39,8 +39,29 @@ sûre, legacy, monochrome, logo dans les Réglages ; package
 et données inchangés), **0.6.0** sticker en appui long
 (détourage ML Kit sur l'appareil, contour blanc, choix du
 sujet, PNG transparent album Stickers, partage ; modèle
-téléchargé une fois par Play services). Tout est
+téléchargé une fois par Play services), **0.6.1**
+correction du crash de détourage (processus isolé :sticker,
+marqueur persisté converti en entrée de journal, journal
+installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.6.1
+
+- Crash détourage 0.6.0 + journal vide : analyse statique de
+  l'APK (classes/méthodes/manifeste/POM) — pas une classe
+  manquante de l'élagage, mort native ML Kit probable, invisible
+  pour le handler Java alors installé seulement dans les
+  activités. Détourage déplacé dans `StickerService` processus
+  `:sticker` : crash natif = encadré Réessayer + entrée journal,
+  application vivante. Marqueur « détourage commencé » persisté
+  avant l'appel, effacé au succès, converti en entrée de journal
+  au lancement suivant si l'appli entière meurt. Journal installé
+  dans `PixelleApplication` (deux processus, avant les écrans),
+  écriture synchronisée, `Throwable` rattrapé partout sur le
+  chemin sticker. `<queries>` Play services, customview 1.0.0
+  ajouté (seule référence manquante trouvée), image bornée
+  1600 px. Tests JVM 414. À tester sur l'appareil : même photo
+  qu'en 0.6.0, écran vivant + journal rempli si ça replante.
 
 ## Fait en 0.6.0
 
