@@ -485,7 +485,13 @@ public class ViewerActivity extends Activity {
         content.removeAllViews();
         MediaItem item = current();
         if (item == null) {
+            // Jamais de fermeture silencieuse (0.6.3) : journal +
+            // encadré, puis retour à la galerie/coffre.
             currentPage = null;
+            CrashLog.record(this, "visionneuse", "élément introuvable",
+                    "index " + MediaHolder.index + " / "
+                            + MediaHolder.items.size());
+            toast("Impossible d'ouvrir ce média");
             finish();
             return;
         }

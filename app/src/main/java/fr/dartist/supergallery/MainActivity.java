@@ -374,6 +374,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
         }
         scrollKeeper.captureAll();
+        endDragSelection();
         store.setBackgroundAt(System.currentTimeMillis());
         // Verrouillage auto du coffre à la sortie de l'application.
         // Retour interne (visionneuse du coffre) : expectingVaultReturn.
@@ -405,16 +406,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openViewer() {
-        openViewer(null);
+    private boolean openViewer() {
+        return openViewer(null);
     }
 
     /** Ouvre la visionneuse ; la photo grandit depuis sa cellule (0.5.0). */
-    private void openViewer(View cell) {
-        if (openingViewer) return; // double tap : une seule visionneuse
+    private boolean openViewer(View cell) {
+        if (openingViewer) return false; // double tap : une seule visionneuse
         int index = PerfLogic.clampIndex(MediaHolder.index,
                 MediaHolder.items.size());
-        if (index < 0) return;
+        if (index < 0) return false;
         MediaHolder.index = index;
         CrashLog.setContext("visionneuse (ouverture)",
                 MediaHolder.items.get(index));
@@ -430,10 +431,13 @@ public class MainActivity extends Activity {
         }
         try {
             startActivity(new Intent(this, ViewerActivity.class));
-        } catch (Exception e) {
+        } catch (Throwable e) {
             openingViewer = false;
+            CrashLog.record(this, "visionneuse (ouverture)",
+                    "ouverture impossible",
+                    e.getClass().getSimpleName());
             toast("Impossible d'ouvrir ce média");
-            return;
+            return false;
         }
         if (MediaHolder.sourceRect != null) {
             overridePendingTransition(0, 0);
@@ -441,6 +445,7 @@ public class MainActivity extends Activity {
             overridePendingTransition(android.R.anim.fade_in,
                     android.R.anim.fade_out);
         }
+        return true;
     }
 
     // ---- Permissions ------------------------------------------------------
@@ -901,6 +906,9 @@ public class MainActivity extends Activity {
 
     /** Affiche un écran ; les écrans dynamiques sont reconstruits. */
     private void showScreen(int target, boolean refreshData) {
+        // Un glisser de sélection ne survit jamais à un changement
+        // d'écran : hérité, il avalait les taps en silence (0.6.3).
+        endDragSelection();
         if (target != SCR_SESSION) releaseSwipeVideo();
         scrollKeeper.captureAll();
         if (target == SCR_VAULT) {
@@ -1182,6 +1190,17 @@ public class MainActivity extends Activity {
                 return false;
             }
             if (dragAnchorIndex < 0) return false;
+            if (VaultLogic.dragIsStale(event.getActionMasked(), true)) {
+                // Nouveau geste alors qu'un glisser est encore actif :
+                // le geste précédent s'est terminé sans que son UP
+                // nous parvienne (consommé par la cellule). Oublier
+                // ce glisser hérité, ne jamais avaler le tap (0.6.3).
+                endDragSelection();
+                return false;
+            }
+            if (!VaultLogic.dragTouchConsumes(event.getActionMasked(), true)) {
+                return false;
+            }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE: {
                     CellTag tag = cellTagAt(v, event.getRawX(), event.getRawY());
@@ -1286,7 +1305,17 @@ public class MainActivity extends Activity {
         cell.addView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        // Les enfants ne captent jamais les touches : la cellule
+        // (ou la grille, coffre 0.6.3) reçoit tap et appui long.
+        image.setClickable(false);
+        image.setFocusable(false);
+        badge.setClickable(false);
+        badge.setFocusable(false);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
         TextView check = text("✓", 16, theme.accent, true);
+        check.setClickable(false);
+        check.setFocusable(false);
         check.setGravity(Gravity.CENTER);
         GradientDrawable checkBg = new GradientDrawable();
         checkBg.setShape(GradientDrawable.OVAL);
@@ -2656,6 +2685,7 @@ public class MainActivity extends Activity {
 
     private void clearSelectionQuietly() {
         selection.clear();
+        endDragSelection();
         updateSelectionBar();
     }
 
@@ -3681,13 +3711,19 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.2", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.3", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.2")
-                .setMessage("• Sticker réparé : le détourage démarre "
+                .setTitle("Nouveautés 0.6.3")
+                .setMessage("• Coffre réparé : toucher une miniature "
+                        + "l'ouvre, appui long pour restaurer, "
+                        + "supprimer ou sélectionner. Un geste de "
+                        + "sélection hérité ne peut plus avaler les "
+                        + "touches en silence, et toute erreur "
+                        + "d'ouverture s'affiche et part au journal.\n"
+                        + "• Sticker réparé : le détourage démarre "
                         + "maintenant correctement dans son "
                         + "processus isolé. Si un détourage échoue, "
                         + "le code d'erreur exact s'affiche en "
@@ -6367,7 +6403,7 @@ public class MainActivity extends Activity {
         FrameLayout back = circleButton(IconView.CHEVRON, theme.text, theme.card, 44,
                 v -> {
                     vaultUnlocked = false;
-                    vaultSelection.clear();
+                    clearVaultSelection();
                     showScreen(SCR_SEARCH, true);
                 });
         back.setRotation(180f);
@@ -6385,7 +6421,7 @@ public class MainActivity extends Activity {
         FrameLayout lock = circleButton(IconView.LOCK, theme.text, theme.card, 44,
                 v -> {
                     vaultUnlocked = false;
-                    vaultSelection.clear();
+                    clearVaultSelection();
                     toast("Coffre verrouillé");
                     showScreen(SCR_SEARCH, true);
                 });
@@ -6411,6 +6447,39 @@ public class MainActivity extends Activity {
             grid.setPadding(dp(2), dp(4), dp(2), dp(150));
             grid.setClipToPadding(false);
             installDragSelection(grid);
+            // Tap / appui long au niveau de la grille (0.6.3) : les
+            // listeners posés sur chaque cellule d'une GridView sont
+            // à la merci de l'interception des gestes par
+            // l'AbsListView ; l'item click de la grille est le chemin
+            // canonique, toujours livré.
+            grid.setOnItemClickListener((parent, view, position, id) -> {
+                int action = VaultLogic.tapAction(vaultSelection.isEmpty(),
+                        openingViewer, position, items.size());
+                if (action == VaultLogic.TAP_TOGGLE_SELECTION) {
+                    toggleVaultSelection(items.get(position));
+                } else if (action == VaultLogic.TAP_OPEN) {
+                    openVaultItem(items, position, view);
+                } else if (action == VaultLogic.TAP_ERROR) {
+                    vaultOpenError("position invalide");
+                }
+                // TAP_IGNORE_OPENING : double tap, visionneuse en cours.
+            });
+            grid.setOnItemLongClickListener((parent, view, position, id) -> {
+                int action = VaultLogic.longAction(vaultSelection.isEmpty(),
+                        position, items.size());
+                if (action == VaultLogic.LONG_MENU) {
+                    showVaultItemMenu(items.get(position), items, position);
+                } else if (action == VaultLogic.LONG_DRAG_SELECTION) {
+                    MediaItem item = items.get(position);
+                    Set<String> base = new LinkedHashSet<>(vaultSelection);
+                    toggleVaultSelection(item);
+                    beginDragSelection(items, position, true,
+                            vaultSelection.contains(item.uri), base);
+                } else {
+                    vaultOpenError("position invalide");
+                }
+                return true;
+            });
             reanchor(grid, "vault", vaultSavedPos, vaultAnchorUri,
                     itemKeys(items), 3);
             vaultAdapter = new BaseAdapter() {
@@ -6440,31 +6509,12 @@ public class MainActivity extends Activity {
                     boolean selected = vaultSelection.contains(item.uri);
                     bindSelectionVisual(cell, overlay, check, item, items,
                             position, true, selected);
-                    cell.setOnClickListener(v -> {
-                        if (!vaultSelection.isEmpty()) {
-                            toggleVaultSelection(item);
-                        } else {
-                            if (openingViewer) return;
-                            MediaHolder.items = new ArrayList<>(items);
-                            MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
-                                position, MediaHolder.items.size()));
-                            MediaHolder.trashed = false;
-                            expectingVaultReturn = true;
-                            openViewer(v);
-                        }
-                    });
-                    cell.setOnLongClickListener(v -> {
-                        if (vaultSelection.isEmpty()) {
-                            showVaultItemMenu(item, items, position);
-                        } else {
-                            Set<String> base =
-                                    new LinkedHashSet<>(vaultSelection);
-                            toggleVaultSelection(item);
-                            beginDragSelection(items, position, true,
-                                    vaultSelection.contains(item.uri), base);
-                        }
-                        return true;
-                    });
+                    // Aucun listener sur la cellule : tap et appui
+                    // long arrivent par la grille (0.6.3). Une cellule
+                    // cliquable empêcherait l'item click de la grille.
+                    cell.setClickable(false);
+                    cell.setLongClickable(false);
+                    cell.setFocusable(false);
                     return cell;
                 }
             };
@@ -6476,7 +6526,8 @@ public class MainActivity extends Activity {
         LinearLayout footer = row();
         footer.setPadding(dp(16), dp(8), dp(16), dp(16) + bottomInset);
         if (vaultSelection.isEmpty()) {
-            TextView hint = text("Appui long : restaurer, supprimer ou sélectionner. "
+            TextView hint = text("Touchez pour ouvrir. Appui long : restaurer, "
+                    + "supprimer ou sélectionner. "
                     + "Verrouillage automatique à la sortie.",
                     12, theme.muted, false);
             hint.setGravity(Gravity.CENTER);
@@ -6496,6 +6547,43 @@ public class MainActivity extends Activity {
         updateVaultSubtitle();
     }
 
+    /**
+     * Ouvre un élément du coffre dans la visionneuse. Jamais de
+     * silence : échec = encadré honnête + entrée au journal
+     * (type d'erreur seul, ni nom ni URI).
+     */
+    private void openVaultItem(List<MediaItem> items, int position, View cell) {
+        try {
+            if (!VaultLogic.validIndex(position, items.size())) {
+                vaultOpenError("position invalide");
+                return;
+            }
+            MediaHolder.items = new ArrayList<>(items);
+            MediaHolder.index = position;
+            MediaHolder.trashed = false;
+            expectingVaultReturn = true;
+            if (!openViewer(cell)) {
+                expectingVaultReturn = false;
+                if (!openingViewer) vaultOpenError("visionneuse non ouverte");
+            }
+        } catch (Throwable e) {
+            expectingVaultReturn = false;
+            openingViewer = false;
+            vaultOpenError(e.getClass().getSimpleName());
+        }
+    }
+
+    private void vaultOpenError(String detail) {
+        CrashLog.record(this, "coffre", "ouverture impossible", detail);
+        new NiceDialog.Builder(this)
+                .setTitle("Coffre")
+                .setMessage("Impossible d'ouvrir cet élément du coffre. "
+                        + "Il est conservé intact.\n\nDétail technique : "
+                        + detail)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
     private void showVaultItemMenu(MediaItem item, List<MediaItem> items, int position) {
         String[] options = {"Ouvrir", "Restaurer dans la galerie",
                 "Sélectionner", "Supprimer définitivement"};
@@ -6503,13 +6591,7 @@ public class MainActivity extends Activity {
                 .setTitle(item.name)
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
-                        if (openingViewer) return;
-                        MediaHolder.items = new ArrayList<>(items);
-                        MediaHolder.index = Math.max(0, PerfLogic.clampIndex(
-                                position, MediaHolder.items.size()));
-                        MediaHolder.trashed = false;
-                        expectingVaultReturn = true;
-                        openViewer();
+                        if (!openingViewer) openVaultItem(items, position, null);
                     } else if (which == 1) {
                         restoreVaultItems(Collections.singletonList(item));
                     } else if (which == 2) {
@@ -6530,6 +6612,10 @@ public class MainActivity extends Activity {
                 if (vault.restore(item)) restored++;
             }
             final int count = restored;
+            if (count < items.size()) {
+                CrashLog.record(this, "coffre", "restauration incomplète",
+                        count + "/" + items.size());
+            }
             runOnUiThread(() -> {
                 vaultSelection.clear();
                 toast(count + " élément(s) restauré(s) dans la galerie");
@@ -6552,6 +6638,11 @@ public class MainActivity extends Activity {
                         if (vault.remove(item)) deleted++;
                     }
                     final int count = deleted;
+                    if (count < items.size()) {
+                        CrashLog.record(this, "coffre",
+                                "suppression incomplète",
+                                count + "/" + items.size());
+                    }
                     runOnUiThread(() -> {
                         vaultSelection.clear();
                         toast(count + " élément(s) supprimé(s) du coffre");
