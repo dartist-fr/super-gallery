@@ -24,6 +24,7 @@ import fr.dartist.supergallery.VideoCropLogic;
 import fr.dartist.supergallery.SwipeVideoLogic;
 import fr.dartist.supergallery.StickerLogic;
 import fr.dartist.supergallery.VaultLogic;
+import fr.dartist.supergallery.EphemeralLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -1308,6 +1309,103 @@ public class MediaLogicTest {
                         && StickerLogic.resizeMask(new float[]{1f},
                                 2, 2, 3, 3).length == 0,
                 "0.6.5 : masque même taille copié, entrées invalides vides");
+
+
+        // 0.7.0 : Captures éphémères (délais, programmation, collections).
+        check(EphemeralLogic.delayLabel(45).equals("45 minutes")
+                        && EphemeralLogic.delayLabel(120).equals("2 heures")
+                        && EphemeralLogic.delayLabel(4320).equals("3 jours")
+                        && EphemeralLogic.delayLabel(1440).equals("1 jour")
+                        && EphemeralLogic.delayLabel(60).equals("1 heure")
+                        && EphemeralLogic.delayLabel(0).equals("1 minute")
+                        && EphemeralLogic.delayLabel(90).equals("90 minutes"),
+                "0.7.0 : libellés de délais");
+        check(EphemeralLogic.delayParts(45)[0].equals("45")
+                        && EphemeralLogic.delayParts(4320)[1].equals("jours")
+                        && EphemeralLogic.clampDelayMinutes(999999999L)
+                                == EphemeralLogic.MAX_DELAY_MIN,
+                "0.7.0 : parties de délai et bornes");
+        check(EphemeralLogic.dueAt(1000L, 45) == 1000L + 45L * 60000L
+                        && EphemeralLogic.countdownLabel(
+                                1000L + 44L * 60000L, 1000L)
+                                .equals("dans 44 min")
+                        && EphemeralLogic.countdownLabel(
+                                1000L + 119L * 60000L, 1000L)
+                                .contains("1 h")
+                        && EphemeralLogic.countdownLabel(500L, 1000L)
+                                .equals("échéance atteinte"),
+                "0.7.0 : échéance et compte à rebours");
+        java.util.List<EphemeralLogic.Scheduled> sched =
+                new java.util.ArrayList<>();
+        sched = EphemeralLogic.upsert(sched, new EphemeralLogic.Scheduled(
+                "content://media/1", "Screenshot_a.png", 1000, 100, 5000, 0));
+        sched = EphemeralLogic.upsert(sched, new EphemeralLogic.Scheduled(
+                "content://media/2", "Screenshot_b.png", 2000, 100, 3000, 0));
+        sched = EphemeralLogic.upsert(sched, new EphemeralLogic.Scheduled(
+                "content://media/1", "Screenshot_a.png", 1000, 100, 9000, 0));
+        check(sched.size() == 2 && sched.get(0).dueMillis == 3000
+                        && EphemeralLogic.nextDue(sched) == 3000
+                        && EphemeralLogic.pendingCount(sched) == 2
+                        && EphemeralLogic.pendingBytes(sched) == 3000,
+                "0.7.0 : programmation unique par capture, triée");
+        check(EphemeralLogic.dueItems(sched, 4000).size() == 1
+                        && EphemeralLogic.dueItems(sched, 10000).size() == 2
+                        && EphemeralLogic.remove(sched,
+                                "content://media/2").size() == 1,
+                "0.7.0 : échéances atteintes et annulation");
+        String encoded = EphemeralLogic.encodeScheduled(sched);
+        java.util.List<EphemeralLogic.Scheduled> decoded =
+                EphemeralLogic.decodeScheduled(encoded + "\nligne\tcassée");
+        check(decoded.size() == 2
+                        && decoded.get(1).name.equals("Screenshot_a.png")
+                        && EphemeralLogic.decodeScheduled("").isEmpty()
+                        && EphemeralLogic.decodeScheduled(null).isEmpty(),
+                "0.7.0 : encodage programmations, lignes cassées ignorées");
+        EphemeralLogic.Collection col =
+                new EphemeralLogic.Collection("Jeux");
+        check(EphemeralLogic.toggleInCollection(col, "content://media/1")
+                        && !EphemeralLogic.toggleInCollection(col,
+                                "content://media/1")
+                        && col.uris.isEmpty(),
+                "0.7.0 : bascule collection");
+        col.uris.add("content://media/9");
+        java.util.List<EphemeralLogic.Collection> cols =
+                EphemeralLogic.decodeCollections(
+                        EphemeralLogic.encodeCollections(
+                                java.util.Collections.singletonList(col)));
+        check(cols.size() == 1 && cols.get(0).name.equals("Jeux")
+                        && cols.get(0).uris.contains("content://media/9")
+                        && EphemeralLogic.findCollection(cols, "jeux") != null,
+                "0.7.0 : encodage collections illimitées");
+        MediaItem shot = new MediaItem("content://media/5",
+                "Screenshot_20270101.png", "b", "Screenshots",
+                "Pictures/Screenshots/", "image/png",
+                1767225600000L, 5000, 1080, 2400, 0, false, false);
+        check(EphemeralLogic.matchesSearch(shot, "screenshot", null, null)
+                        && EphemeralLogic.matchesSearch(shot, "facture",
+                                "Facture EDF 42 euros", null)
+                        && !EphemeralLogic.matchesSearch(shot, "facture",
+                                null, null)
+                        && EphemeralLogic.matchesSearch(shot, "jeux", null,
+                                java.util.Collections.singletonList("Jeux")),
+                "0.7.0 : recherche nom, OCR, collection");
+        check(EphemeralLogic.inFilter(shot, EphemeralLogic.FILTER_ALL, sched)
+                        && !EphemeralLogic.inFilter(shot,
+                                EphemeralLogic.FILTER_SCHEDULED, sched)
+                        && EphemeralLogic.inFilter(shot,
+                                EphemeralLogic.FILTER_KEPT, sched),
+                "0.7.0 : filtres grille captures");
+        long monthly = EphemeralLogic.nextMonthlyReminder(1767225600000L);
+        check(monthly > 1767225600000L
+                        && EphemeralLogic.statsLabel(308, 125000000L,
+                                65000000L).contains("308")
+                        && EphemeralLogic.looksLikeScreenshotsFolder(
+                                "Screenshots")
+                        && !EphemeralLogic.looksLikeScreenshotsFolder(
+                                "Camera"),
+                "0.7.0 : rappel mensuel, stats, dossier captures");
+        check(MemoriesLogic.OCR_HONESTY.contains("Captures éphémères"),
+                "0.7.0 : OCR captures annoncé honnêtement");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
