@@ -9,6 +9,66 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.5.0 — les cinq vagues
+
+1. **Nettoyage intelligent** : similaires visuels par empreintes
+   perceptuelles dHash + pHash sur miniatures (double seuil prudent,
+   cache incrémental, meilleure copie gardée, favori toujours gardé),
+   catégorie Super Delete « Photos floues » (variance du laplacien,
+   verdicts prudents, captures exclues, vérification avant toute
+   suppression, rien de pré-coché), rafales conservées, espace
+   récupérable réel affiché. Scans en arrière-plan avec progression
+   et annulation. Limite : seuils non calibrés sur la vraie galerie,
+   premier scan de ~11 000 photos non mesuré sur l'appareil.
+2. **Coffre renforcé** : fichiers chiffrés AES-256-GCM (clé DEK
+   emballée par Android Keystore, index chiffré), migration des
+   anciens éléments en clair élément par élément, vérifiée par
+   déchiffrement complet avant suppression du clair, reprenable,
+   échec = original intact. Vidéos lues en accès aléatoire déchiffré
+   sans clair sur disque. Schéma 3x3 en plus de l'empreinte et du
+   code PIN (hash salé PBKDF2, limite d'essais partagée, PIN maître).
+   Export de secours en fichier unique chiffré protégé par mot de
+   passe (12 caractères min.), import vérifié tout-ou-rien,
+   doublons ignorés. Limites honnêtes : empreinte/PIN/schéma sont la
+   barrière d'accès dans l'appli, la clé Keystore n'est pas liée à
+   l'empreinte (pour ne pas détruire le coffre si les empreintes
+   changent) ; si la clé Keystore devient illisible, les données
+   restent intactes mais seul l'import d'un export de secours
+   récupère le contenu — faites un export.
+3. **Souvenirs et recherche** : carte « Souvenirs et lieux » dans
+   Recherche, souvenirs du même jour il y a 1/2/3 ans (fenêtre
+   ±3 jours dite dans l'écran), albums par lieu regroupés depuis
+   les coordonnées EXIF déjà présentes dans les photos, en option
+   seulement (permission « position des médias » demandée à
+   l'activation, jamais au lancement), libellés en coordonnées
+   arrondies renommables localement, aucun envoi réseau, aucun
+   Geocoder (il peut passer par le réseau), aucune adresse inventée.
+   Recherche du texte dans les photos : impossible localement sans
+   modèle externe — limite écrite dans l'écran, Google Lens par
+   photo reste la porte de sortie à la demande. Pas de faux OCR.
+4. **Éditeur** : recadrage vidéo réel par réencodage H.264
+   (formats centrés, coupe à l'image près, rotation intégrée, son
+   AAC copié quand conservé, progression/annulation, copie même
+   album ; grand côté 1920 px max, vidéos HDR possiblement moins
+   éclatantes, « Original » garde la copie sans réencodage),
+   masque pinceau dans la retouche (peindre/effacer, taille, plume,
+   exposition locale, voile rouge, annuler le trait), collages de
+   2 à 9 photos (grilles, formats, bordures, échange par deux
+   touches, enregistrement dans l'album de la première photo).
+5. **Finition** : la photo grandit depuis sa cellule de galerie et
+   y retourne au Retour (position conservée, animations désactivées
+   respectées, repli fondu si la cellule est inconnue), pilule de
+   navigation en verre dépoli (flou RenderEffect Android 12+,
+   repli opaque avant), police arrondie Nunito intégrée (SIL OFL
+   1.1, licence dans le dépôt).
+
+Tests JVM : 374 vérifications. Aucune de ces nouveautés n'a été
+testée sur l'appareil côté développement : premier scan nettoyage
+et lieux à ~11 000 photos, migration du coffre réel, lecture vidéo
+du coffre, export/import, recadrage vidéo selon codec, fluidité du
+verre dépoli et sensation des transitions restent à valider sur le
+Pixel.
+
 ## Version 0.4.6 — glisser vers le bas pour retourner à la galerie
 
 Sur une photo ou une vidéo, glisser vers le bas suit le doigt : la

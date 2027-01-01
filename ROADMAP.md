@@ -24,8 +24,25 @@ corrections (voir TESTS.md), **0.4.5** position de défilement
 conservée après toute action sur tous les écrans (ancrage par
 élément visible, voisin si l'élément disparaît), **0.4.6** glisser
 vers le bas dans la visionneuse pour retourner à la galerie (photo
-et vidéo, fond éclairci, retour élastique sous le seuil). Tout est
+et vidéo, fond éclairci, retour élastique sous le seuil), **0.5.0**
+les cinq vagues (nettoyage intelligent, coffre chiffré + schéma +
+export, souvenirs et lieux, recadrage vidéo/pinceau/collages,
+transition miniature/verre dépoli/police Nunito). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.5.0
+
+- Vague 1 nettoyage intelligent : similaires visuels dHash+pHash
+  (cache incrémental, favori gardé), photos floues (laplacien,
+  vérification), rafales, récupérable réel, scans annulables.
+- Vague 2 coffre renforcé : AES-256-GCM + Keystore, migration
+  vérifiée reprenable, vidéo en accès aléatoire sans clair disque,
+  schéma 3x3, export/import de secours chiffré vérifié.
+- Vague 3 souvenirs 1/2/3 ans, lieux EXIF opt-in sans réseau ni
+  Geocoder, OCR impossible localement dit dans l'écran (Lens).
+- Vague 4 recadrage vidéo H.264, masque pinceau, collages 2-9.
+- Vague 5 transition miniature, pilule verre dépoli API 31+,
+  police Nunito OFL. Tests JVM 374. Non testé sur l'appareil.
 
 ## Fait en 0.4.6
 

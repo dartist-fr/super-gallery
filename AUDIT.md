@@ -1,4 +1,4 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -271,3 +271,19 @@ Limites honnêtes : aucun test sur l'appareil côté développement
 (sensation, seuil, translucidité réelle, vidéo glissée, paysage) ;
 la galerie derrière n'est révélée que pendant le geste, pas de
 miniature cible animée vers la cellule d'origine.
+
+## 0.5.0 — les cinq vagues (audit des limites)
+
+Fait et compilé, tests JVM 374/374 (nouvelles logiques pures :
+SmartClean, VaultCrypto, Memories, Collage, BrushMask, Transition,
+VideoCrop). Limites assumées : seuils de similarité/flou non
+calibrés sur la vraie galerie ; clé du coffre non liée à
+l'empreinte (barrière UI empreinte/PIN/schéma, export de secours
+recommandé) ; lieux en coordonnées renommables, pas de noms
+d'adresse (aucun Geocoder réseau) ; OCR local impossible sans
+modèle externe, dit dans l'écran ; recadrage vidéo plafonné
+1920 px, HDR possiblement terni, codec selon appareil ; verre
+dépoli Android 12+ seulement. Non testé sur l'appareil côté
+développement : scans à ~11 000 photos, migration du coffre réel,
+vidéo du coffre, export/import SAF, recadrage selon codec,
+fluidité du flou, transitions, métriques Nunito.

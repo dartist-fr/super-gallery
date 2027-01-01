@@ -1,4 +1,4 @@
-# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6
+# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -213,3 +213,19 @@ Non testé sur l'appareil côté développement : sensation réelle du
 geste (seuil, suivi, révélation de la galerie derrière la fenêtre
 translucide), vidéo en lecture glissée, photo zoomée au bord,
 paysage, animations désactivées sur l'appareil.
+
+## 0.5.0 — les cinq vagues
+
+Fait et compilé, tests JVM 374/374 (nouvelles logiques pures :
+SmartClean, VaultCrypto, Memories, Collage, BrushMask, Transition,
+VideoCrop). Limites assumées : seuils de similarité/flou non
+calibrés sur la vraie galerie ; clé du coffre non liée à
+l'empreinte (barrière UI empreinte/PIN/schéma, export de secours
+recommandé) ; lieux en coordonnées renommables, pas de noms
+d'adresse (aucun Geocoder réseau) ; OCR local impossible sans
+modèle externe, dit dans l'écran ; recadrage vidéo plafonné
+1920 px, HDR possiblement terni, codec selon appareil ; verre
+dépoli Android 12+ seulement. Non testé sur l'appareil côté
+développement : scans à ~11 000 photos, migration du coffre réel,
+vidéo du coffre, export/import SAF, recadrage selon codec,
+fluidité du flou, transitions, métriques Nunito.
