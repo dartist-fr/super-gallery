@@ -2,7 +2,8 @@ package fr.dartist.supergallery;
 
 /**
  * Logique pure de la vidéo dans la carte swipe-and-clean (0.5.2) :
- * instant du poster et reconnaissance du tap pause/lecture.
+ * instant du poster, reconnaissance du tap pause/lecture et
+ * cadrage de la TextureView (0.7.4).
  * Testée sur JVM (voir tests/).
  */
 public final class SwipeVideoLogic {
@@ -33,5 +34,84 @@ public final class SwipeVideoLogic {
                                 float slopPx) {
         return Math.abs(dx) <= slopPx && Math.abs(dy) <= slopPx
                 && durationMs >= 0 && durationMs <= 400L;
+    }
+
+    /**
+     * Force du voile coloré de la carte pendant le glissement
+     * (0.7.4, vidéo de référence) : 0 au repos, 1 (voile plein)
+     * dès le seuil de décision atteint, proportionnelle entre les
+     * deux. thresholdPx = seuil de décision en pixels.
+     */
+    public static float veilStrength(float displacementPx,
+                                     float thresholdPx) {
+        if (thresholdPx <= 0f) return 0f;
+        float s = Math.abs(displacementPx) / thresholdPx;
+        return Math.max(0f, Math.min(1f, s));
+    }
+
+    /** Opacité du voile : proportionnelle, pleine (0,88) à force 1. */
+    public static float veilAlpha(float strength) {
+        float s = Math.max(0f, Math.min(1f, strength));
+        return 0.88f * s;
+    }
+
+    /** Rotation normalisée en degrés, dans [0, 360). */
+    public static int normalizeRotation(int rotation) {
+        return ((rotation % 360) + 360) % 360;
+    }
+
+    /**
+     * Cadrage de la vidéo dans la carte : {échelle X, échelle Y,
+     * rotation à appliquer à la TextureView en degrés}.
+     *
+     * Cause du bug signalé le 2027-01-01 (« les vidéos se lancent
+     * sur le côté ») : MediaPlayer applique DÉJÀ la rotation
+     * métadonnée quand il rend vers une Surface (rotation du
+     * décodeur appliquée à la surface depuis Android 6, minSdk 26
+     * ici), et il rapporte les dimensions déjà pivotées
+     * (getVideoWidth/Height = dimensions d'affichage). L'ancien
+     * code re-pivotait la TextureView de la rotation métadonnée :
+     * double rotation, vidéo portrait affichée sur le côté dès la
+     * première image, alors que le poster (déjà droit) était bon.
+     *
+     * Règle : ne jamais re-pivoter ce que le lecteur a pivoté.
+     * On compare les dimensions rapportées par le lecteur aux
+     * dimensions codées et d'affichage (codées échangées si
+     * rotation 90/270) :
+     * - lecteur = affichage (cas normal) : aucune rotation, on
+     *   cadre seulement le rapport d'affichage dans la carte ;
+     * - lecteur = codées, différentes de l'affichage (décodeur
+     *   qui n'aurait pas appliqué la rotation) : on pivote
+     *   nous-mêmes, empreinte échangée bornée dans la carte ;
+     * - dimensions codées inconnues : confiance au lecteur,
+     *   aucune rotation, cadrage sur ses dimensions.
+     * Rotation 180 : dimensions codées = affichage, le lecteur
+     * l'applique, aucune rotation de notre côté.
+     */
+    public static float[] textureFit(int viewW, int viewH,
+                                     int playerW, int playerH,
+                                     int codedW, int codedH,
+                                     int rotation) {
+        if (viewW <= 0 || viewH <= 0) return new float[]{1f, 1f, 0f};
+        int rot = normalizeRotation(rotation);
+        boolean swapped = rot == 90 || rot == 270;
+        boolean codedKnown = codedW > 0 && codedH > 0;
+        int displayW = codedKnown ? (swapped ? codedH : codedW) : playerW;
+        int displayH = codedKnown ? (swapped ? codedW : codedH) : playerH;
+        if (displayW <= 0 || displayH <= 0) return new float[]{1f, 1f, 0f};
+        boolean playerIsCoded = codedKnown && playerW == codedW
+                && playerH == codedH;
+        boolean playerIsDisplay = playerW == displayW && playerH == displayH;
+        if (swapped && playerIsCoded && !playerIsDisplay) {
+            // Le lecteur n'a pas pivoté : à nous de le faire.
+            float scale = Math.min((float) viewW / codedH,
+                    (float) viewH / codedW);
+            return new float[]{codedW * scale / viewW,
+                    codedH * scale / viewH, rot};
+        }
+        float scale = Math.min((float) viewW / displayW,
+                (float) viewH / displayH);
+        return new float[]{displayW * scale / viewW,
+                displayH * scale / viewH, 0f};
     }
 }

@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
     private FrameLayout trashFab;
     private LinearLayout bottomGroup;
     private FrameLayout bottomBar;
+    private View navVeil;
     private TextView greetingPill;
     private View navIndicator;
     private LinearLayout loadingPill;
@@ -255,6 +256,8 @@ public class MainActivity extends Activity {
     private boolean swipeVideoPrepared = false;
     private int swipeVideoGen = 0;
     private int swipeVideoRotation = 0;
+    private int swipeVideoCodedW = 0;
+    private int swipeVideoCodedH = 0;
     private boolean activityResumed = false;
     private int lastScreenForAnim = SCR_PHOTOS;
     private final IconView[] navIcons = new IconView[4];
@@ -727,7 +730,7 @@ public class MainActivity extends Activity {
         // Voile dégradé opaque derrière la barre (0.7.1, lot 2) :
         // le contenu qui défile dessous ne reste plus lisible à
         // travers ni autour de la pilule.
-        View navVeil = new View(this);
+        navVeil = new View(this);
         GradientDrawable veilBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.TRANSPARENT,
@@ -924,8 +927,16 @@ public class MainActivity extends Activity {
                 || screen == SCR_EPHEMERAL;
         // Pendant la sélection, le panneau bas remplace la navigation,
         // comme sur la capture de référence.
-        bottomBar.setVisibility(showNav && !selectionPanelVisible()
-                ? View.VISIBLE : View.GONE);
+        boolean navVisible = showNav && !selectionPanelVisible();
+        bottomBar.setVisibility(navVisible ? View.VISIBLE : View.GONE);
+        // Le voile dégradé n'existe que derrière la barre de
+        // navigation : laissé visible partout, il assombrissait
+        // le bas de la session swipe & clean (boutons Supprimer /
+        // Garder sous un voile noir, signalé le 2027-01-01) et du
+        // panneau de sélection. Même cause, même correction.
+        if (navVeil != null) {
+            navVeil.setVisibility(navVisible ? View.VISIBLE : View.GONE);
+        }
         for (int i = 0; i < 4; i++) {
             boolean active = i == screen;
             navSlots[i].setBackgroundColor(Color.TRANSPARENT);
@@ -4278,13 +4289,26 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.3", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.4", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.3")
-                .setMessage("• Collage compact et zoom par case : "
+                .setTitle("Nouveautés 0.7.4")
+                .setMessage("• Vidéos droites dans le swipe "
+                        + "& clean : les vidéos portrait se "
+                        + "lançaient sur le côté à cause d'une "
+                        + "double rotation, corrigé pour toutes "
+                        + "les rotations, cadrage sans "
+                        + "déformation dans la carte.\n"
+                        + "• Swipe & clean : plus de voile "
+                        + "noir sur les boutons du bas, "
+                        + "« Supprimer » sur une ligne, et "
+                        + "voiles colorés au glissement comme "
+                        + "la vidéo — vert à droite, rouge à "
+                        + "gauche, rose en haut, avec le rond "
+                        + "blanc au centre.\n"
+                        + "• Collage compact et zoom par case : "
                         + "l'aperçu prend moins de place, les "
                         + "contrôles respirent, et l'en-tête ne "
                         + "chevauche plus la barre de statut. "
@@ -6553,6 +6577,7 @@ public class MainActivity extends Activity {
 
         // Bas : corbeille + badge, Supprimer, Garder, cœur.
         LinearLayout bottom = row();
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.setPadding(dp(16), dp(10), dp(16), dp(18 + bottomInset / Math.max(1, dp(1))));
         FrameLayout trashBox = new FrameLayout(this);
         FrameLayout trashButton = circleButton(IconView.TRASH, RED, 0xFF1C1C22, 60,
@@ -6574,15 +6599,27 @@ public class MainActivity extends Activity {
         }
         bottom.addView(trashBox, new LinearLayout.LayoutParams(dp(64), dp(64)));
 
+        // « Supprimer » sur une ligne, jamais coupé (« Supprime /
+        // r » sur la capture du 2027-01-01) : padding horizontal
+        // réduit, une seule ligne, poids supérieur à Garder, même
+        // hauteur pour les deux boutons pleins lumineux.
         Button delete = pillButton("Supprimer", RED, Color.WHITE,
                 v -> animateDecision(card, SwipeSession.Decision.DELETE));
-        LinearLayout.LayoutParams deleteParams = weight(1f);
+        delete.setSingleLine(true);
+        delete.setPadding(dp(6), dp(12), dp(6), dp(12));
+        delete.setMinWidth(0);
+        LinearLayout.LayoutParams deleteParams =
+                new LinearLayout.LayoutParams(0, dp(60), 1.3f);
         deleteParams.setMargins(dp(10), 0, dp(5), 0);
         delete.setLayoutParams(deleteParams);
         bottom.addView(delete);
         Button keep = pillButton("Garder", GREEN, Color.WHITE,
                 v -> animateDecision(card, SwipeSession.Decision.KEEP));
-        LinearLayout.LayoutParams keepParams = weight(1f);
+        keep.setSingleLine(true);
+        keep.setPadding(dp(6), dp(12), dp(6), dp(12));
+        keep.setMinWidth(0);
+        LinearLayout.LayoutParams keepParams =
+                new LinearLayout.LayoutParams(0, dp(60), 1f);
         keepParams.setMargins(dp(5), 0, dp(10), 0);
         keep.setLayoutParams(keepParams);
         bottom.addView(keep);
@@ -6732,6 +6769,8 @@ public class MainActivity extends Activity {
                         if (gen != swipeVideoGen) return;
                         new Thread(() -> {
                             int rotation = 0;
+                            int codedW = 0;
+                            int codedH = 0;
                             android.media.MediaMetadataRetriever retriever =
                                     new android.media.MediaMetadataRetriever();
                             try {
@@ -6743,15 +6782,34 @@ public class MainActivity extends Activity {
                                 if (raw != null) {
                                     rotation = Integer.parseInt(raw);
                                 }
+                                // Dimensions codées (avant rotation) :
+                                // comparées à celles du lecteur pour
+                                // savoir s'il a déjà pivoté (0.7.4).
+                                String rawW = retriever.extractMetadata(
+                                        android.media.MediaMetadataRetriever
+                                                .METADATA_KEY_VIDEO_WIDTH);
+                                String rawH = retriever.extractMetadata(
+                                        android.media.MediaMetadataRetriever
+                                                .METADATA_KEY_VIDEO_HEIGHT);
+                                if (rawW != null) {
+                                    codedW = Integer.parseInt(rawW);
+                                }
+                                if (rawH != null) {
+                                    codedH = Integer.parseInt(rawH);
+                                }
                             } catch (Exception ignored) {
                             } finally {
                                 try { retriever.release(); }
                                 catch (Exception ignored) { }
                             }
                             final int found = rotation;
+                            final int foundW = codedW;
+                            final int foundH = codedH;
                             handler.post(() -> {
                                 if (gen != swipeVideoGen) return;
                                 swipeVideoRotation = found;
+                                swipeVideoCodedW = foundW;
+                                swipeVideoCodedH = foundH;
                                 createSwipePlayer(item, surface, gen);
                             });
                         }).start();
@@ -6843,8 +6901,13 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Cadre la vidéo en « tenir dans la carte », sans déformation,
-     * rotation métadonnée comprise (vidéo portrait de téléphone).
+     * Cadre la vidéo en « tenir dans la carte », sans déformation.
+     * MediaPlayer applique déjà la rotation métadonnée vers la
+     * Surface et rapporte les dimensions pivotées : re-pivoter
+     * ici donnait une vidéo sur le côté (double rotation,
+     * signalé le 2027-01-01). SwipeVideoLogic.textureFit décide
+     * d'après les dimensions codées/rapportées ; en pratique on
+     * ne fait plus que cadrer le rapport d'affichage.
      */
     private void fitSwipeTexture(int videoW, int videoH) {
         TextureView texture = swipeTexture;
@@ -6858,19 +6921,13 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        int rotation = ((swipeVideoRotation % 360) + 360) % 360;
-        boolean swapped = rotation == 90 || rotation == 270;
-        // Après rotation d'un quart de tour, l'empreinte affichée
-        // échange largeur et hauteur : borner en conséquence.
-        float scale = swapped
-                ? Math.min((float) viewW / videoH, (float) viewH / videoW)
-                : Math.min((float) viewW / videoW, (float) viewH / videoH);
-        float sx = videoW * scale / viewW;
-        float sy = videoH * scale / viewH;
+        float[] fit = SwipeVideoLogic.textureFit(viewW, viewH,
+                videoW, videoH, swipeVideoCodedW, swipeVideoCodedH,
+                swipeVideoRotation);
         Matrix matrix = new Matrix();
-        matrix.setScale(sx, sy, viewW / 2f, viewH / 2f);
-        if (rotation != 0) {
-            matrix.postRotate(rotation, viewW / 2f, viewH / 2f);
+        matrix.setScale(fit[0], fit[1], viewW / 2f, viewH / 2f);
+        if (fit[2] != 0f) {
+            matrix.postRotate(fit[2], viewW / 2f, viewH / 2f);
         }
         texture.setTransform(matrix);
     }
@@ -6886,6 +6943,8 @@ public class MainActivity extends Activity {
         swipeVideoPrepared = false;
         swipeVideoUserPaused = false;
         swipeVideoRotation = 0;
+        swipeVideoCodedW = 0;
+        swipeVideoCodedH = 0;
         if (player != null) {
             try { player.stop(); } catch (Exception ignored) { }
             try { player.release(); } catch (Exception ignored) { }
@@ -6928,24 +6987,48 @@ public class MainActivity extends Activity {
         int color = decision == SwipeSession.Decision.DELETE ? RED
                 : decision == SwipeSession.Decision.KEEP ? GREEN : PINK;
         veil.setBackgroundColor(color);
-        veil.setAlpha(0.55f * s);
-        if (!decision.name().equals(badge.getTag())) {
-            badge.setTag(decision.name());
+        // Voile plein comme la vidéo de référence (0.7.4) :
+        // droite vert, gauche rouge, haut rose, opacité
+        // proportionnelle au glissement jusqu'à pleine au seuil.
+        veil.animate().cancel();
+        badge.animate().cancel();
+        veil.setAlpha(SwipeVideoLogic.veilAlpha(s));
+        // Haut : cœur en session normale, horloge en Glisser et
+        // trier (programmer la suppression de la capture).
+        String badgeKey = decision.name()
+                + (ephemeralSession ? "-ephemeral" : "");
+        if (!badgeKey.equals(badge.getTag())) {
+            badge.setTag(badgeKey);
             badge.removeAllViews();
-            int icon = decision == SwipeSession.Decision.DELETE ? IconView.DELETE
+            int icon = decision == SwipeSession.Decision.DELETE ? IconView.TRASH
                     : decision == SwipeSession.Decision.KEEP ? IconView.CHECK
-                    : IconView.HEART;
+                    : ephemeralSession ? IconView.CLOCK : IconView.HEART;
             IconView iconView = new IconView(this, icon, color);
-            iconView.setFilled(decision != SwipeSession.Decision.KEEP);
+            // Glyphe coloré sur rond blanc, pas la tuile verre.
+            iconView.setGlyphOnly(true);
+            iconView.setFilled(decision == SwipeSession.Decision.FAVORITE
+                    && !ephemeralSession);
             FrameLayout.LayoutParams params =
                     new FrameLayout.LayoutParams(dp(56), dp(56));
             params.gravity = Gravity.CENTER;
             badge.addView(iconView, params);
         }
-        badge.setAlpha(Math.min(1f, s * 1.6f));
+        badge.setAlpha(Math.min(1f, s * 1.8f));
         float scale = 0.7f + 0.3f * s;
         badge.setScaleX(scale);
         badge.setScaleY(scale);
+    }
+
+    /** Efface voile et rond central en fondu (retour élastique). */
+    private void fadeCardFeedback(FrameLayout card) {
+        View veil = card.findViewWithTag("swipeVeil");
+        View badge = card.findViewWithTag("swipeBadge");
+        if (veil != null) {
+            veil.animate().alpha(0f).setDuration(260).start();
+        }
+        if (badge != null) {
+            badge.animate().alpha(0f).setDuration(260).start();
+        }
     }
 
     private void installSwipe(FrameLayout card) {
@@ -6975,7 +7058,7 @@ public class MainActivity extends Activity {
                         card.setTranslationY(dy);
                         card.setRotation(0f);
                         setCardFeedback(card, SwipeSession.Decision.FAVORITE,
-                                -dy / dp(150));
+                                SwipeVideoLogic.veilStrength(dy, dp(105)));
                     } else {
                         card.setTranslationX(dx);
                         card.setTranslationY(dy * 0.15f);
@@ -6984,7 +7067,7 @@ public class MainActivity extends Activity {
                         setCardFeedback(card,
                                 dx < 0 ? SwipeSession.Decision.DELETE
                                         : SwipeSession.Decision.KEEP,
-                                Math.abs(dx) / dp(150));
+                                SwipeVideoLogic.veilStrength(dx, dp(100)));
                     }
                     return true;
                 }
@@ -7018,8 +7101,9 @@ public class MainActivity extends Activity {
                             || (dx > dp(36) && vx > 1400))) {
                         animateDecision(card, SwipeSession.Decision.KEEP);
                     } else {
-                        // Retour élastique.
-                        setCardFeedback(card, null, 0f);
+                        // Retour élastique : le voile s'efface en
+                        // fondu avec le retour de la carte.
+                        fadeCardFeedback(card);
                         card.animate()
                                 .translationX(0f).translationY(0f).rotation(0f)
                                 .setDuration(260)

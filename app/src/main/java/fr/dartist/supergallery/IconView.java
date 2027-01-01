@@ -240,6 +240,7 @@ public final class IconView extends View {
     private int glyphColor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean filled;
+    private boolean glyphOnly;
 
     public IconView(Context context, int type, int color) {
         super(context);
@@ -264,6 +265,16 @@ public final class IconView extends View {
 
     public void setFilled(boolean filled) {
         this.filled = filled;
+        invalidate();
+    }
+
+    /**
+     * Force le glyphe dessiné, sans la tuile verre : rond blanc
+     * central du swipe & clean, où la vidéo de référence montre
+     * une corbeille rouge / une coche verte sur blanc (0.7.4).
+     */
+    public void setGlyphOnly(boolean glyphOnly) {
+        this.glyphOnly = glyphOnly;
         invalidate();
     }
 
@@ -298,7 +309,7 @@ public final class IconView extends View {
         super.onDraw(canvas);
         float size = Math.min(getWidth(), getHeight());
         if (size <= 0) return;
-        Bitmap glass = glassBitmap();
+        Bitmap glass = glyphOnly ? null : glassBitmap();
         if (glass != null) {
             float left = (getWidth() - size) / 2f;
             float top = (getHeight() - size) / 2f;
