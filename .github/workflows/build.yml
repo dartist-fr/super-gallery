@@ -1,8 +1,12 @@
 name: Compiler l'APK
 
+# Pas de déclenchement sur push : les versions sont publiées via le site
+# GitHub en plusieurs commits (un par dossier), donc les états intermédiaires
+# sont incomplets et faisaient échouer la CI à chaque fois (mail d'échec à
+# chaque commit). L'APK de release est compilé et testé localement avant
+# publication ; ce workflow reste lançable à la main (onglet Actions >
+# Compiler l'APK > Run workflow) et sur les pull requests.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
