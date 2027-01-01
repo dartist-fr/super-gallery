@@ -24,7 +24,7 @@ jobs:
           java-version: '17'
 
       # Le SDK Android est préinstallé sur les runners GitHub (ANDROID_HOME).
-      # build.sh récupère les dépendances ML Kit épinglées (libs/deps.txt,
+      # build.sh récupère les dépendances épinglées (libs/deps.txt,
       # SHA-256 vérifiés) : réseau requis pour cette étape en CI.
       # L'artefact CI est signé avec une clé de développement générée à la
       # volée : sa signature diffère de l'APK de release signé localement,
@@ -71,5 +71,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Pixelle-APK
-          path: build/Pixelle-0_6_4.apk
+          path: build/Pixelle-0_6_5.apk
           if-no-files-found: error
