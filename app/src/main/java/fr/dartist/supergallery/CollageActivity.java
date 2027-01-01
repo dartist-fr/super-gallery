@@ -401,4 +401,19 @@ public class CollageActivity extends Activity {
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Verrou d'application (0.7.1, lot 1) : retour d'arrière-plan
+        // au-delà du délai de grâce, ou entrée directe sans session
+        // déverrouillée -> on se ferme, Main redemande le PIN.
+        Store lockStore = new Store(this);
+        if (AppLockLogic.secondaryMustClose(lockStore.appLock(),
+                lockStore.hasPin(),
+                PixelleApplication.sessionUnlocked,
+                lockStore.backgroundAt(), System.currentTimeMillis())) {
+            finish();
+        }
+    }
 }

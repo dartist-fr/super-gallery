@@ -204,6 +204,14 @@ public class VideoEditorActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Store lockStore = new Store(this);
+        if (AppLockLogic.secondaryMustClose(lockStore.appLock(),
+                lockStore.hasPin(),
+                PixelleApplication.sessionUnlocked,
+                lockStore.backgroundAt(), System.currentTimeMillis())) {
+            finish();
+            return;
+        }
         handler.removeCallbacks(tick);
         handler.post(tick);
     }

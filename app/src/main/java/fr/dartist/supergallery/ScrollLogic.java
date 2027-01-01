@@ -57,6 +57,24 @@ public final class ScrollLogic {
      * @param columns         nouveau nombre de colonnes
      * @param rowCount        nombre de rangées après l'action
      */
+    /**
+     * Saut des flèches de défilement rapide (0.7.1) : un appui déplace
+     * d'environ 85 % de la hauteur visible, jamais moins d'une rangée
+     * ni plus que le contenu restant. Signe : positif vers le bas.
+     */
+    public static int fastScrollOffset(boolean down, int viewportHeight,
+                                       int minStep) {
+        int step = Math.max(Math.max(1, minStep),
+                (int) Math.round(Math.max(0, viewportHeight) * 0.85));
+        return down ? step : -step;
+    }
+
+    /** Cible d'un appui long : tout en haut ou tout en bas, bornée. */
+    public static int fastScrollTarget(boolean down, int count) {
+        if (count <= 0) return -1;
+        return down ? count - 1 : 0;
+    }
+
     public static int restoreRowForItem(int anchorItemIndex, int savedRow,
                                  int columns, int rowCount) {
         if (rowCount <= 0) return -1;

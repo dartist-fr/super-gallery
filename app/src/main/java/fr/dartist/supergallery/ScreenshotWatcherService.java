@@ -280,11 +280,12 @@ public class ScreenshotWatcherService extends Service {
         // Rappel : programmer au délai par défaut et fermer.
         FrameLayout bell = new FrameLayout(this);
         bell.setBackground(rounded(theme.accent, 30));
-        TextView bellIcon = label("🔔", 15, theme.onAccent, false);
-        bellIcon.setGravity(Gravity.CENTER);
-        bell.addView(bellIcon, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        IconView bellIcon = new IconView(this, IconView.BELL,
+                theme.onAccent);
+        FrameLayout.LayoutParams bellParams =
+                new FrameLayout.LayoutParams(dp(22), dp(22));
+        bellParams.gravity = Gravity.CENTER;
+        bell.addView(bellIcon, bellParams);
         bell.setContentDescription("Me rappeler plus tard");
         bell.setOnClickListener(v -> {
             EphemeralEngine.schedule(this, item, store.defaultDelayMinutes());
@@ -308,7 +309,7 @@ public class ScreenshotWatcherService extends Service {
                 if (slot < 3) {
                     final long delay = store.delayMinutes(slot);
                     String[] parts = EphemeralLogic.delayParts(delay);
-                    button = pill("🕐 " + parts[0] + " " + parts[1],
+                    button = pill(parts[0] + " " + parts[1],
                             slot == 0 ? theme.accent : theme.surface,
                             slot == 0 ? theme.onAccent : theme.text,
                             v -> {
@@ -356,7 +357,7 @@ public class ScreenshotWatcherService extends Service {
         shareDelete.setTextSize(13);
         shareDelete.setLayoutParams(weight(1.6f));
         actions.addView(shareDelete);
-        actions.addView(actionCircle("↗", theme, v -> {
+        actions.addView(actionCircle(IconView.SHARE, theme, v -> {
             dismissOverlay(false);
             Intent share = EphemeralEngine.shareIntent(item);
             share.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -365,7 +366,7 @@ public class ScreenshotWatcherService extends Service {
             } catch (Exception ignored) {
             }
         }));
-        actions.addView(actionCircle("✎", theme, v -> {
+        actions.addView(actionCircle(IconView.PENCIL, theme, v -> {
             dismissOverlay(false);
             MediaHolder.items = java.util.Collections.singletonList(item);
             MediaHolder.index = 0;
@@ -376,23 +377,23 @@ public class ScreenshotWatcherService extends Service {
             } catch (Exception ignored) {
             }
         }));
-        actions.addView(actionCircle("✕", theme, v -> dismissOverlay(true)));
+        actions.addView(actionCircle(IconView.CLOSE, theme, v -> dismissOverlay(true)));
         card.addView(actions);
         return root;
     }
 
-    private FrameLayout actionCircle(String glyph, Theme theme,
+    private FrameLayout actionCircle(int iconType, Theme theme,
                                      View.OnClickListener click) {
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(theme.surface);
         circle.setBackground(bg);
-        TextView icon = label(glyph, 17, theme.text, true);
-        icon.setGravity(Gravity.CENTER);
-        circle.addView(icon, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        IconView icon = new IconView(this, iconType, theme.text);
+        FrameLayout.LayoutParams iconParams =
+                new FrameLayout.LayoutParams(dp(24), dp(24));
+        iconParams.gravity = Gravity.CENTER;
+        circle.addView(icon, iconParams);
         LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(dp(52), dp(52));
         params.setMargins(dp(8), 0, 0, 0);

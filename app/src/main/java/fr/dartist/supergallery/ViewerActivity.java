@@ -2294,10 +2294,9 @@ public class ViewerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         openingEditor = false;
-        if (store.appLock() && store.hasPin()
-                && store.backgroundAt() > 0
-                && System.currentTimeMillis() - store.backgroundAt() > 30_000L
-                && resumedOnce) {
+        if (resumedOnce && AppLockLogic.expired(store.appLock(),
+                store.hasPin(), store.backgroundAt(),
+                System.currentTimeMillis())) {
             finish();
             return;
         }
@@ -2351,7 +2350,7 @@ public class ViewerActivity extends Activity {
         removeNeighborPage();
         pageOffset = 0f;
         if (currentPage != null) currentPage.root.setTranslationX(0f);
-        store.setBackgroundAt(System.currentTimeMillis());
+        // backgroundAt : voir PixelleApplication (0.7.1, lot 1).
         saveVideoPosition();
         if (videoView != null && videoPlaying) {
             safePause();

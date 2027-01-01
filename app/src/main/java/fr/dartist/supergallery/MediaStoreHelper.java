@@ -17,6 +17,19 @@ import java.util.Map;
 /** Lecture des photos et vidéos depuis MediaStore. */
 public final class MediaStoreHelper {
 
+    /**
+     * Ordre unique pagination + affichage (0.7.1, lot 1) : la même
+     * clé que MediaItem.dateMillis (datetaken si présent, sinon
+     * date_modified), puis critères secondaires déterministes.
+     * Avant, la pagination triait par DATE_MODIFIED et l'affichage
+     * re-triait par datetaken : pages incohérentes, photos récentes
+     * à mtime ancien absentes des premières pages.
+     */
+    static final String SORT_ORDER =
+            "CASE WHEN datetaken > 0 THEN datetaken"
+            + " ELSE date_modified * 1000 END DESC,"
+            + " date_modified DESC, _id DESC";
+
     private MediaStoreHelper() {
     }
 
@@ -89,7 +102,7 @@ public final class MediaStoreHelper {
                 queryArgs.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection);
                 queryArgs.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args);
                 queryArgs.putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
-                        MediaStore.MediaColumns.DATE_MODIFIED + " DESC");
+                        SORT_ORDER);
                 queryArgs.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED,
                         trashedOnly ? MediaStore.MATCH_ONLY : MediaStore.MATCH_DEFAULT);
                 if (limit > 0) {
@@ -101,7 +114,7 @@ public final class MediaStoreHelper {
             } else {
                 if (trashedOnly) return items; // pas de corbeille avant Android 11
                 cursor = resolver.query(collection, projection.toArray(new String[0]),
-                        selection, args, MediaStore.MediaColumns.DATE_MODIFIED + " DESC");
+                        selection, args, SORT_ORDER);
             }
             if (cursor == null) return items;
 
@@ -167,7 +180,9 @@ public final class MediaStoreHelper {
         for (MediaItem item : items) {
             Album album = map.get(item.bucketId);
             if (album == null) {
-                album = new Album(item.bucketId, item.bucketName, item.relativePath);
+                album = new Album(item.bucketId,
+                        MediaLogic.albumDisplayName(item.bucketName, item.relativePath),
+                        item.relativePath);
                 album.coverUri = item.uri;
                 map.put(item.bucketId, album);
             }

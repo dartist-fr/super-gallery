@@ -46,6 +46,14 @@ public final class SelectionLogic {
                 && selectedCount(selection, group) == unique.size();
     }
 
+    /** Vrai si une partie seulement du groupe est sélectionnée. */
+    public static boolean isGroupPartiallySelected(
+            Set<String> selection, List<MediaItem> group) {
+        int selected = selectedCount(selection, group);
+        return selected > 0
+                && !isGroupFullySelected(selection, group);
+    }
+
     /**
      * Bascule un groupe : partiellement sélectionné ou vide = tout
      * sélectionner ; entièrement sélectionné = tout désélectionner.

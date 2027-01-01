@@ -122,12 +122,14 @@ public final class MemoriesLogic {
             if (windowDays == 0 || exactCount == items.size()) {
                 return count + " · " + dateLabel(timeZone);
             }
+            // Libellé court (0.7.1) : l'ancien « autour du … (±3
+            // jours, dont N le jour même) » débordait des cartes.
             String exact = exactCount == 0
                     ? ", aucun le jour même"
-                    : exactCount == 1 ? ", dont 1 le jour même"
-                    : ", dont " + exactCount + " le jour même";
-            return count + " · autour du " + dateLabel(timeZone)
-                    + " (±" + windowDays + " jours" + exact + ")";
+                    : exactCount == 1 ? ", 1 le jour même"
+                    : ", " + exactCount + " le jour même";
+            return count + " · ±" + windowDays + " jours autour du "
+                    + dateLabel(timeZone) + exact;
         }
     }
 

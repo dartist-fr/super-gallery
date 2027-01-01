@@ -134,4 +134,26 @@ public final class MediaLogic {
         if (h > 0) return String.format(Locale.FRENCH, "%d:%02d:%02d", h, m, s);
         return String.format(Locale.FRENCH, "%d:%02d", m, s);
     }
+
+    /**
+     * Nom d'album affichable (0.7.1) : bucket_display_name peut être
+     * vide/null (dossier racine…) et donnait des albums sans nom.
+     * Repli : dernier segment du chemin relatif, sinon « Sans nom ».
+     */
+    public static String albumDisplayName(String bucketName,
+                                          String relativePath) {
+        if (bucketName != null && !bucketName.trim().isEmpty()) {
+            return bucketName.trim();
+        }
+        if (relativePath != null) {
+            String path = relativePath.trim();
+            while (path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            int slash = path.lastIndexOf('/');
+            String last = slash >= 0 ? path.substring(slash + 1) : path;
+            if (!last.trim().isEmpty()) return last.trim();
+        }
+        return "Sans nom";
+    }
 }

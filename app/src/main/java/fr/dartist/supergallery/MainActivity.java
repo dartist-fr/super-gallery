@@ -199,6 +199,7 @@ public class MainActivity extends Activity {
 
     // Listes affichées (adaptateurs).
     private List<Object> photoRows = new ArrayList<>(); // DayGroup ou List<MediaItem>
+    private TextView monthBubble; // bulle mois + année pendant le défilement Photos
     private List<MediaItem> displayedPhotos = new ArrayList<>();
     private List<MediaStoreHelper.Album> displayedAlbums = new ArrayList<>();
     private List<MediaItem> displayedList = new ArrayList<>();
@@ -321,6 +322,7 @@ public class MainActivity extends Activity {
             showAppLock();
         } else {
             appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
             checkForUpdateOnOpen();
         }
         if (hasAnyMediaPermission()) {
@@ -363,10 +365,11 @@ public class MainActivity extends Activity {
         super.onResume();
         activityResumed = true;
         openingViewer = false;
-        if (store.appLock() && store.hasPin() && appUnlocked
-                && store.backgroundAt() > 0
-                && System.currentTimeMillis() - store.backgroundAt() > 30_000L) {
+        if (appUnlocked && AppLockLogic.expired(store.appLock(),
+                store.hasPin(), store.backgroundAt(),
+                System.currentTimeMillis())) {
             appUnlocked = false;
+            PixelleApplication.sessionUnlocked = false;
             vaultUnlocked = false;
             showAppLock();
         }
@@ -412,7 +415,9 @@ public class MainActivity extends Activity {
         }
         scrollKeeper.captureAll();
         endDragSelection();
-        store.setBackgroundAt(System.currentTimeMillis());
+        // backgroundAt est écrit par PixelleApplication quand plus
+        // aucune activité n'est visible (0.7.1, lot 1) : ouvrir la
+        // visionneuse ou un éditeur ne compte plus comme arrière-plan.
         // Verrouillage auto du coffre à la sortie de l'application.
         // Retour interne (visionneuse du coffre) : expectingVaultReturn.
         if (!expectingVaultReturn) vaultUnlocked = false;
@@ -711,6 +716,20 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // Voile dégradé opaque derrière la barre (0.7.1, lot 2) :
+        // le contenu qui défile dessous ne reste plus lisible à
+        // travers ni autour de la pilule.
+        View navVeil = new View(this);
+        GradientDrawable veilBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT,
+                        (theme.background & 0x00FFFFFF) | 0xCC000000,
+                        theme.background});
+        navVeil.setBackground(veilBg);
+        FrameLayout.LayoutParams veilParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(132));
+        veilParams.gravity = Gravity.BOTTOM;
+        root.addView(navVeil, veilParams);
         buildBottomNav(root);
         buildSelectionBar(root);
 
@@ -739,21 +758,8 @@ public class MainActivity extends Activity {
         // Groupe unique centré : pilule + espace + corbeille, marges
         // gauche/droite égales par construction (CENTER_HORIZONTAL).
         bottomBar = new FrameLayout(this);
-        View halo = new View(this);
-        GradientDrawable haloBg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.TRANSPARENT,
-                        (theme.accent & 0x00FFFFFF) | 0x55000000});
-        haloBg.setCornerRadius(dp(40));
-        halo.setBackground(haloBg);
-        // Largeur fixe (groupe 322 dp) : un MATCH_PARENT ici
-        // gonflerait bottomBar (wrap_content) à tout l'écran.
-        FrameLayout.LayoutParams haloParams = new FrameLayout.LayoutParams(
-                dp(322), dp(46));
-        haloParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        haloParams.setMargins(dp(6), 0, dp(6), -dp(10));
-        bottomBar.addView(halo, haloParams);
-
+        // Halo supprimé (0.7.1, lot 2) : rectangle violacé décalé,
+        // coupé net en bas par le clipping du parent.
         bottomGroup = row();
         bottomGroup.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout pillBox = new FrameLayout(this);
@@ -802,7 +808,7 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         bottomGroup.addView(spacer, new LinearLayout.LayoutParams(dp(12), 1));
         trashFab = circleButton(IconView.TRASH, 0xFFB388FF,
-                theme.dark ? 0xE61C1C22 : 0xFFFFFFFF, 62,
+                theme.nav, 62,
                 v -> {
                     clearSelectionQuietly();
                     pendingNewAlbum = null;
@@ -937,7 +943,7 @@ public class MainActivity extends Activity {
         GradientDrawable fabBg = new GradientDrawable();
         fabBg.setShape(GradientDrawable.OVAL);
         fabBg.setColor(cleanActive ? theme.accent
-                : theme.dark ? 0xE61C1C22 : 0xFFFFFFFF);
+                : theme.nav);
         trashFab.setBackground(fabBg);
         IconView trashIcon = (IconView) trashFab.getChildAt(0);
         trashIcon.setIconColor(cleanActive ? theme.onAccent : 0xFFB388FF);
@@ -1040,6 +1046,7 @@ public class MainActivity extends Activity {
             public void onScroll(AbsListView view, int firstVisible,
                                  int visibleCount, int totalCount) {
                 scrollKeeper.capture(view);
+                updateMonthBubble(firstVisible);
                 if (PerfLogic.shouldLoadNextPage(firstVisible + visibleCount,
                         totalCount, loadingPage, hasMorePages && !fullLoaded)) {
                     loadNextPage();
@@ -1052,27 +1059,80 @@ public class MainActivity extends Activity {
         photosBox.addView(photosList, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        // Languette bord droit (référence) : taille de la grille.
-        FrameLayout tab = new FrameLayout(this);
-        GradientDrawable tabBg = new GradientDrawable();
-        tabBg.setColor(theme.card);
-        tabBg.setCornerRadii(new float[]{dp(16), dp(16), 0, 0, 0, 0,
-                dp(16), dp(16)});
-        tab.setBackground(tabBg);
-        IconView tabIcon = new IconView(this, IconView.EXPAND, theme.text);
-        FrameLayout.LayoutParams tabIconParams =
-                new FrameLayout.LayoutParams(dp(22), dp(22));
-        tabIconParams.gravity = Gravity.CENTER;
-        tab.addView(tabIcon, tabIconParams);
-        tab.setContentDescription("Taille de la grille");
-        tab.setOnClickListener(v -> cycleGridColumns());
-        FrameLayout.LayoutParams tabParams =
-                new FrameLayout.LayoutParams(dp(30), dp(64));
-        tabParams.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-        photosBox.addView(tab, tabParams);
+        // Les 2 flèches du bord droit : défilement rapide haut/bas
+        // (0.7.1 ; avant, elles changeaient la taille de la grille,
+        // d'où l'impression qu'elles ne servaient pas à descendre).
+        // Bulle mois + année (0.7.1, lot 2), visible seulement
+        // pendant le défilement, à gauche de la pilule de flèches.
+        monthBubble = text("", 13, theme.onAccent, true);
+        monthBubble.setBackground(rounded(theme.accent, 18));
+        monthBubble.setPadding(dp(14), dp(8), dp(14), dp(8));
+        monthBubble.setAlpha(0f);
+        FrameLayout.LayoutParams bubbleParams =
+                new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT);
+        bubbleParams.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+        bubbleParams.setMargins(0, 0, dp(54), 0);
+        photosBox.addView(monthBubble, bubbleParams);
+        photosBox.addView(fastScrollArrows(photosList, true),
+                fastScrollParams());
         layout.addView(photosBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
+    }
+
+    /** Bulle mois + année du premier jour visible (Photos). */
+    private void updateMonthBubble(int firstVisible) {
+        if (monthBubble == null) return;
+        String label = null;
+        for (int i = Math.min(firstVisible, photoRows.size() - 1);
+                i >= 0; i--) {
+            Object row = photoRows.get(i);
+            if (row instanceof CleanLogic.DayGroup) {
+                CleanLogic.DayGroup group = (CleanLogic.DayGroup) row;
+                if (!group.items.isEmpty()) {
+                    java.util.Calendar cal = java.util.Calendar.getInstance();
+                    cal.setTimeInMillis(group.items.get(0).dateMillis);
+                    String month = CleanLogic.MONTHS_FR[
+                            cal.get(java.util.Calendar.MONTH)];
+                    label = Character.toUpperCase(month.charAt(0))
+                            + month.substring(1) + " "
+                            + cal.get(java.util.Calendar.YEAR);
+                }
+                break;
+            }
+        }
+        if (label == null) return;
+        monthBubble.setText(label);
+        monthBubble.animate().cancel();
+        monthBubble.setAlpha(1f);
+        handler.removeCallbacksAndMessages(monthBubble);
+        handler.postDelayed(() -> monthBubble.animate()
+                .alpha(0f).setDuration(250).start(), 1400);
+    }
+
+    /**
+     * Pilule de flèches visible seulement pendant le défilement
+     * (0.7.1, lot 2) : avant, elle recouvrait en permanence une
+     * vignette et le bouton de sélection du jour. Elle réapparaît
+     * dès que la liste bouge et s'efface après 1,4 s d'arrêt ;
+     * pendant ce temps elle reste touchable.
+     */
+    private void showArrowsWhileScrolling(View list, View pill) {
+        pill.setAlpha(0f);
+        pill.setVisibility(View.INVISIBLE);
+        final Runnable[] hide = new Runnable[1];
+        hide[0] = () -> pill.animate().alpha(0f).setDuration(250)
+                .withEndAction(() -> pill.setVisibility(View.INVISIBLE))
+                .start();
+        list.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            pill.setVisibility(View.VISIBLE);
+            pill.animate().cancel();
+            pill.setAlpha(1f);
+            handler.removeCallbacks(hide[0]);
+            handler.postDelayed(hide[0], 1400);
+        });
     }
 
     private void cycleGridColumns() {
@@ -1081,6 +1141,147 @@ public class MainActivity extends Activity {
         store.setGridColumns(next);
         toast(next + " colonnes");
         refresh();
+    }
+
+    private FrameLayout.LayoutParams fastScrollParams() {
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(dp(40), dp(96));
+        params.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+        params.setMargins(0, 0, dp(6), 0);
+        return params;
+    }
+
+    /**
+     * Pilule verticale à 2 flèches (haut/bas) posée par-dessus une
+     * liste : appui = saut d'environ un écran, appui long = tout en
+     * haut / tout en bas. Surfaces : Photos, Albums, dossier ouvert
+     * (favoris, vidéos, corbeille, album), résultats de Recherche.
+     * Les autres écrans défilent en ScrollView sans flèches.
+     */
+    private View fastScrollArrows(AbsListView list, boolean paginated) {
+        LinearLayout pill = column();
+        pill.setBackground(rounded(theme.card, 20));
+        pill.setElevation(dp(6));
+        pill.addView(fastScrollButton(list, false, paginated),
+                new LinearLayout.LayoutParams(dp(40), dp(48)));
+        View divider = new View(this);
+        divider.setBackgroundColor(theme.muted);
+        divider.setAlpha(0.35f);
+        LinearLayout.LayoutParams dividerParams =
+                new LinearLayout.LayoutParams(dp(20), dp(1));
+        dividerParams.gravity = Gravity.CENTER_HORIZONTAL;
+        pill.addView(divider, dividerParams);
+        pill.addView(fastScrollButton(list, true, paginated),
+                new LinearLayout.LayoutParams(dp(40), dp(47)));
+        showArrowsWhileScrolling(list, pill);
+        return pill;
+    }
+
+    /** Même pilule pour les écrans en ScrollView (Super Delete,
+     *  captures éphémères, réglages, groupes, corps Recherche). */
+    private View fastScrollArrows(ScrollView scroll) {
+        LinearLayout pill = column();
+        pill.setBackground(rounded(theme.card, 20));
+        pill.setElevation(dp(6));
+        for (int i = 0; i < 2; i++) {
+            final boolean down = i == 1;
+            if (down) {
+                View divider = new View(this);
+                divider.setBackgroundColor(theme.muted);
+                divider.setAlpha(0.35f);
+                LinearLayout.LayoutParams dividerParams =
+                        new LinearLayout.LayoutParams(dp(20), dp(1));
+                dividerParams.gravity = Gravity.CENTER_HORIZONTAL;
+                pill.addView(divider, dividerParams);
+            }
+            FrameLayout button = new FrameLayout(this);
+            IconView icon = new IconView(this,
+                    down ? IconView.CHEVRON_DOWN : IconView.CHEVRON_UP,
+                    theme.text);
+            FrameLayout.LayoutParams iconParams =
+                    new FrameLayout.LayoutParams(dp(24), dp(24));
+            iconParams.gravity = Gravity.CENTER;
+            button.addView(icon, iconParams);
+            button.setContentDescription(down
+                    ? "Descendre plus vite (appui long : tout en bas)"
+                    : "Remonter plus vite (appui long : tout en haut)");
+            button.setOnClickListener(v -> scroll.smoothScrollBy(0,
+                    ScrollLogic.fastScrollOffset(down,
+                            scroll.getHeight(), dp(120))));
+            button.setOnLongClickListener(v -> {
+                scroll.fullScroll(down ? View.FOCUS_DOWN : View.FOCUS_UP);
+                return true;
+            });
+            pill.addView(button, new LinearLayout.LayoutParams(
+                    dp(40), down ? dp(47) : dp(48)));
+        }
+        showArrowsWhileScrolling(scroll, pill);
+        return pill;
+    }
+
+    /** Pose les flèches par-dessus un contenu défilant pleine zone. */
+    private View withFastScrollArrows(View content, View arrows) {
+        FrameLayout box = new FrameLayout(this);
+        box.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        box.addView(arrows, fastScrollParams());
+        return box;
+    }
+
+    private View fastScrollButton(AbsListView list, boolean down,
+                                  boolean paginated) {
+        FrameLayout button = new FrameLayout(this);
+        IconView icon = new IconView(this,
+                down ? IconView.CHEVRON_DOWN : IconView.CHEVRON_UP,
+                theme.text);
+        FrameLayout.LayoutParams iconParams =
+                new FrameLayout.LayoutParams(dp(24), dp(24));
+        iconParams.gravity = Gravity.CENTER;
+        button.addView(icon, iconParams);
+        button.setContentDescription(down
+                ? "Descendre plus vite (appui long : tout en bas)"
+                : "Remonter plus vite (appui long : tout en haut)");
+        button.setOnClickListener(v -> {
+            int count = list.getCount();
+            if (count == 0) {
+                toast("Rien à faire défiler ici");
+                return;
+            }
+            int offset = ScrollLogic.fastScrollOffset(down,
+                    list.getHeight(), dp(120));
+            list.smoothScrollBy(offset, 350);
+            if (down && paginated) loadNextPage();
+        });
+        button.setOnLongClickListener(v -> {
+            int count = list.getCount();
+            if (count == 0) {
+                toast("Rien à faire défiler ici");
+                return true;
+            }
+            if (down && paginated && !fullLoaded) {
+                // Tout en bas suppose la galerie entière : charger
+                // le reste puis sauter à la fin dès qu'elle arrive.
+                ensureFullMedia();
+                jumpToListEndWhenLoaded(list, 0);
+            } else {
+                int target = ScrollLogic.fastScrollTarget(down, count);
+                if (target >= 0) list.setSelection(target);
+            }
+            return true;
+        });
+        return button;
+    }
+
+    private void jumpToListEndWhenLoaded(AbsListView list, int attempt) {
+        handler.postDelayed(() -> {
+            if (list.getCount() > 0) {
+                list.setSelection(list.getCount() - 1);
+            }
+            if (!fullLoaded && attempt < 20) {
+                jumpToListEndWhenLoaded(list, attempt + 1);
+            }
+        }, 400);
     }
 
     private void showPhotosMenu() {
@@ -1541,30 +1742,38 @@ public class MainActivity extends Activity {
                 }
                 title.setText(group.title);
                 weekday.setText(group.weekday);
-                // Grand cercle du jour, comme la capture : gris vide si le
-                // jour chargé n'est pas entièrement sélectionné (partiel
-                // compris), violet plein à coche blanche si tout l'est.
+                // Cercle du jour (0.7.1, lot 2) : plus petit, contour
+                // visible, coche toujours présente — pleine si tout
+                // le jour est sélectionné, accent si partiel, en
+                // filigrane si rien ne l'est. Avant : disque gris
+                // vide, rien ne disait que c'était un bouton.
                 boolean daySelected = SelectionLogic.isGroupFullySelected(
                         selection, group.items);
+                boolean dayPartial = SelectionLogic
+                        .isGroupPartiallySelected(selection, group.items);
                 dayButton.removeAllViews();
                 View circle = new View(MainActivity.this);
                 GradientDrawable circleBg = new GradientDrawable();
                 circleBg.setShape(GradientDrawable.OVAL);
                 circleBg.setColor(daySelected ? theme.accent
                         : theme.dark ? 0xFF2A2A33 : 0xFFD8D8E0);
+                circleBg.setStroke(dp(2), daySelected || dayPartial
+                        ? theme.accent : theme.muted);
                 circle.setBackground(circleBg);
                 FrameLayout.LayoutParams circleParams =
-                        new FrameLayout.LayoutParams(dp(38), dp(38));
+                        new FrameLayout.LayoutParams(dp(30), dp(30));
                 circleParams.gravity = Gravity.CENTER;
                 dayButton.addView(circle, circleParams);
-                if (daySelected) {
-                    TextView dayCheck = text("✓", 20, Color.WHITE, true);
-                    dayCheck.setGravity(Gravity.CENTER);
-                    FrameLayout.LayoutParams checkParams =
-                            new FrameLayout.LayoutParams(dp(38), dp(38));
-                    checkParams.gravity = Gravity.CENTER;
-                    dayButton.addView(dayCheck, checkParams);
-                }
+                TextView dayCheck = text("✓", 15,
+                        daySelected ? theme.onAccent
+                                : dayPartial ? theme.accent : theme.muted,
+                        true);
+                dayCheck.setGravity(Gravity.CENTER);
+                if (!daySelected && !dayPartial) dayCheck.setAlpha(0.55f);
+                FrameLayout.LayoutParams checkParams =
+                        new FrameLayout.LayoutParams(dp(30), dp(30));
+                checkParams.gravity = Gravity.CENTER;
+                dayButton.addView(dayCheck, checkParams);
                 dayButton.setContentDescription(daySelected
                         ? "Désélectionner tout le jour " + group.title
                         : "Sélectionner tout le jour " + group.title);
@@ -1668,7 +1877,7 @@ public class MainActivity extends Activity {
         LinearLayout tools = row();
         tools.setPadding(dp(16), dp(2), dp(16), dp(10));
         EditText search = new EditText(this);
-        search.setHint("🔍  Rechercher");
+        search.setHint("Rechercher");
         search.setText(albumQuery);
         search.setSelection(albumQuery.length());
         search.setTextColor(theme.text);
@@ -1696,6 +1905,14 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable s) {
             }
         });
+        // Icône loupe vectorielle de l'app (0.7.1), pas d'emoji.
+        IconView albumSearchIcon = new IconView(this, IconView.SEARCH,
+                theme.muted);
+        LinearLayout.LayoutParams albumIconParams =
+                new LinearLayout.LayoutParams(dp(30), dp(30));
+        albumIconParams.gravity = Gravity.CENTER_VERTICAL;
+        albumIconParams.setMargins(0, 0, dp(8), 0);
+        tools.addView(albumSearchIcon, albumIconParams);
         tools.addView(search);
         FrameLayout add = circleButton(IconView.PLUS, theme.text, theme.card, 50,
                 v -> createAlbumFlow());
@@ -1732,7 +1949,13 @@ public class MainActivity extends Activity {
         albumsGrid.setAdapter(albumsAdapter);
         scrollKeeper.register(albumsGrid, "albums");
         installPinch(albumsGrid, false);
-        layout.addView(albumsGrid, new LinearLayout.LayoutParams(
+        FrameLayout albumsBox = new FrameLayout(this);
+        albumsBox.addView(albumsGrid, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        albumsBox.addView(fastScrollArrows(albumsGrid, false),
+                fastScrollParams());
+        layout.addView(albumsBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
     }
@@ -1822,10 +2045,10 @@ public class MainActivity extends Activity {
                 View gradient = new View(MainActivity.this);
                 GradientDrawable grad = new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{Color.TRANSPARENT, 0x99000000});
+                        new int[]{Color.TRANSPARENT, 0xCC000000}); // 0.7.1 : lisible sur image claire
                 gradient.setBackground(grad);
                 FrameLayout.LayoutParams gradParams = new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, dp(76));
+                        FrameLayout.LayoutParams.MATCH_PARENT, dp(96));
                 gradParams.gravity = Gravity.BOTTOM;
                 card.addView(gradient, gradParams);
                 FrameLayout textBox = new FrameLayout(MainActivity.this);
@@ -1834,6 +2057,10 @@ public class MainActivity extends Activity {
                 name = text("", 15, Color.WHITE, true);
                 name.setGravity(Gravity.CENTER);
                 name.setSingleLine(true);
+                // Ellipse en fin (0.7.1) : avant, texte centré rogné
+                // des deux côtés sans « … ».
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
                 count = text("", 12, 0xFFD8D8DE, false);
                 count.setGravity(Gravity.CENTER);
                 texts.addView(name);
@@ -1842,7 +2069,7 @@ public class MainActivity extends Activity {
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.WRAP_CONTENT);
                 textsParams.gravity = Gravity.BOTTOM;
-                textsParams.setMargins(dp(6), 0, dp(6), dp(10));
+                textsParams.setMargins(dp(12), 0, dp(12), dp(10));
                 textBox.addView(texts, textsParams);
                 card.addView(textBox, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1861,6 +2088,9 @@ public class MainActivity extends Activity {
             card.setLayoutParams(new GridView.LayoutParams(
                     GridView.LayoutParams.MATCH_PARENT,
                     Math.round(cardSize * 1.2f))); // portrait, comme la référence
+            // Coins arrondis après recyclage/redimensionnement
+            // (0.7.1) : l'outline n'était pas invalidé.
+            card.invalidateOutline();
 
             MediaStoreHelper.Album album = displayedAlbums.get(position);
             Map<String, String> covers = store.albumCovers();
@@ -1958,7 +2188,13 @@ public class MainActivity extends Activity {
         listGrid.setAdapter(listAdapter);
         scrollKeeper.register(listGrid, "list");
         installPinch(listGrid, true);
-        layout.addView(listGrid, new LinearLayout.LayoutParams(
+        FrameLayout listBox = new FrameLayout(this);
+        listBox.addView(listGrid, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        listBox.addView(fastScrollArrows(listGrid, false),
+                fastScrollParams());
+        layout.addView(listBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
     }
@@ -2627,7 +2863,7 @@ public class MainActivity extends Activity {
         if (vault) {
             addSelectionAction(actions, IconView.UNDO, "Restaurer",
                     v -> restoreVaultItems(selectedVaultItems()));
-            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+            addSelectionAction(actions, IconView.DELETE, "Supprimer",
                     v -> deleteVaultItems(selectedVaultItems()));
         } else if (screen == SCR_LIST && listMode == LIST_TRASH) {
             addSelectionAction(actions, IconView.SHARE, "Partager",
@@ -2640,7 +2876,7 @@ public class MainActivity extends Activity {
                     v -> chooseAlbumForSelection(false));
             addSelectionAction(actions, IconView.MOVE, "Déplacer",
                     v -> chooseAlbumForSelection(true));
-            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+            addSelectionAction(actions, IconView.DELETE, "Supprimer",
                     v -> deleteSelectionPermanently());
         } else {
             addSelectionAction(actions, IconView.SHARE, "Partager",
@@ -2653,7 +2889,7 @@ public class MainActivity extends Activity {
                     v -> chooseAlbumForSelection(false));
             addSelectionAction(actions, IconView.MOVE, "Déplacer",
                     v -> chooseAlbumForSelection(true));
-            addSelectionAction(actions, IconView.TRASH, "Supprimer",
+            addSelectionAction(actions, IconView.DELETE, "Supprimer",
                     v -> trashSelection());
         }
         selectionBar.addView(actions);
@@ -3145,10 +3381,18 @@ public class MainActivity extends Activity {
         search.setTextSize(15);
         search.setBackground(rounded(theme.card, 26));
         search.setPadding(dp(18), dp(13), dp(18), dp(13));
-        LinearLayout.LayoutParams searchParams = matchWrap();
-        searchParams.setMargins(dp(16), dp(2), dp(16), dp(14));
-        search.setLayoutParams(searchParams);
-        layout.addView(search);
+        LinearLayout searchRow = row();
+        searchRow.setPadding(dp(16), dp(2), dp(16), dp(14));
+        IconView searchIcon = new IconView(this, IconView.SEARCH,
+                theme.muted);
+        LinearLayout.LayoutParams searchIconParams =
+                new LinearLayout.LayoutParams(dp(30), dp(30));
+        searchIconParams.gravity = Gravity.CENTER_VERTICAL;
+        searchIconParams.setMargins(0, 0, dp(8), 0);
+        searchRow.addView(searchIcon, searchIconParams);
+        search.setLayoutParams(weight(1f));
+        searchRow.addView(search);
+        layout.addView(searchRow);
 
         FrameLayout content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(
@@ -3158,9 +3402,11 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scrollKeeper.register(scroll, "search-body");
         LinearLayout body = column();
-        body.setPadding(dp(16), 0, dp(16), dp(112));
+        body.setPadding(dp(16), dp(8), dp(16), dp(112)); // 0.7.1 : haut des tuiles non rogné
         scroll.addView(body);
-        content.addView(scroll);
+        View searchBodyBox = withFastScrollArrows(scroll,
+                fastScrollArrows(scroll));
+        content.addView(searchBodyBox);
 
         GridView results = new GridView(this);
         searchGrid = results;
@@ -3174,8 +3420,12 @@ public class MainActivity extends Activity {
         results.setAdapter(searchAdapter);
         installDragSelection(results);
         results.setVisibility(searchQuery.trim().isEmpty() ? View.GONE : View.VISIBLE);
-        scroll.setVisibility(searchQuery.trim().isEmpty() ? View.VISIBLE : View.GONE);
+        searchBodyBox.setVisibility(
+                searchQuery.trim().isEmpty() ? View.VISIBLE : View.GONE);
         content.addView(results);
+        View searchArrows = fastScrollArrows(results, false);
+        searchArrows.setVisibility(results.getVisibility());
+        content.addView(searchArrows, fastScrollParams());
 
         final Runnable[] pending = new Runnable[1];
         search.addTextChangedListener(new TextWatcher() {
@@ -3193,7 +3443,10 @@ public class MainActivity extends Activity {
                     scrollKeeper.reset("search-results");
                     boolean searching = !searchQuery.trim().isEmpty();
                     results.setVisibility(searching ? View.VISIBLE : View.GONE);
-                    scroll.setVisibility(searching ? View.GONE : View.VISIBLE);
+                    searchArrows.setVisibility(
+                            searching ? View.VISIBLE : View.GONE);
+                    searchBodyBox.setVisibility(
+                            searching ? View.GONE : View.VISIBLE);
                     results.setNumColumns(store.gridColumns());
                     refresh();
                 };
@@ -3216,7 +3469,7 @@ public class MainActivity extends Activity {
         body.addView(searchButtonRow(
                 searchButton(IconView.HEART, "Favoris", null, true,
                         v -> openList(LIST_FAVORITES, null, null)),
-                searchButton(IconView.PLAY, "Vidéos", null, true,
+                searchButton(IconView.VIDEO, "Vidéos", null, true,
                         v -> openList(LIST_VIDEOS, null, null))));
         if (!store.hideVaultButton()) {
             body.addView(searchButtonRow(
@@ -3252,13 +3505,13 @@ public class MainActivity extends Activity {
 
         body.addView(buildMemoriesPlacesCard());
         body.addView(searchButtonRow(
-                searchButton(IconView.CALENDAR, "Captures éphémères",
+                searchButton(IconView.CLOCK, "Captures éphémères",
                         ephemeral.enabled() ? "actif" : null, true,
                         v -> {
                             ephemeralTab = 0;
                             showScreen(SCR_EPHEMERAL, true);
                         }),
-                searchButton(IconView.TRASH, "Programmées",
+                searchButton(IconView.CLOCK, "Programmées",
                         String.valueOf(EphemeralLogic.pendingCount(
                                 ephemeral.scheduled())), true,
                         v -> {
@@ -3780,11 +4033,18 @@ public class MainActivity extends Activity {
         rowLayout.addView(texts);
         Switch toggle = new Switch(this);
         toggle.setChecked(checked);
-        android.content.res.ColorStateList tint =
-                android.content.res.ColorStateList.valueOf(theme.accent);
-        toggle.setThumbTintList(tint);
-        toggle.setTrackTintList(android.content.res.ColorStateList.valueOf(
-                (theme.accent & 0x00FFFFFF) | 0x66000000));
+        // Couleurs par état (0.7.1) : éteint = curseur gris, piste
+        // grise ; avant, tout était violet et un interrupteur éteint
+        // ressemblait à un allumé.
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}};
+        toggle.setThumbTintList(new android.content.res.ColorStateList(
+                states, new int[]{theme.accent, theme.muted}));
+        toggle.setTrackTintList(new android.content.res.ColorStateList(
+                states, new int[]{
+                        (theme.accent & 0x00FFFFFF) | 0x66000000,
+                        theme.divider}));
         toggle.setOnCheckedChangeListener(listener);
         rowLayout.addView(toggle);
         rowLayout.setOnClickListener(v -> toggle.toggle());
@@ -3807,8 +4067,10 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        layout.addView(withFastScrollArrows(scroll,
+                        fastScrollArrows(scroll)),
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Nouveautés.
         LinearLayout news = row();
@@ -3823,13 +4085,38 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.0", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.1", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.0")
-                .setMessage("• Captures éphémères : nouvelle section "
+                .setTitle("Nouveautés 0.7.1")
+                .setMessage("• Flèches de défilement rapide : "
+                        + "les 2 flèches au bord droit descendent "
+                        + "et remontent vraiment (appui = un écran, "
+                        + "appui long = tout en haut / tout en bas), "
+                        + "sur Photos, Albums, dossier ouvert, "
+                        + "Recherche, Coffre, Super Delete, "
+                        + "captures éphémères et Réglages.\n"
+                        + "• Nouvelles icônes verre pour les "
+                        + "actions principales (Photos, Albums, "
+                        + "Recherche, Réglages, favori, partage, "
+                        + "corbeille, supprimer, copier, déplacer, "
+                        + "informations, crayon), variante sombre "
+                        + "ou claire selon le thème. Les autres "
+                        + "icônes restent celles d'avant.\n"
+                        + "• Verrou : éditer plus de 30 secondes "
+                        + "ne redemande plus le code ; après un "
+                        + "vrai arrière-plan, les éditeurs se "
+                        + "referment aussi. Timeline triée dans "
+                        + "le même ordre partout.\n"
+                        + "• Visuel : barre de navigation opaque, "
+                        + "bouton du jour lisible, albums nommés, "
+                        + "thème Clair/Sombre/Système, "
+                        + "interrupteurs éteints en gris, filtres "
+                        + "Super Delete lisibles, texte contrasté "
+                        + "sur les accents clairs.\n"
+                        + "• Captures éphémères : nouvelle section "
                         + "(Super Delete, Recherche, Réglages). À chaque "
                         + "capture d'écran, une fenêtre propose de la "
                         + "supprimer dans 45 minutes, 2 heures ou 3 jours "
@@ -3940,21 +4227,46 @@ public class MainActivity extends Activity {
         // Apparence.
         LinearLayout appearance = settingsSection("Apparence");
         LinearLayout appCard = sectionCard(appearance);
-        appCard.addView(switchRow(IconView.MOON, "Mode sombre",
-                theme.dark ? "Thème sombre activé" : "Thème clair activé",
-                theme.dark,
-                (button, isChecked) -> {
-                    store.setThemeMode(isChecked ? 2 : 1);
-                    recreate();
-                }));
-        appCard.addView(divider());
-        appCard.addView(settingRow(IconView.SUN, "Suivre le système",
-                "Clair ou sombre selon Android",
-                store.themeMode() == 0 ? "Activé" : null, true,
-                v -> {
-                    store.setThemeMode(0);
-                    recreate();
-                }));
+        // Choix de thème unique Clair / Sombre / Système (0.7.1) :
+        // avant, un interrupteur + une ligne pour un état à 3
+        // valeurs, l'état système n'était pas lisible. La préférence
+        // theme_mode (0 système, 1 clair, 2 sombre) est inchangée,
+        // aucune migration nécessaire.
+        LinearLayout themeRow = row();
+        themeRow.setPadding(0, dp(10), 0, dp(10));
+        themeRow.addView(new IconView(this, IconView.MOON, theme.text),
+                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout themeTexts = column();
+        themeTexts.setPadding(dp(14), 0, dp(8), 0);
+        themeTexts.setLayoutParams(weight(1f));
+        themeTexts.addView(text("Thème", 15, theme.text, false));
+        themeTexts.addView(text("Clair, sombre ou selon Android",
+                12, theme.muted, false));
+        themeRow.addView(themeTexts);
+        appCard.addView(themeRow);
+        LinearLayout themeChoices = row();
+        themeChoices.setPadding(dp(38), 0, 0, dp(10));
+        String[] themeLabels = {"Clair", "Sombre", "Système"};
+        int[] themeModes = {1, 2, 0};
+        for (int i = 0; i < themeLabels.length; i++) {
+            final int mode = themeModes[i];
+            boolean selected = store.themeMode() == mode;
+            Button choice = pillButton(themeLabels[i],
+                    selected ? theme.accent : theme.surface,
+                    selected ? theme.onAccent : theme.text,
+                    v -> {
+                        store.setThemeMode(mode);
+                        recreate();
+                    });
+            choice.setTextSize(14);
+            choice.setPadding(dp(10), dp(8), dp(10), dp(8));
+            LinearLayout.LayoutParams choiceParams = weight(1f);
+            choiceParams.setMargins(i == 0 ? 0 : dp(4), 0,
+                    i == themeLabels.length - 1 ? 0 : dp(4), 0);
+            choice.setLayoutParams(choiceParams);
+            themeChoices.addView(choice);
+        }
+        appCard.addView(themeChoices);
         appCard.addView(divider());
         LinearLayout accentRow = row();
         accentRow.setPadding(0, dp(12), 0, dp(4));
@@ -4008,18 +4320,24 @@ public class MainActivity extends Activity {
                 "Pendant le visionnage", store.maxBrightness(),
                 (button, isChecked) -> store.setMaxBrightness(isChecked)));
         appCard.addView(divider());
-        appCard.addView(switchRow(IconView.PLAY, "Reprendre les vidéos",
+        body.addView(appearance);
+
+        // Lecture vidéo (0.7.1) : les 3 réglages vidéo sortent
+        // d'Apparence, clés de préférences inchangées.
+        LinearLayout playback = settingsSection("Lecture");
+        LinearLayout playCard = sectionCard(playback);
+        playCard.addView(switchRow(IconView.PLAY, "Reprendre les vidéos",
                 "Repartir de la dernière position", store.resumeVideo(),
                 (button, isChecked) -> store.setResumeVideo(isChecked)));
-        appCard.addView(divider());
-        appCard.addView(switchRow(IconView.PLAY, "Lecture automatique",
+        playCard.addView(divider());
+        playCard.addView(switchRow(IconView.PLAY, "Lecture automatique",
                 "Les vidéos démarrent à l'ouverture", store.autoplayVideo(),
                 (button, isChecked) -> store.setAutoplayVideo(isChecked)));
-        appCard.addView(divider());
-        appCard.addView(switchRow(IconView.PLAY, "Répéter les vidéos",
+        playCard.addView(divider());
+        playCard.addView(switchRow(IconView.PLAY, "Répéter les vidéos",
                 "Reboucler à la fin au lieu de s'arrêter", store.repeatVideo(),
                 (button, isChecked) -> store.setRepeatVideo(isChecked)));
-        body.addView(appearance);
+        body.addView(playback);
 
         // Confidentialité et sécurité.
         LinearLayout privacy = settingsSection("Confidentialité et sécurité");
@@ -4086,11 +4404,13 @@ public class MainActivity extends Activity {
                         definePin(() -> {
                             store.setAppLock(true);
                             appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
                             showScreen(SCR_SETTINGS, false);
                         });
                     } else {
                         store.setAppLock(isChecked);
                         appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
                     }
                 }));
         privCard.addView(divider());
@@ -4114,7 +4434,7 @@ public class MainActivity extends Activity {
                 "Glisser pour nettoyer photos et vidéos", null, true,
                 v -> showScreen(SCR_CLEAN, true)));
         featCard.addView(divider());
-        featCard.addView(settingRow(IconView.CALENDAR, "Captures éphémères",
+        featCard.addView(settingRow(IconView.CLOCK, "Captures éphémères",
                 ephemeral.enabled()
                         ? "Actif : fenêtre après chaque capture"
                         : "Suppression programmée des captures d'écran",
@@ -4379,15 +4699,26 @@ public class MainActivity extends Activity {
                 int count = CleanLogic.filterScope(allMedia, scope,
                         cleanScreenW(), cleanScreenH()).size();
                 boolean selected = scope == current;
+                // Style secondaire + compteur sous le libellé,
+                // hauteurs égales (0.7.1) : avant, fond noir pur et
+                // libellés sur deux lignes désalignées.
                 Button pill = pillButton(CleanLogic.scopeLabel(scope)
-                                + " · " + CleanLogic.formatCount(count),
-                        selected ? theme.accent : theme.background,
+                                + "\n" + CleanLogic.formatCount(count),
+                        selected ? theme.accent : theme.surface,
                         selected ? theme.onAccent : theme.text,
                         v -> {
                             store.setCleanScope(scope);
                             showScreen(SCR_CLEAN, false);
                         });
+                pill.setTextSize(14);
+                pill.setPadding(dp(10), dp(10), dp(10), dp(10));
+                if (!selected) {
+                    GradientDrawable pillBg = rounded(theme.surface, 30);
+                    pillBg.setStroke(dp(1), theme.divider);
+                    pill.setBackground(pillBg);
+                }
                 LinearLayout.LayoutParams pp = weight(1f);
+                pp.height = dp(64);
                 pp.setMargins(col == 0 ? 0 : dp(4), 0, col == 0 ? dp(4) : 0, 0);
                 pill.setLayoutParams(pp);
                 pill.setContentDescription("Périmètre "
@@ -4414,7 +4745,7 @@ public class MainActivity extends Activity {
         params.setMargins(0, 0, 0, dp(12));
         card.setLayoutParams(params);
         LinearLayout top = row();
-        top.addView(new IconView(this, IconView.CALENDAR, theme.accent),
+        top.addView(new IconView(this, IconView.CLOCK, theme.accent),
                 new LinearLayout.LayoutParams(dp(26), dp(26)));
         LinearLayout texts = column();
         texts.setPadding(dp(12), 0, dp(8), 0);
@@ -4499,8 +4830,10 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        layout.addView(withFastScrollArrows(scroll,
+                        fastScrollArrows(scroll)),
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         switch (ephemeralTab) {
             case 1:
@@ -4619,7 +4952,7 @@ public class MainActivity extends Activity {
         LinearLayout pendingCard = column();
         pendingCard.setBackground(rounded(theme.card, 22));
         pendingCard.setPadding(dp(16), dp(14), dp(16), dp(14));
-        pendingCard.addView(text("🕐 " + pending + " en attente",
+        pendingCard.addView(text(pending + " en attente",
                 17, theme.text, true));
         pendingCard.addView(text("Pas encore supprimée(s) · "
                         + MediaLogic.formatSize(EphemeralLogic.pendingBytes(
@@ -4655,7 +4988,7 @@ public class MainActivity extends Activity {
 
         // Accès rapides.
         LinearLayout access = ephemeralCard(body);
-        access.addView(settingRow(IconView.CALENDAR, "Programmées",
+        access.addView(settingRow(IconView.CLOCK, "Programmées",
                 pending + " suppression(s) planifiée(s)", null, true,
                 v -> {
                     ephemeralTab = 1;
@@ -4670,7 +5003,7 @@ public class MainActivity extends Activity {
                     showScreen(SCR_EPHEMERAL, false);
                 }));
         access.addView(divider());
-        access.addView(settingRow(IconView.ALBUMS, "Collections",
+        access.addView(settingRow(IconView.FOLDER, "Collections",
                 ephemeral.collections().size()
                         + " collection(s), illimitées", null, true,
                 v -> {
@@ -5630,8 +5963,10 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), dp(6), dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        layout.addView(withFastScrollArrows(scroll,
+                        fastScrollArrows(scroll)),
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         body.addView(ephemeralEntryCard());
         body.addView(cleanScopeSelector());
@@ -5662,10 +5997,15 @@ public class MainActivity extends Activity {
         LinearLayout heroTexts = column();
         heroTexts.setPadding(dp(18), 0, 0, 0);
         heroTexts.setLayoutParams(weight(1f));
-        heroTexts.addView(text(CleanLogic.formatCount(remaining)
-                + " restant à trier", 19, theme.text, true));
+        heroTexts.addView(text(remaining == 0
+                        ? "Plus rien à trier"
+                        : CleanLogic.formatCount(remaining)
+                                + (remaining > 1
+                                        ? " éléments restants à trier"
+                                        : " élément restant à trier"),
+                19, theme.text, true));
         heroTexts.addView(text(MediaLogic.formatSize(CleanLogic.totalBytes(scoped))
-                + " · " + CleanLogic.scopeLabel(store.cleanScope()),
+                + " au total · " + CleanLogic.scopeLabel(store.cleanScope()),
                 13, theme.muted, false));
         heroTop.addView(heroTexts);
         hero.addView(heroTop);
@@ -6368,7 +6708,7 @@ public class MainActivity extends Activity {
         if (!decision.name().equals(badge.getTag())) {
             badge.setTag(decision.name());
             badge.removeAllViews();
-            int icon = decision == SwipeSession.Decision.DELETE ? IconView.TRASH
+            int icon = decision == SwipeSession.Decision.DELETE ? IconView.DELETE
                     : decision == SwipeSession.Decision.KEEP ? IconView.CHECK
                     : IconView.HEART;
             IconView iconView = new IconView(this, icon, color);
@@ -6714,7 +7054,13 @@ public class MainActivity extends Activity {
                     return cell;
                 }
             });
-            layout.addView(grid, new LinearLayout.LayoutParams(
+            FrameLayout gridBox = new FrameLayout(this);
+            gridBox.addView(grid, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            gridBox.addView(fastScrollArrows(grid, false),
+                    fastScrollParams());
+            layout.addView(gridBox, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
@@ -7075,8 +7421,10 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(body);
-        layout.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        layout.addView(withFastScrollArrows(scroll,
+                        fastScrollArrows(scroll)),
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         if (groups.isEmpty()) {
             TextView empty = text(groupsAreDuplicates
@@ -8043,7 +8391,13 @@ public class MainActivity extends Activity {
                 }
             };
             grid.setAdapter(vaultAdapter);
-            layout.addView(grid, new LinearLayout.LayoutParams(
+            FrameLayout gridBox = new FrameLayout(this);
+            gridBox.addView(grid, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            gridBox.addView(fastScrollArrows(grid, false),
+                    fastScrollParams());
+            layout.addView(gridBox, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
@@ -8234,6 +8588,7 @@ public class MainActivity extends Activity {
                             store.recordPinSuccess();
                             pin.setText("");
                             appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
                             lockOverlay.setVisibility(View.GONE);
                             checkForUpdateOnOpen();
                         } else {
@@ -8250,6 +8605,7 @@ public class MainActivity extends Activity {
                                 "Déverrouiller Pixelle",
                                 () -> {
                                     appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
                                     lockOverlay.setVisibility(View.GONE);
                                     checkForUpdateOnOpen();
                                 },
@@ -8275,6 +8631,7 @@ public class MainActivity extends Activity {
                     authenticateBiometric("Déverrouiller Pixelle",
                             () -> {
                                 appUnlocked = true;
+            PixelleApplication.sessionUnlocked = true;
                                 lockOverlay.setVisibility(View.GONE);
                                 checkForUpdateOnOpen();
                             },
