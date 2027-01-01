@@ -199,7 +199,15 @@ public class MainActivity extends Activity {
 
     // Listes affichées (adaptateurs).
     private List<Object> photoRows = new ArrayList<>(); // DayGroup ou List<MediaItem>
-    private TextView monthBubble; // bulle mois + année pendant le défilement Photos
+    // Défilement rapide glissable Photos (0.7.2) : fraction du rail
+    // en cours / en attente du chargement complet des métadonnées.
+    private double photosFastFraction = -1;
+    private long[] photosDatesCache;
+    private List<MediaItem> photosDatesCacheSource;
+    private List<int[]> photosYearTicksCache;
+    private long[] photosYearTicksSource;
+    private Map<String, String> placeNameByUri;
+    private int placeNameCacheSize = -1;
     private List<MediaItem> displayedPhotos = new ArrayList<>();
     private List<MediaStoreHelper.Album> displayedAlbums = new ArrayList<>();
     private List<MediaItem> displayedList = new ArrayList<>();
@@ -807,7 +815,7 @@ public class MainActivity extends Activity {
         bottomGroup.addView(pillBox);
         View spacer = new View(this);
         bottomGroup.addView(spacer, new LinearLayout.LayoutParams(dp(12), 1));
-        trashFab = circleButton(IconView.TRASH, 0xFFB388FF,
+        trashFab = circleButton(IconView.SUPER_DELETE, 0xFFB388FF,
                 theme.nav, 62,
                 v -> {
                     clearSelectionQuietly();
@@ -1046,7 +1054,6 @@ public class MainActivity extends Activity {
             public void onScroll(AbsListView view, int firstVisible,
                                  int visibleCount, int totalCount) {
                 scrollKeeper.capture(view);
-                updateMonthBubble(firstVisible);
                 if (PerfLogic.shouldLoadNextPage(firstVisible + visibleCount,
                         totalCount, loadingPage, hasMorePages && !fullLoaded)) {
                     loadNextPage();
@@ -1059,229 +1066,374 @@ public class MainActivity extends Activity {
         photosBox.addView(photosList, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        // Les 2 flèches du bord droit : défilement rapide haut/bas
-        // (0.7.1 ; avant, elles changeaient la taille de la grille,
-        // d'où l'impression qu'elles ne servaient pas à descendre).
-        // Bulle mois + année (0.7.1, lot 2), visible seulement
-        // pendant le défilement, à gauche de la pilule de flèches.
-        monthBubble = text("", 13, theme.onAccent, true);
-        monthBubble.setBackground(rounded(theme.accent, 18));
-        monthBubble.setPadding(dp(14), dp(8), dp(14), dp(8));
-        monthBubble.setAlpha(0f);
-        FrameLayout.LayoutParams bubbleParams =
-                new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT);
-        bubbleParams.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-        bubbleParams.setMargins(0, 0, dp(54), 0);
-        photosBox.addView(monthBubble, bubbleParams);
-        photosBox.addView(fastScrollArrows(photosList, true),
-                fastScrollParams());
+        // Poignée de défilement rapide glissable au bord droit
+        // (0.7.2) : glisser parcourt toute la timeline
+        // proportionnellement, rail + années + bulle mois/articles
+        // pendant le geste. Remplace les flèches appui/appui long.
+        FastScrollView photosHandle = new FastScrollView(this,
+                photosFastModel(), theme.card, theme.text,
+                theme.muted, theme.accent);
+        photosHandle.attachTo(photosList,
+                () -> scrollKeeper.capture(photosList));
+        photosBox.addView(photosHandle, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         layout.addView(photosBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
     }
 
-    /** Bulle mois + année du premier jour visible (Photos). */
-    private void updateMonthBubble(int firstVisible) {
-        if (monthBubble == null) return;
-        String label = null;
-        for (int i = Math.min(firstVisible, photoRows.size() - 1);
-                i >= 0; i--) {
-            Object row = photoRows.get(i);
-            if (row instanceof CleanLogic.DayGroup) {
-                CleanLogic.DayGroup group = (CleanLogic.DayGroup) row;
-                if (!group.items.isEmpty()) {
-                    java.util.Calendar cal = java.util.Calendar.getInstance();
-                    cal.setTimeInMillis(group.items.get(0).dateMillis);
-                    String month = CleanLogic.MONTHS_FR[
-                            cal.get(java.util.Calendar.MONTH)];
-                    label = Character.toUpperCase(month.charAt(0))
-                            + month.substring(1) + " "
-                            + cal.get(java.util.Calendar.YEAR);
-                }
-                break;
-            }
-        }
-        if (label == null) return;
-        monthBubble.setText(label);
-        monthBubble.animate().cancel();
-        monthBubble.setAlpha(1f);
-        handler.removeCallbacksAndMessages(monthBubble);
-        handler.postDelayed(() -> monthBubble.animate()
-                .alpha(0f).setDuration(250).start(), 1400);
+    // ---- Défilement rapide glissable (0.7.2) -------------------------------
+    // Poignée au bord droit glissée verticalement (FastScrollView) :
+    // position proportionnelle dans toute la liste, rail avec
+    // graduations et années, bulle mois + articles + miniature
+    // pendant le geste, relâcher reste à l'endroit. Surfaces :
+    // Photos, Albums, dossier ouvert, Recherche (corps + résultats),
+    // Coffre, vérification Super Delete, Super Delete, captures
+    // éphémères, groupes, Réglages.
+
+    private FastScrollView fastHandle(View scrollable,
+                                      FastScrollView.Model model) {
+        FastScrollView handle = new FastScrollView(this, model,
+                theme.card, theme.text, theme.muted, theme.accent);
+        handle.attachTo(scrollable, () -> scrollKeeper.capture(scrollable));
+        return handle;
     }
 
-    /**
-     * Pilule de flèches visible seulement pendant le défilement
-     * (0.7.1, lot 2) : avant, elle recouvrait en permanence une
-     * vignette et le bouton de sélection du jour. Elle réapparaît
-     * dès que la liste bouge et s'efface après 1,4 s d'arrêt ;
-     * pendant ce temps elle reste touchable.
-     */
-    private void showArrowsWhileScrolling(View list, View pill) {
-        pill.setAlpha(0f);
-        pill.setVisibility(View.INVISIBLE);
-        final Runnable[] hide = new Runnable[1];
-        hide[0] = () -> pill.animate().alpha(0f).setDuration(250)
-                .withEndAction(() -> pill.setVisibility(View.INVISIBLE))
-                .start();
-        list.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-            pill.setVisibility(View.VISIBLE);
-            pill.animate().cancel();
-            pill.setAlpha(1f);
-            handler.removeCallbacks(hide[0]);
-            handler.postDelayed(hide[0], 1400);
-        });
-    }
-
-    private void cycleGridColumns() {
-        int cols = store.gridColumns();
-        int next = cols >= 6 ? 2 : cols + 1;
-        store.setGridColumns(next);
-        toast(next + " colonnes");
-        refresh();
-    }
-
-    private FrameLayout.LayoutParams fastScrollParams() {
-        FrameLayout.LayoutParams params =
-                new FrameLayout.LayoutParams(dp(40), dp(96));
-        params.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-        params.setMargins(0, 0, dp(6), 0);
-        return params;
-    }
-
-    /**
-     * Pilule verticale à 2 flèches (haut/bas) posée par-dessus une
-     * liste : appui = saut d'environ un écran, appui long = tout en
-     * haut / tout en bas. Surfaces : Photos, Albums, dossier ouvert
-     * (favoris, vidéos, corbeille, album), résultats de Recherche.
-     * Les autres écrans défilent en ScrollView sans flèches.
-     */
-    private View fastScrollArrows(AbsListView list, boolean paginated) {
-        LinearLayout pill = column();
-        pill.setBackground(rounded(theme.card, 20));
-        pill.setElevation(dp(6));
-        pill.addView(fastScrollButton(list, false, paginated),
-                new LinearLayout.LayoutParams(dp(40), dp(48)));
-        View divider = new View(this);
-        divider.setBackgroundColor(theme.muted);
-        divider.setAlpha(0.35f);
-        LinearLayout.LayoutParams dividerParams =
-                new LinearLayout.LayoutParams(dp(20), dp(1));
-        dividerParams.gravity = Gravity.CENTER_HORIZONTAL;
-        pill.addView(divider, dividerParams);
-        pill.addView(fastScrollButton(list, true, paginated),
-                new LinearLayout.LayoutParams(dp(40), dp(47)));
-        showArrowsWhileScrolling(list, pill);
-        return pill;
-    }
-
-    /** Même pilule pour les écrans en ScrollView (Super Delete,
-     *  captures éphémères, réglages, groupes, corps Recherche). */
-    private View fastScrollArrows(ScrollView scroll) {
-        LinearLayout pill = column();
-        pill.setBackground(rounded(theme.card, 20));
-        pill.setElevation(dp(6));
-        for (int i = 0; i < 2; i++) {
-            final boolean down = i == 1;
-            if (down) {
-                View divider = new View(this);
-                divider.setBackgroundColor(theme.muted);
-                divider.setAlpha(0.35f);
-                LinearLayout.LayoutParams dividerParams =
-                        new LinearLayout.LayoutParams(dp(20), dp(1));
-                dividerParams.gravity = Gravity.CENTER_HORIZONTAL;
-                pill.addView(divider, dividerParams);
-            }
-            FrameLayout button = new FrameLayout(this);
-            IconView icon = new IconView(this,
-                    down ? IconView.CHEVRON_DOWN : IconView.CHEVRON_UP,
-                    theme.text);
-            FrameLayout.LayoutParams iconParams =
-                    new FrameLayout.LayoutParams(dp(24), dp(24));
-            iconParams.gravity = Gravity.CENTER;
-            button.addView(icon, iconParams);
-            button.setContentDescription(down
-                    ? "Descendre plus vite (appui long : tout en bas)"
-                    : "Remonter plus vite (appui long : tout en haut)");
-            button.setOnClickListener(v -> scroll.smoothScrollBy(0,
-                    ScrollLogic.fastScrollOffset(down,
-                            scroll.getHeight(), dp(120))));
-            button.setOnLongClickListener(v -> {
-                scroll.fullScroll(down ? View.FOCUS_DOWN : View.FOCUS_UP);
-                return true;
-            });
-            pill.addView(button, new LinearLayout.LayoutParams(
-                    dp(40), down ? dp(47) : dp(48)));
-        }
-        showArrowsWhileScrolling(scroll, pill);
-        return pill;
-    }
-
-    /** Pose les flèches par-dessus un contenu défilant pleine zone. */
-    private View withFastScrollArrows(View content, View arrows) {
+    /** Pose la poignée par-dessus un contenu défilant pleine zone. */
+    private View withFastHandle(View content, View handle) {
         FrameLayout box = new FrameLayout(this);
         box.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        box.addView(arrows, fastScrollParams());
+        box.addView(handle, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         return box;
     }
 
-    private View fastScrollButton(AbsListView list, boolean down,
-                                  boolean paginated) {
-        FrameLayout button = new FrameLayout(this);
-        IconView icon = new IconView(this,
-                down ? IconView.CHEVRON_DOWN : IconView.CHEVRON_UP,
-                theme.text);
-        FrameLayout.LayoutParams iconParams =
-                new FrameLayout.LayoutParams(dp(24), dp(24));
-        iconParams.gravity = Gravity.CENTER;
-        button.addView(icon, iconParams);
-        button.setContentDescription(down
-                ? "Descendre plus vite (appui long : tout en bas)"
-                : "Remonter plus vite (appui long : tout en haut)");
-        button.setOnClickListener(v -> {
-            int count = list.getCount();
-            if (count == 0) {
-                toast("Rien à faire défiler ici");
-                return;
-            }
-            int offset = ScrollLogic.fastScrollOffset(down,
-                    list.getHeight(), dp(120));
-            list.smoothScrollBy(offset, 350);
-            if (down && paginated) loadNextPage();
-        });
-        button.setOnLongClickListener(v -> {
-            int count = list.getCount();
-            if (count == 0) {
-                toast("Rien à faire défiler ici");
-                return true;
-            }
-            if (down && paginated && !fullLoaded) {
-                // Tout en bas suppose la galerie entière : charger
-                // le reste puis sauter à la fin dès qu'elle arrive.
-                ensureFullMedia();
-                jumpToListEndWhenLoaded(list, 0);
-            } else {
-                int target = ScrollLogic.fastScrollTarget(down, count);
-                if (target >= 0) list.setSelection(target);
-            }
-            return true;
-        });
-        return button;
+    /** Étiquette de bulle pour un index d'élément daté, ou null. */
+    private interface FastLabel {
+        String[] label(int index);
+
+        String thumb(int index);
     }
 
-    private void jumpToListEndWhenLoaded(AbsListView list, int attempt) {
-        handler.postDelayed(() -> {
-            if (list.getCount() > 0) {
-                list.setSelection(list.getCount() - 1);
+    /**
+     * Modèle générique pour une grille/liste : index = position dans
+     * l'adaptateur, saut par setSelection, bulle fournie par l'écran
+     * (mois/année si daté, sinon pourcentage).
+     */
+    private FastScrollView.Model listFastModel(AbsListView list,
+                                               FastLabel label) {
+        return new FastScrollView.Model() {
+            @Override public boolean scrollable() {
+                return list.getCount() > Math.max(1,
+                        list.getLastVisiblePosition()
+                                - list.getFirstVisiblePosition() + 1)
+                        || list.getFirstVisiblePosition() > 0;
             }
-            if (!fullLoaded && attempt < 20) {
-                jumpToListEndWhenLoaded(list, attempt + 1);
+
+            @Override public double currentFraction() {
+                return ScrollLogic.fractionForIndex(
+                        list.getFirstVisiblePosition(), list.getCount());
             }
-        }, 400);
+
+            @Override public void jumpToFraction(double fraction) {
+                int index = ScrollLogic.indexForFraction(
+                        fraction, list.getCount());
+                if (index >= 0) list.setSelection(index);
+            }
+
+            @Override public String[] bubble(double fraction) {
+                int index = ScrollLogic.indexForFraction(
+                        fraction, list.getCount());
+                if (index < 0) return null;
+                String[] custom = label == null ? null : label.label(index);
+                if (custom != null) return custom;
+                return new String[]{
+                        Math.round(fraction * 100) + " %", ""};
+            }
+
+            @Override public String thumbUri(double fraction) {
+                int index = ScrollLogic.indexForFraction(
+                        fraction, list.getCount());
+                return label == null || index < 0
+                        ? null : label.thumb(index);
+            }
+
+            @Override public List<int[]> yearTicks() {
+                return null;
+            }
+
+            @Override public int count() {
+                return list.getCount();
+            }
+
+            @Override public void onDragStart() {
+            }
+
+            @Override public void onDragEnd(double fraction) {
+            }
+        };
+    }
+
+    /** Modèle pour un ScrollView : proportionnel au scrollY, bulle %. */
+    private FastScrollView.Model scrollFastModel(ScrollView scroll) {
+        return new FastScrollView.Model() {
+            private int maxScroll() {
+                if (scroll.getChildCount() == 0) return 0;
+                int content = scroll.getChildAt(0).getHeight()
+                        + scroll.getPaddingTop()
+                        + scroll.getPaddingBottom();
+                return Math.max(0, content - scroll.getHeight());
+            }
+
+            @Override public boolean scrollable() {
+                return maxScroll() > dp(80);
+            }
+
+            @Override public double currentFraction() {
+                return ScrollLogic.fractionForScroll(
+                        scroll.getScrollY(), maxScroll());
+            }
+
+            @Override public void jumpToFraction(double fraction) {
+                scroll.scrollTo(0, ScrollLogic.scrollForFraction(
+                        fraction, maxScroll()));
+            }
+
+            @Override public String[] bubble(double fraction) {
+                return new String[]{
+                        Math.round(fraction * 100) + " %", ""};
+            }
+
+            @Override public String thumbUri(double fraction) {
+                return null;
+            }
+
+            @Override public List<int[]> yearTicks() {
+                return null;
+            }
+
+            @Override public int count() {
+                return 0;
+            }
+
+            @Override public void onDragStart() {
+            }
+
+            @Override public void onDragEnd(double fraction) {
+            }
+        };
+    }
+
+    /** Dates de la timeline Photos affichée (cache par taille). */
+    private long[] photosDates() {
+        // Clé = identité de la liste affichée : un changement de tri
+        // ou de filtre crée une nouvelle liste, même à taille égale.
+        if (photosDatesCache == null
+                || photosDatesCacheSource != displayedPhotos) {
+            photosDatesCache = new long[displayedPhotos.size()];
+            for (int i = 0; i < displayedPhotos.size(); i++) {
+                photosDatesCache[i] = displayedPhotos.get(i).dateMillis;
+            }
+            photosDatesCacheSource = displayedPhotos;
+        }
+        return photosDatesCache;
+    }
+
+    /** Rangée Photos contenant l'élément d'index donné. */
+    private int photoRowForItem(int itemIndex) {
+        int row = 0;
+        for (int r = 0; r < photoRows.size(); r++) {
+            Object data = photoRows.get(r);
+            if (data instanceof CleanLogic.DayGroup) continue;
+            int offset = (Integer) ((Object[]) data)[0];
+            if (offset > itemIndex) break;
+            row = r;
+        }
+        return row;
+    }
+
+    /** Premier élément visible de la timeline Photos. */
+    private int photosFirstItem() {
+        if (photosList == null) return 0;
+        int first = photosList.getFirstVisiblePosition();
+        for (int r = Math.min(first, photoRows.size() - 1); r >= 0; r--) {
+            Object data = photoRows.get(r);
+            if (!(data instanceof CleanLogic.DayGroup)) {
+                return (Integer) ((Object[]) data)[0];
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Noms de lieux personnalisés par uri (bulle Photos), calculés
+     * une fois par taille de bibliothèque et seulement si les lieux
+     * sont activés. Sans nom personnalisé, aucun lieu n'est inventé :
+     * les coordonnées brutes ne sont pas affichées dans la bulle.
+     */
+    private Map<String, String> placeNamesByUri() {
+        if (!store.placesEnabled()) return null;
+        if (placeNameByUri != null
+                && placeNameCacheSize == allMedia.size()) {
+            return placeNameByUri;
+        }
+        Map<String, String> names = store.placeNames();
+        Map<String, String> byUri = new HashMap<>();
+        if (!names.isEmpty()) {
+            List<MemoriesLogic.PlaceGroup> places =
+                    MemoriesLogic.clusterPlaces(
+                            geoIndex.located(allMedia),
+                            MemoriesLogic.DEFAULT_RADIUS_METERS);
+            for (MemoriesLogic.PlaceGroup place : places) {
+                String custom = names.get(place.key);
+                if (custom == null || custom.trim().isEmpty()) continue;
+                for (MediaItem item : place.items) {
+                    byUri.put(item.uri, custom.trim());
+                }
+            }
+        }
+        placeNameByUri = byUri;
+        placeNameCacheSize = allMedia.size();
+        return byUri;
+    }
+
+    /** Lieu nommé majoritaire dans une plage d'éléments, ou null. */
+    private String majorityPlace(int start, int end) {
+        Map<String, String> byUri = placeNamesByUri();
+        if (byUri == null || byUri.isEmpty()) return null;
+        Map<String, Integer> counts = new HashMap<>();
+        String best = null;
+        int bestCount = 0;
+        for (int i = start; i < end && i < displayedPhotos.size(); i++) {
+            String name = byUri.get(displayedPhotos.get(i).uri);
+            if (name == null) continue;
+            int count = counts.containsKey(name)
+                    ? counts.get(name) + 1 : 1;
+            counts.put(name, count);
+            if (count > bestCount) {
+                bestCount = count;
+                best = name;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Modèle Photos : fraction = position proportionnelle dans toute
+     * la timeline affichée. Un glissement lointain suppose les
+     * métadonnées complètes (légères, ~11 000 lignes, aucun bitmap) :
+     * elles sont demandées dès la saisie de la poignée et la fraction
+     * visée est réappliquée quand elles arrivent (voir refresh()).
+     * Les miniatures restent chargées au fur et à mesure par la
+     * grille, jamais toutes d'un coup.
+     */
+    private FastScrollView.Model photosFastModel() {
+        return new FastScrollView.Model() {
+            @Override public boolean scrollable() {
+                return displayedPhotos.size() > store.gridColumns() * 4;
+            }
+
+            @Override public double currentFraction() {
+                return ScrollLogic.fractionForIndex(
+                        photosFirstItem(), displayedPhotos.size());
+            }
+
+            @Override public void jumpToFraction(double fraction) {
+                photosFastFraction = fraction;
+                int index = ScrollLogic.indexForFraction(
+                        fraction, displayedPhotos.size());
+                if (index >= 0 && photosList != null) {
+                    photosList.setSelection(photoRowForItem(index));
+                }
+            }
+
+            @Override public String[] bubble(double fraction) {
+                int index = ScrollLogic.indexForFraction(
+                        fraction, displayedPhotos.size());
+                if (index < 0) return null;
+                if (store.sortMode() != MediaLogic.SORT_DATE) {
+                    return new String[]{
+                            Math.round(fraction * 100) + " %", ""};
+                }
+                int[] range = ScrollLogic.monthRange(photosDates(), index);
+                if (range == null) return null;
+                String month = CleanLogic.MONTHS_FR[range[3]];
+                String title = Character.toUpperCase(month.charAt(0))
+                        + month.substring(1) + " " + range[2];
+                int articles = range[1] - range[0];
+                String subtitle = CleanLogic.formatCount(articles)
+                        + (articles > 1 ? " articles" : " article");
+                if (!fullLoaded) subtitle += " (chargement…)";
+                String place = majorityPlace(range[0], range[1]);
+                if (place != null) subtitle += " · " + place;
+                return new String[]{title, subtitle};
+            }
+
+            @Override public String thumbUri(double fraction) {
+                int index = ScrollLogic.indexForFraction(
+                        fraction, displayedPhotos.size());
+                if (index < 0) return null;
+                int[] range = ScrollLogic.monthRange(photosDates(), index);
+                int at = range != null ? range[0] : index;
+                return at < displayedPhotos.size()
+                        ? displayedPhotos.get(at).uri : null;
+            }
+
+            @Override public List<int[]> yearTicks() {
+                if (store.sortMode() != MediaLogic.SORT_DATE) return null;
+                long[] dates = photosDates();
+                if (photosYearTicksCache == null
+                        || photosYearTicksSource != dates) {
+                    photosYearTicksCache = ScrollLogic.yearTicks(dates);
+                    photosYearTicksSource = dates;
+                }
+                return photosYearTicksCache;
+            }
+
+            @Override public int count() {
+                return displayedPhotos.size();
+            }
+
+            @Override public void onDragStart() {
+                if (!fullLoaded) ensureFullMedia();
+                placeNamesByUri();
+            }
+
+            @Override public void onDragEnd(double fraction) {
+                // Chargement complet déjà là : la position tient toute
+                // seule. Sinon refresh() réappliquera la fraction dès
+                // l'arrivée des métadonnées, puis l'oubliera.
+                if (fullLoaded) photosFastFraction = -1;
+            }
+        };
+    }
+
+    /** Bulle datée générique pour une liste d'éléments affichée. */
+    private FastLabel datedLabel(
+            final java.util.function.Supplier<List<MediaItem>> supplier) {
+        return new FastLabel() {
+            @Override public String[] label(int index) {
+                List<MediaItem> items = supplier.get();
+                if (index >= items.size()) return null;
+                Calendar cal = Calendar.getInstance();
+                cal.setTimeInMillis(items.get(index).dateMillis);
+                String month = CleanLogic.MONTHS_FR[
+                        cal.get(Calendar.MONTH)];
+                return new String[]{
+                        Character.toUpperCase(month.charAt(0))
+                                + month.substring(1) + " "
+                                + cal.get(Calendar.YEAR), ""};
+            }
+
+            @Override public String thumb(int index) {
+                List<MediaItem> items = supplier.get();
+                return index < items.size() ? items.get(index).uri : null;
+            }
+        };
     }
 
     private void showPhotosMenu() {
@@ -1953,8 +2105,26 @@ public class MainActivity extends Activity {
         albumsBox.addView(albumsGrid, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        albumsBox.addView(fastScrollArrows(albumsGrid, false),
-                fastScrollParams());
+        albumsBox.addView(fastHandle(albumsGrid,
+                listFastModel(albumsGrid, new FastLabel() {
+                    @Override public String[] label(int index) {
+                        if (index >= displayedAlbums.size()) return null;
+                        MediaStoreHelper.Album album =
+                                displayedAlbums.get(index);
+                        return new String[]{album.name,
+                                CleanLogic.formatCount(album.count)
+                                        + (album.count > 1
+                                                ? " éléments" : " élément")};
+                    }
+
+                    @Override public String thumb(int index) {
+                        return index < displayedAlbums.size()
+                                ? displayedAlbums.get(index).coverUri
+                                : null;
+                    }
+                })), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         layout.addView(albumsBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
@@ -2192,8 +2362,11 @@ public class MainActivity extends Activity {
         listBox.addView(listGrid, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
-        listBox.addView(fastScrollArrows(listGrid, false),
-                fastScrollParams());
+        listBox.addView(fastHandle(listGrid,
+                listFastModel(listGrid, datedLabel(() -> displayedList))),
+                new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         layout.addView(listBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return layout;
@@ -2500,7 +2673,19 @@ public class MainActivity extends Activity {
             }
         }
         if (photosAdapter != null) photosAdapter.notifyDataSetChanged();
-        if (photosList != null && photosSaved != null) {
+        if (photosList != null && photosFastFraction >= 0) {
+            // Glissement rapide en cours (ou en attente du chargement
+            // complet) : la fraction visée prime sur le ré-ancrage,
+            // sinon l'arrivée des métadonnées ramènerait en arrière.
+            int index = ScrollLogic.indexForFraction(
+                    photosFastFraction, displayedPhotos.size());
+            if (index >= 0) {
+                int row = photoRowForItem(index);
+                photosList.setSelection(row);
+                scrollKeeper.setAbsPosition("photos", row, 0);
+            }
+            if (fullLoaded) photosFastFraction = -1;
+        } else if (photosList != null && photosSaved != null) {
             // Changement de colonnes : la rangée de l'ancre peut avoir
             // bougé ; sinon l'ancre (ou son voisin) reste à l'écran.
             List<String> newKeys = photoRowKeys();
@@ -3404,8 +3589,8 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), dp(8), dp(16), dp(112)); // 0.7.1 : haut des tuiles non rogné
         scroll.addView(body);
-        View searchBodyBox = withFastScrollArrows(scroll,
-                fastScrollArrows(scroll));
+        View searchBodyBox = withFastHandle(scroll,
+                fastHandle(scroll, scrollFastModel(scroll)));
         content.addView(searchBodyBox);
 
         GridView results = new GridView(this);
@@ -3423,9 +3608,12 @@ public class MainActivity extends Activity {
         searchBodyBox.setVisibility(
                 searchQuery.trim().isEmpty() ? View.VISIBLE : View.GONE);
         content.addView(results);
-        View searchArrows = fastScrollArrows(results, false);
-        searchArrows.setVisibility(results.getVisibility());
-        content.addView(searchArrows, fastScrollParams());
+        View searchHandle = fastHandle(results,
+                listFastModel(results, datedLabel(() -> displayedSearch)));
+        searchHandle.setVisibility(results.getVisibility());
+        content.addView(searchHandle, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
 
         final Runnable[] pending = new Runnable[1];
         search.addTextChangedListener(new TextWatcher() {
@@ -3443,7 +3631,7 @@ public class MainActivity extends Activity {
                     scrollKeeper.reset("search-results");
                     boolean searching = !searchQuery.trim().isEmpty();
                     results.setVisibility(searching ? View.VISIBLE : View.GONE);
-                    searchArrows.setVisibility(
+                    searchHandle.setVisibility(
                             searching ? View.VISIBLE : View.GONE);
                     searchBodyBox.setVisibility(
                             searching ? View.GONE : View.VISIBLE);
@@ -3505,13 +3693,13 @@ public class MainActivity extends Activity {
 
         body.addView(buildMemoriesPlacesCard());
         body.addView(searchButtonRow(
-                searchButton(IconView.CLOCK, "Captures éphémères",
+                searchButton(IconView.SCREENSHOT, "Captures éphémères",
                         ephemeral.enabled() ? "actif" : null, true,
                         v -> {
                             ephemeralTab = 0;
                             showScreen(SCR_EPHEMERAL, true);
                         }),
-                searchButton(IconView.CLOCK, "Programmées",
+                searchButton(IconView.SCHEDULED, "Programmées",
                         String.valueOf(EphemeralLogic.pendingCount(
                                 ephemeral.scheduled())), true,
                         v -> {
@@ -3729,9 +3917,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params = matchWrap();
         params.setMargins(0, dp(14), 0, 0);
         card.setLayoutParams(params);
+        LinearLayout titleRow = row();
+        titleRow.setPadding(0, dp(10), 0, dp(4));
+        titleRow.addView(new IconView(this, IconView.PLACE, theme.accent),
+                new LinearLayout.LayoutParams(dp(26), dp(26)));
         TextView title = text("Souvenirs et lieux", 17, theme.text, true);
-        title.setPadding(0, dp(10), 0, dp(4));
-        card.addView(title);
+        title.setPadding(dp(10), 0, 0, 0);
+        titleRow.addView(title);
+        card.addView(titleRow);
         List<MediaItem> noShots = new ArrayList<>();
         for (MediaItem item : allMedia) {
             if (!CleanLogic.isScreenshot(item)) noShots.add(item);
@@ -4067,8 +4260,8 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(withFastScrollArrows(scroll,
-                        fastScrollArrows(scroll)),
+        layout.addView(withFastHandle(scroll,
+                        fastHandle(scroll, scrollFastModel(scroll))),
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -4085,26 +4278,34 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.1", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.2", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.1")
-                .setMessage("• Flèches de défilement rapide : "
-                        + "les 2 flèches au bord droit descendent "
-                        + "et remontent vraiment (appui = un écran, "
-                        + "appui long = tout en haut / tout en bas), "
-                        + "sur Photos, Albums, dossier ouvert, "
-                        + "Recherche, Coffre, Super Delete, "
-                        + "captures éphémères et Réglages.\n"
-                        + "• Nouvelles icônes verre pour les "
-                        + "actions principales (Photos, Albums, "
-                        + "Recherche, Réglages, favori, partage, "
-                        + "corbeille, supprimer, copier, déplacer, "
-                        + "informations, crayon), variante sombre "
-                        + "ou claire selon le thème. Les autres "
-                        + "icônes restent celles d'avant.\n"
+                .setTitle("Nouveautés 0.7.2")
+                .setMessage("• Défilement rapide glissable : "
+                        + "la poignée au bord droit se glisse "
+                        + "verticalement pour parcourir toute la "
+                        + "timeline proportionnellement, comme dans "
+                        + "la vidéo. Pendant le geste, un rail avec "
+                        + "graduations et années apparaît, et une "
+                        + "bulle indique le mois, le nombre "
+                        + "d'articles et le lieu si vous l'avez "
+                        + "nommé, avec une miniature du mois. "
+                        + "Relâcher reste à l'endroit. Photos, "
+                        + "Albums, dossier ouvert, Recherche, "
+                        + "Coffre, Super Delete, captures éphémères "
+                        + "et Réglages. Les anciennes flèches "
+                        + "appui/appui long disparaissent.\n"
+                        + "• Icônes verre partout : les 12 actions "
+                        + "principales et 72 nouvelles icônes dans "
+                        + "le même style (œil, lecture, pause, "
+                        + "tri, verrou, éditeur, coffre empreinte "
+                        + "et schéma, Super Delete, doublons, "
+                        + "photos floues, rafales, programmées, "
+                        + "collections, captures…), variante sombre "
+                        + "ou claire selon le thème.\n"
                         + "• Verrou : éditer plus de 30 secondes "
                         + "ne redemande plus le code ; après un "
                         + "vrai arrière-plan, les éditeurs se "
@@ -4365,11 +4566,11 @@ public class MainActivity extends Activity {
                             : "Bouton du coffre visible dans Recherche");
                 }));
         privCard.addView(divider());
-        privCard.addView(switchRow(IconView.SHIELD, "Empreinte pour le coffre",
+        privCard.addView(switchRow(IconView.FINGERPRINT, "Empreinte pour le coffre",
                 "Sinon, code PIN du coffre", store.vaultBiometric(),
                 (button, isChecked) -> store.setVaultBiometric(isChecked)));
         privCard.addView(divider());
-        privCard.addView(settingRow(IconView.SHIELD, "Ajouter une empreinte",
+        privCard.addView(settingRow(IconView.FINGERPRINT, "Ajouter une empreinte",
                 "Ouvre les réglages Android de sécurité", null, true, v -> {
                     try {
                         startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
@@ -4382,7 +4583,7 @@ public class MainActivity extends Activity {
                 store.hasPin() ? "Changer le code PIN" : "Définir un code PIN",
                 null, true, v -> definePin(null)));
         privCard.addView(divider());
-        privCard.addView(settingRow(IconView.LOCK, "Schéma de déverrouillage",
+        privCard.addView(settingRow(IconView.PATTERN, "Schéma de déverrouillage",
                 store.hasPattern() ? "Changer ou supprimer le schéma 3x3"
                         : "Ajouter un schéma 3x3 (le code PIN reste maître)",
                 null, true, v -> managePattern()));
@@ -4430,11 +4631,11 @@ public class MainActivity extends Activity {
         // Fonctions.
         LinearLayout features = settingsSection("Fonctions");
         LinearLayout featCard = sectionCard(features);
-        featCard.addView(settingRow(IconView.TRASH, "Super Delete",
+        featCard.addView(settingRow(IconView.SUPER_DELETE, "Super Delete",
                 "Glisser pour nettoyer photos et vidéos", null, true,
                 v -> showScreen(SCR_CLEAN, true)));
         featCard.addView(divider());
-        featCard.addView(settingRow(IconView.CLOCK, "Captures éphémères",
+        featCard.addView(settingRow(IconView.SCREENSHOT, "Captures éphémères",
                 ephemeral.enabled()
                         ? "Actif : fenêtre après chaque capture"
                         : "Suppression programmée des captures d'écran",
@@ -4830,8 +5031,8 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), 0, dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(withFastScrollArrows(scroll,
-                        fastScrollArrows(scroll)),
+        layout.addView(withFastHandle(scroll,
+                        fastHandle(scroll, scrollFastModel(scroll))),
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -5003,7 +5204,7 @@ public class MainActivity extends Activity {
                     showScreen(SCR_EPHEMERAL, false);
                 }));
         access.addView(divider());
-        access.addView(settingRow(IconView.FOLDER, "Collections",
+        access.addView(settingRow(IconView.COLLECTIONS, "Collections",
                 ephemeral.collections().size()
                         + " collection(s), illimitées", null, true,
                 v -> {
@@ -5963,8 +6164,8 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), dp(6), dp(16), dp(112));
         scroll.addView(body);
-        layout.addView(withFastScrollArrows(scroll,
-                        fastScrollArrows(scroll)),
+        layout.addView(withFastHandle(scroll,
+                        fastHandle(scroll, scrollFastModel(scroll))),
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -6026,7 +6227,7 @@ public class MainActivity extends Activity {
 
         LinearLayout trio = row();
         trio.setPadding(0, dp(12), 0, dp(4));
-        View dup = cleanTile(IconView.COPY, "Doublons", v -> openGroups(true));
+        View dup = cleanTile(IconView.DUPLICATES, "Doublons", v -> openGroups(true));
         View sim = cleanTile(IconView.SIMILAR, "Similaires", v -> openGroups(false));
         View random = cleanTile(IconView.DICE, "Aléatoire 30", v -> {
             List<MediaItem> scope = unsorted(scopedCleanMedia());
@@ -6057,10 +6258,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams smartParams = matchWrap();
         smartParams.setMargins(0, dp(12), 0, 0);
         smartCard.setLayoutParams(smartParams);
-        smartCard.addView(cleanRow("Photos floues", new ArrayList<>(),
+        smartCard.addView(cleanRow(IconView.BLURRY, "Photos floues", new ArrayList<>(),
                 v -> openBlur()));
         smartCard.addView(divider());
-        smartCard.addView(cleanRow("Rafales (même minute)", new ArrayList<>(),
+        smartCard.addView(cleanRow(IconView.BURST, "Rafales (même minute)", new ArrayList<>(),
                 v -> openBurst()));
         TextView smartNote = text("Similaires visuels et photos floues : "
                 + "analyse des images sur ce téléphone, résultats à "
@@ -6197,8 +6398,22 @@ public class MainActivity extends Activity {
     /** Ligne sélection rapide / mois : libellé, compteurs, 3 miniatures. */
     private View cleanRow(String label, List<MediaItem> items,
                           View.OnClickListener listener) {
+        return cleanRow(-1, label, items, listener);
+    }
+
+    /** Même ligne avec icône verre à gauche (0.7.2). */
+    private View cleanRow(int icon, String label, List<MediaItem> items,
+                          View.OnClickListener listener) {
         LinearLayout rowLayout = row();
         rowLayout.setPadding(0, dp(12), 0, dp(12));
+        if (icon >= 0) {
+            IconView iconView = new IconView(this, icon, theme.accent);
+            LinearLayout.LayoutParams iconParams =
+                    new LinearLayout.LayoutParams(dp(30), dp(30));
+            iconParams.setMargins(0, 0, dp(12), 0);
+            iconParams.gravity = Gravity.CENTER_VERTICAL;
+            rowLayout.addView(iconView, iconParams);
+        }
         LinearLayout texts = column();
         texts.setLayoutParams(weight(1f));
         texts.addView(text(label, 16, theme.text, false));
@@ -7058,8 +7273,11 @@ public class MainActivity extends Activity {
             gridBox.addView(grid, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
-            gridBox.addView(fastScrollArrows(grid, false),
-                    fastScrollParams());
+            gridBox.addView(fastHandle(grid,
+                    listFastModel(grid, datedLabel(() -> reviewItems))),
+                    new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
             layout.addView(gridBox, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         }
@@ -7421,8 +7639,8 @@ public class MainActivity extends Activity {
         LinearLayout body = column();
         body.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(body);
-        layout.addView(withFastScrollArrows(scroll,
-                        fastScrollArrows(scroll)),
+        layout.addView(withFastHandle(scroll,
+                        fastHandle(scroll, scrollFastModel(scroll))),
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -8395,8 +8613,13 @@ public class MainActivity extends Activity {
             gridBox.addView(grid, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
-            gridBox.addView(fastScrollArrows(grid, false),
-                    fastScrollParams());
+            final List<MediaItem> vaultItemsForHandle = items;
+            gridBox.addView(fastHandle(grid,
+                    listFastModel(grid,
+                            datedLabel(() -> vaultItemsForHandle))),
+                    new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
             layout.addView(gridBox, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         }

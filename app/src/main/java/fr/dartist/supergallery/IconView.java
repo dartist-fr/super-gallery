@@ -77,13 +77,47 @@ public final class IconView extends View {
     /** Supprimer (corbeille ✕), icône verre fournie par l'utilisateur. */
     public static final int DELETE = 54;
 
+    /** Nouveaux concepts 0.7.2 (icônes verre générées dans le
+     *  style des 12 fournies par l'utilisateur). */
+    public static final int EYE = 55;
+    public static final int MINUS = 56;
+    public static final int TEXT = 57;
+    public static final int BRUSH = 58;
+    public static final int SHAPES = 59;
+    public static final int EMOJI = 60;
+    public static final int BLUR = 61;
+    public static final int STAR = 62;
+    public static final int LIST = 63;
+    public static final int PLACE = 64;
+    public static final int PEOPLE = 65;
+    public static final int FINGERPRINT = 66;
+    public static final int PATTERN = 67;
+    public static final int SUPER_DELETE = 68;
+    public static final int DUPLICATES = 69;
+    public static final int BLURRY = 70;
+    public static final int BURST = 71;
+    public static final int SCHEDULED = 72;
+    public static final int COLLECTIONS = 73;
+    public static final int SCREENSHOT = 74;
+    public static final int DOWNLOAD = 75;
+    public static final int REFRESH = 76;
+    public static final int ARCHIVE = 77;
+    public static final int TAG = 78;
+    public static final int RULER = 79;
+    public static final int WAND = 80;
+    public static final int LAYERS = 81;
+    public static final int HEART_PLUS = 82;
+    public static final int SHIELD_CHECK = 83;
+
     /** Nombre d'icônes du jeu (planche de présentation). */
-    public static final int COUNT = 55;
+    public static final int COUNT = 84;
 
     /**
-     * Icônes verre fournies par l'utilisateur (0.7.1) : 12 actions
-     * principales en PNG dans assets/icons/dark|light, variante selon
-     * le thème. Les autres icônes restent les glyphes 0.7.0.
+     * Icônes verre (0.7.2) : les 12 actions principales fournies par
+     * l'utilisateur (0.7.1) plus 72 icônes générées dans le même
+     * style, PNG transparents 192x192 dans assets/icons/dark|light,
+     * variante selon le thème. Tous les types ont un asset ; si un
+     * asset est absent, le glyphe dessiné ci-dessous prend le relais.
      */
     private static volatile boolean darkTheme = true;
     private static final java.util.Map<String, Bitmap> GLASS_CACHE =
@@ -107,6 +141,78 @@ public final class IconView extends View {
             case MOVE: return "move";
             case INFO: return "info";
             case PENCIL: return "pencil";
+            case CHECK: return "check";
+            case CLOSE: return "close";
+            case UNDO: return "undo";
+            case REDO: return "redo";
+            case PLUS: return "plus";
+            case SORT: return "sort";
+            case GRID: return "grid";
+            case LOCK: return "lock";
+            case SPARKLES: return "sparkles";
+            case PLAY: return "play";
+            case PAUSE: return "pause";
+            case SIMILAR: return "similar";
+            case CAMERA: return "camera";
+            case FILTER: return "filter";
+            case MOON: return "moon";
+            case PALETTE: return "palette";
+            case CALENDAR: return "calendar";
+            case SUN: return "sun";
+            case SHIELD: return "shield";
+            case CHEVRON: return "chevron";
+            case BACK: return "back";
+            case CHEVRON_UP: return "chevron-up";
+            case CHEVRON_DOWN: return "chevron-down";
+            case DICE: return "dice";
+            case EXPAND: return "expand";
+            case EYE_OFF: return "eye-off";
+            case MORE: return "more";
+            case LENS: return "lens";
+            case ROTATE: return "rotate";
+            case WALLPAPER: return "wallpaper";
+            case OPEN_WITH: return "open-with";
+            case CROP: return "crop";
+            case ADJUST: return "adjust";
+            case MARKUP: return "markup";
+            case COMPARE: return "compare";
+            case FULLSCREEN: return "fullscreen";
+            case FLIP_H: return "flip-h";
+            case FLIP_V: return "flip-v";
+            case CLOCK: return "clock";
+            case FOLDER: return "folder";
+            case BELL: return "bell";
+            case VIDEO: return "video";
+            case STICKER: return "sticker";
+            case EYE: return "eye";
+            case MINUS: return "minus";
+            case TEXT: return "text";
+            case BRUSH: return "brush";
+            case SHAPES: return "shapes";
+            case EMOJI: return "emoji";
+            case BLUR: return "blur";
+            case STAR: return "star";
+            case LIST: return "list";
+            case PLACE: return "place";
+            case PEOPLE: return "people";
+            case FINGERPRINT: return "fingerprint";
+            case PATTERN: return "pattern";
+            case SUPER_DELETE: return "super-delete";
+            case DUPLICATES: return "duplicates";
+            case BLURRY: return "blurry";
+            case BURST: return "burst";
+            case SCHEDULED: return "scheduled";
+            case COLLECTIONS: return "collections";
+            case SCREENSHOT: return "screenshot";
+            case DOWNLOAD: return "download";
+            case REFRESH: return "refresh";
+            case ARCHIVE: return "archive";
+            case TAG: return "tag";
+            case RULER: return "ruler";
+            case WAND: return "wand";
+            case LAYERS: return "layers";
+            case HEART_PLUS: return "heart-plus";
+            case SHIELD_CHECK: return "shield-check";
             default: return null;
         }
     }
@@ -771,6 +877,300 @@ public final class IconView extends View {
                 canvas.drawPath(path(19.2f, 13.2f, 14.6f, 13.2f, 13.8f, 19.8f),
                         paint);
                 star(canvas, 11.4f, 10.8f, 3.6f);
+                break;
+            }
+
+            case EYE: {
+                stroke();
+                Path eye = new Path();
+                eye.moveTo(3.2f, 12);
+                eye.cubicTo(5.8f, 7, 9.2f, 5, 12, 5);
+                eye.cubicTo(14.8f, 5, 18.2f, 7, 20.8f, 12);
+                eye.cubicTo(18.2f, 17, 14.8f, 19, 12, 19);
+                eye.cubicTo(9.2f, 19, 5.8f, 17, 3.2f, 12);
+                eye.close();
+                canvas.drawPath(eye, paint);
+                fill();
+                canvas.drawCircle(12, 12, 2.6f, paint);
+                break;
+            }
+            case MINUS: {
+                stroke();
+                line(canvas, 5, 12, 19, 12);
+                break;
+            }
+            case TEXT: {
+                stroke();
+                line(canvas, 5, 5.5f, 19, 5.5f);
+                line(canvas, 12, 5.5f, 12, 19);
+                break;
+            }
+            case BRUSH: {
+                stroke();
+                canvas.drawPath(path(15.5f, 4.5f, 19.5f, 8.5f,
+                        11, 17, 7, 13), paint);
+                canvas.drawPath(path(7, 13, 4.8f, 19.2f, 11, 17), paint);
+                break;
+            }
+            case SHAPES: {
+                stroke();
+                canvas.drawCircle(8, 8, 3.8f, paint);
+                roundRect(canvas, 13, 13, 20, 20, 1.6f);
+                canvas.drawPath(path(16.5f, 4.5f, 20, 10.5f, 13, 10.5f),
+                        paint);
+                break;
+            }
+            case EMOJI: {
+                stroke();
+                canvas.drawCircle(12, 12, 8.4f, paint);
+                fill();
+                canvas.drawCircle(8.8f, 10, 1.2f, paint);
+                canvas.drawCircle(15.2f, 10, 1.2f, paint);
+                stroke();
+                Path smile = new Path();
+                smile.addArc(new RectF(7.4f, 8.6f, 16.6f, 17.4f), 25, 130);
+                canvas.drawPath(smile, paint);
+                break;
+            }
+            case BLUR: {
+                stroke();
+                canvas.drawPath(path(9, 4.5f, 12.6f, 11, 9, 15.4f,
+                        5.4f, 11), paint);
+                canvas.drawPath(path(16.4f, 10, 19, 14.6f, 16.4f, 18,
+                        13.8f, 14.6f), paint);
+                break;
+            }
+            case STAR: {
+                Path starPath = new Path();
+                for (int i = 0; i < 10; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI / 5;
+                    float r = i % 2 == 0 ? 8.2f : 3.4f;
+                    float x = 12 + (float) Math.cos(a) * r;
+                    float y = 12 + (float) Math.sin(a) * r;
+                    if (i == 0) starPath.moveTo(x, y);
+                    else starPath.lineTo(x, y);
+                }
+                starPath.close();
+                canvas.drawPath(starPath, paint);
+                break;
+            }
+            case LIST: {
+                stroke();
+                line(canvas, 9.5f, 6.5f, 20, 6.5f);
+                line(canvas, 9.5f, 12, 20, 12);
+                line(canvas, 9.5f, 17.5f, 20, 17.5f);
+                fill();
+                canvas.drawCircle(5, 6.5f, 1.4f, paint);
+                canvas.drawCircle(5, 12, 1.4f, paint);
+                canvas.drawCircle(5, 17.5f, 1.4f, paint);
+                break;
+            }
+            case PLACE: {
+                stroke();
+                Path pin = new Path();
+                pin.moveTo(12, 20.4f);
+                pin.cubicTo(7, 15.6f, 5, 12.6f, 5, 9.8f);
+                pin.cubicTo(5, 5.8f, 8.1f, 3.6f, 12, 3.6f);
+                pin.cubicTo(15.9f, 3.6f, 19, 5.8f, 19, 9.8f);
+                pin.cubicTo(19, 12.6f, 17, 15.6f, 12, 20.4f);
+                pin.close();
+                canvas.drawPath(pin, paint);
+                fill();
+                canvas.drawCircle(12, 9.8f, 2.4f, paint);
+                break;
+            }
+            case PEOPLE: {
+                stroke();
+                canvas.drawCircle(9, 8.6f, 3.6f, paint);
+                Path body = new Path();
+                body.addArc(new RectF(3, 13.4f, 15, 21), 180, 180);
+                canvas.drawPath(body, paint);
+                canvas.drawCircle(17, 9.6f, 2.8f, paint);
+                Path body2 = new Path();
+                body2.addArc(new RectF(14.6f, 14.6f, 21.4f, 20.6f), 180, 180);
+                canvas.drawPath(body2, paint);
+                break;
+            }
+            case FINGERPRINT: {
+                stroke();
+                canvas.drawArc(new RectF(5, 3.8f, 19, 17.8f), 180, 180,
+                        false, paint);
+                canvas.drawArc(new RectF(7.6f, 6.4f, 16.4f, 15.2f), 180,
+                        180, false, paint);
+                line(canvas, 7.6f, 12, 7.6f, 17);
+                line(canvas, 16.4f, 12, 16.4f, 17.6f);
+                line(canvas, 12, 11, 12, 19.6f);
+                break;
+            }
+            case PATTERN: {
+                fill();
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++) {
+                        canvas.drawCircle(5.5f + c * 6.5f,
+                                5.5f + r * 6.5f, 1.7f, paint);
+                    }
+                }
+                stroke();
+                canvas.drawPath(path(5.5f, 5.5f, 12, 12, 18.5f, 12), paint);
+                break;
+            }
+            case SUPER_DELETE: {
+                stroke();
+                line(canvas, 14.5f, 4.5f, 9, 13);
+                canvas.drawPath(path(9, 13, 4.6f, 15.4f, 6.4f, 18.6f,
+                        11, 19.4f, 12.6f, 15.6f), paint);
+                line(canvas, 15.5f, 17.5f, 20, 17.5f);
+                line(canvas, 16.5f, 20.2f, 19.4f, 20.2f);
+                break;
+            }
+            case DUPLICATES: {
+                stroke();
+                roundRect(canvas, 8.6f, 8.6f, 20, 20, 2.6f);
+                roundRect(canvas, 4, 4, 15.4f, 15.4f, 2.6f);
+                line(canvas, 14.3f, 17.4f, 14.3f, 11.8f);
+                line(canvas, 11.5f, 14.6f, 17.1f, 14.6f);
+                break;
+            }
+            case BLURRY: {
+                stroke();
+                roundRect(canvas, 3.6f, 5.4f, 20.4f, 18.6f, 2.6f);
+                fill();
+                canvas.drawCircle(16, 9.6f, 1.4f, paint);
+                stroke();
+                canvas.drawPath(path(4.4f, 17.4f, 9.4f, 12.6f, 13.4f, 16f,
+                        15.8f, 13.8f, 19.6f, 17.4f), paint);
+                break;
+            }
+            case BURST: {
+                stroke();
+                roundRect(canvas, 6.6f, 6.6f, 17.4f, 17.4f, 2.4f);
+                canvas.drawPath(path(6.6f, 10, 3.8f, 12.6f, 6.6f, 15.4f),
+                        paint);
+                canvas.drawPath(path(17.4f, 10, 20.2f, 12.6f, 17.4f, 15.4f),
+                        paint);
+                fill();
+                canvas.drawCircle(12, 12, 2.2f, paint);
+                break;
+            }
+            case SCHEDULED: {
+                stroke();
+                canvas.drawCircle(10.4f, 12, 7.4f, paint);
+                canvas.drawPath(path(10.4f, 8, 10.4f, 12, 13.6f, 13.6f),
+                        paint);
+                line(canvas, 18.6f, 8, 21, 8);
+                line(canvas, 18.6f, 12, 21, 12);
+                line(canvas, 18.6f, 16, 21, 16);
+                break;
+            }
+            case COLLECTIONS: {
+                stroke();
+                folder(canvas);
+                star(canvas, 12, 14.4f, 3.2f);
+                break;
+            }
+            case SCREENSHOT: {
+                stroke();
+                roundRect(canvas, 7, 3.4f, 17, 20.6f, 2.6f);
+                canvas.drawPath(path(9.6f, 8.6f, 9.6f, 6.8f, 11.4f, 6.8f),
+                        paint);
+                canvas.drawPath(path(12.6f, 6.8f, 14.4f, 6.8f, 14.4f, 8.6f),
+                        paint);
+                canvas.drawPath(path(14.4f, 15.4f, 14.4f, 17.2f, 12.6f, 17.2f),
+                        paint);
+                canvas.drawPath(path(11.4f, 17.2f, 9.6f, 17.2f, 9.6f, 15.4f),
+                        paint);
+                break;
+            }
+            case DOWNLOAD: {
+                stroke();
+                line(canvas, 12, 4, 12, 14.6f);
+                canvas.drawPath(path(7.4f, 10.4f, 12, 15.4f, 16.6f, 10.4f),
+                        paint);
+                canvas.drawPath(path(4.6f, 16.4f, 4.6f, 19.4f, 19.4f, 19.4f,
+                        19.4f, 16.4f), paint);
+                break;
+            }
+            case REFRESH: {
+                stroke();
+                Path arc = new Path();
+                arc.addArc(new RectF(4.6f, 4.6f, 19.4f, 19.4f), -60, 300);
+                canvas.drawPath(arc, paint);
+                canvas.drawPath(path(19.8f, 4.2f, 19.4f, 9.2f, 14.8f, 7.4f),
+                        paint);
+                break;
+            }
+            case ARCHIVE: {
+                stroke();
+                roundRect(canvas, 3.8f, 5, 20.2f, 10, 1.8f);
+                canvas.drawPath(path(5.6f, 10, 5.6f, 19, 18.4f, 19,
+                        18.4f, 10), paint);
+                line(canvas, 9.6f, 14.4f, 14.4f, 14.4f);
+                break;
+            }
+            case TAG: {
+                stroke();
+                Path tag = path(4.4f, 4.4f, 11.6f, 4.4f, 19.6f, 12.4f,
+                        12.4f, 19.6f, 4.4f, 11.6f);
+                tag.close();
+                canvas.drawPath(tag, paint);
+                fill();
+                canvas.drawCircle(8.4f, 8.4f, 1.5f, paint);
+                break;
+            }
+            case RULER: {
+                stroke();
+                canvas.drawPath(path(4.6f, 15.4f, 15.4f, 4.6f, 19.4f, 8.6f,
+                        8.6f, 19.4f), paint);
+                line(canvas, 8, 12, 9.8f, 13.8f);
+                line(canvas, 11.4f, 8.6f, 13.2f, 10.4f);
+                break;
+            }
+            case WAND: {
+                stroke();
+                line(canvas, 4.6f, 19.4f, 13, 11);
+                star(canvas, 16.6f, 7.4f, 4.6f);
+                star(canvas, 20, 13.4f, 2.2f);
+                break;
+            }
+            case LAYERS: {
+                stroke();
+                canvas.drawPath(path(12, 4.4f, 20.4f, 9, 12, 13.6f,
+                        3.6f, 9), paint);
+                canvas.drawPath(path(4.6f, 13.4f, 12, 17.4f, 19.4f, 13.4f),
+                        paint);
+                canvas.drawPath(path(4.6f, 17.4f, 12, 21.4f, 19.4f, 17.4f),
+                        paint);
+                break;
+            }
+            case HEART_PLUS: {
+                stroke();
+                Path heart = new Path();
+                heart.moveTo(12, 20);
+                heart.cubicTo(6.2f, 16.2f, 3.6f, 13.2f, 3.6f, 9.8f);
+                heart.cubicTo(3.6f, 6.8f, 5.8f, 4.8f, 8.4f, 4.8f);
+                heart.cubicTo(10.1f, 4.8f, 11.4f, 5.7f, 12, 7);
+                heart.cubicTo(12.6f, 5.7f, 13.9f, 4.8f, 15.6f, 4.8f);
+                heart.cubicTo(18.2f, 4.8f, 20.4f, 6.8f, 20.4f, 9.8f);
+                heart.cubicTo(20.4f, 13.2f, 17.8f, 16.2f, 12, 20);
+                heart.close();
+                canvas.drawPath(heart, paint);
+                line(canvas, 12, 10.4f, 12, 15.6f);
+                line(canvas, 9.4f, 13, 14.6f, 13);
+                break;
+            }
+            case SHIELD_CHECK: {
+                stroke();
+                Path shield = new Path();
+                shield.moveTo(12, 3.6f);
+                shield.lineTo(18.8f, 5.8f);
+                shield.lineTo(18.8f, 11.4f);
+                shield.cubicTo(18.8f, 16.2f, 16, 19f, 12, 20.4f);
+                shield.cubicTo(8, 19f, 5.2f, 16.2f, 5.2f, 11.4f);
+                shield.lineTo(5.2f, 5.8f);
+                shield.close();
+                canvas.drawPath(shield, paint);
+                canvas.drawPath(path(8.8f, 11.8f, 11.2f, 14.2f, 15.4f, 9.6f),
+                        paint);
                 break;
             }
             default:

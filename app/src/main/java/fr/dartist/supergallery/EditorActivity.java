@@ -972,12 +972,23 @@ public class EditorActivity extends Activity {
         scrollKeeper.register(toolsScroll, "editor-tools");
         LinearLayout tools = row();
         tools.setPadding(dp(12), dp(10), dp(12), dp(4));
+        // Icônes verre des outils d'annotation (0.7.2).
+        int[] toolIcons = {IconView.BRUSH, IconView.SPARKLES,
+                IconView.TEXT, IconView.SHAPES, IconView.SHAPES,
+                IconView.MARKUP, IconView.MARKUP, IconView.EMOJI,
+                IconView.BLUR, IconView.GRID};
         for (int i = 0; i < TOOL_LABELS.length; i++) {
             final int index = i;
-            TextView chip = text(TOOL_LABELS[i], 13,
+            LinearLayout chip = row();
+            chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            chip.addView(new IconView(this, toolIcons[i], Color.WHITE),
+                    new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView chipLabel = text(TOOL_LABELS[i], 13,
                     i == tool ? Color.WHITE : 0xFFC9C9D1, i == tool);
+            chipLabel.setPadding(dp(7), 0, 0, 0);
+            chip.addView(chipLabel);
             chip.setBackground(rounded(i == tool ? theme.accent : 0xFF1D1D24, 18));
-            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            chip.setPadding(dp(10), dp(6), dp(14), dp(6));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);

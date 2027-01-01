@@ -57,22 +57,98 @@ public final class ScrollLogic {
      * @param columns         nouveau nombre de colonnes
      * @param rowCount        nombre de rangées après l'action
      */
-    /**
-     * Saut des flèches de défilement rapide (0.7.1) : un appui déplace
-     * d'environ 85 % de la hauteur visible, jamais moins d'une rangée
-     * ni plus que le contenu restant. Signe : positif vers le bas.
-     */
-    public static int fastScrollOffset(boolean down, int viewportHeight,
-                                       int minStep) {
-        int step = Math.max(Math.max(1, minStep),
-                (int) Math.round(Math.max(0, viewportHeight) * 0.85));
-        return down ? step : -step;
+    // ---- Défilement rapide glissable (0.7.2) --------------------------
+    // Poignée au bord droit glissée verticalement : la position de la
+    // poignée sur le rail (fraction 0..1) correspond proportionnellement
+    // à la position dans la liste / le contenu, comme la vidéo de
+    // référence. Remplace les flèches appui/appui long de la 0.7.1.
+
+    /** Fraction bornée à [0,1] (NaN traité comme 0). */
+    public static double clampFraction(double fraction) {
+        if (Double.isNaN(fraction) || fraction < 0) return 0;
+        return Math.min(fraction, 1);
     }
 
-    /** Cible d'un appui long : tout en haut ou tout en bas, bornée. */
-    public static int fastScrollTarget(boolean down, int count) {
+    /**
+     * Index d'élément pour une fraction du rail : 0 = premier,
+     * 1 = dernier, proportionnel entre les deux.
+     */
+    public static int indexForFraction(double fraction, int count) {
         if (count <= 0) return -1;
-        return down ? count - 1 : 0;
+        if (count == 1) return 0;
+        return (int) Math.round(clampFraction(fraction) * (count - 1));
+    }
+
+    /** Fraction du rail pour un index (inverse d'indexForFraction). */
+    public static double fractionForIndex(int index, int count) {
+        if (count <= 1) return 0;
+        int clamped = Math.max(0, Math.min(index, count - 1));
+        return (double) clamped / (count - 1);
+    }
+
+    /** Fraction du rail pour un scrollY (ScrollView). */
+    public static double fractionForScroll(int scrollY, int maxScroll) {
+        if (maxScroll <= 0) return 0;
+        return clampFraction((double) scrollY / maxScroll);
+    }
+
+    /** scrollY cible pour une fraction du rail (ScrollView). */
+    public static int scrollForFraction(double fraction, int maxScroll) {
+        if (maxScroll <= 0) return 0;
+        return (int) Math.round(clampFraction(fraction) * maxScroll);
+    }
+
+    /**
+     * Mois contenant l'élément {@code index} dans une liste triée par
+     * date décroissante : retourne {premierIndexDuMois,
+     * indexAprèsLeMois, année, mois 0-11}, ou null si liste vide.
+     * Sert à la bulle « décembre 2026, 295 articles ».
+     */
+    public static int[] monthRange(long[] datesDesc, int index) {
+        if (datesDesc == null || datesDesc.length == 0) return null;
+        int clamped = Math.max(0, Math.min(index, datesDesc.length - 1));
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(datesDesc[clamped]);
+        int year = cal.get(java.util.Calendar.YEAR);
+        int month = cal.get(java.util.Calendar.MONTH);
+        int start = clamped;
+        while (start > 0 && sameMonth(datesDesc[start - 1], year, month)) {
+            start--;
+        }
+        int end = clamped + 1;
+        while (end < datesDesc.length
+                && sameMonth(datesDesc[end], year, month)) {
+            end++;
+        }
+        return new int[]{start, end, year, month};
+    }
+
+    private static boolean sameMonth(long millis, int year, int month) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(millis);
+        return cal.get(java.util.Calendar.YEAR) == year
+                && cal.get(java.util.Calendar.MONTH) == month;
+    }
+
+    /**
+     * Graduations d'années du rail : pour chaque année présente,
+     * {année, premierIndexDeLAnnée} dans l'ordre de la liste
+     * (décroissante). La fraction se déduit par fractionForIndex.
+     */
+    public static java.util.List<int[]> yearTicks(long[] datesDesc) {
+        java.util.List<int[]> ticks = new java.util.ArrayList<>();
+        if (datesDesc == null) return ticks;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int lastYear = Integer.MIN_VALUE;
+        for (int i = 0; i < datesDesc.length; i++) {
+            cal.setTimeInMillis(datesDesc[i]);
+            int year = cal.get(java.util.Calendar.YEAR);
+            if (year != lastYear) {
+                ticks.add(new int[]{year, i});
+                lastYear = year;
+            }
+        }
+        return ticks;
     }
 
     public static int restoreRowForItem(int anchorItemIndex, int savedRow,
