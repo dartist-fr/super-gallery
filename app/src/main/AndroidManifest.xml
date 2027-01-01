@@ -20,6 +20,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Installer l'APK de mise à jour téléchargé depuis GitHub. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- GPS déjà écrit dans les photos, uniquement si l'utilisateur
+         active les albums par lieu (jamais demandé au lancement). -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <!-- Empreinte pour le coffre privé et le verrouillage de l'application. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT"
@@ -58,6 +61,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Vidéos du coffre chiffré, lecture aléatoire sans clair disque. -->
+        <provider
+            android:name=".VaultProvider"
+            android:authorities="fr.dartist.supergallery.vault"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".ViewerActivity"
             android:theme="@style/ViewerTheme"
@@ -66,6 +76,11 @@
 
         <activity
             android:name=".VideoEditorActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".CollageActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
