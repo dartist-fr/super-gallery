@@ -1,5 +1,12 @@
 package fr.dartist.supergallery;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -9,8 +16,13 @@ import java.util.Locale;
  */
 public final class StickerLogic {
 
-    /** Grand côté maximal de l'image détourée (mémoire bornée). */
-    public static final int MAX_DIMENSION = 2048;
+    /**
+     * Grand côté maximal de l'image détourée (mémoire bornée).
+     * 1600 depuis la 0.6.1 (2048 en 0.6.0) : moins de pression
+     * mémoire/native pendant le détourage ML Kit, qualité sticker
+     * inchangée à l'écran et en partage.
+     */
+    public static final int MAX_DIMENSION = 1600;
     /** En dessous, ML Kit ne détecte rien de fiable (doc : 512 mini). */
     public static final int MIN_DIMENSION = 64;
     /** Part minimale de pixels « sujet » pour accepter un détourage. */
@@ -175,6 +187,83 @@ public final class StickerLogic {
                 cal.get(java.util.Calendar.HOUR_OF_DAY),
                 cal.get(java.util.Calendar.MINUTE),
                 cal.get(java.util.Calendar.SECOND));
+    }
+
+    // ---- Transfert des masques entre processus (0.6.1) --------------------
+    // Le détourage tourne dans un processus séparé (:sticker) pour
+    // qu'un crash natif ML Kit ne tue pas l'application. Les masques
+    // sont trop gros pour Binder : ils transitent par un fichier
+    // privé au format ci-dessous, encodé/décodé ici en logique pure.
+
+    private static final int MASK_MAGIC = 0x50584D31; // "PXM1"
+    /** Plafond anti-fichier corrompu : 16 sujets de 1600x1600 max. */
+    private static final int MAX_MASK_PIXELS = 1600 * 1600;
+    private static final int MAX_MASK_SUBJECTS = 16;
+
+    /** Masques décodés : dimensions image + un masque plein cadre par sujet. */
+    public static final class MaskSet {
+        public final int width;
+        public final int height;
+        public final List<float[]> masks;
+
+        MaskSet(int width, int height, List<float[]> masks) {
+            this.width = width;
+            this.height = height;
+            this.masks = masks;
+        }
+    }
+
+    /** Encode les masques plein cadre (float par pixel) en octets. */
+    public static byte[] encodeMasks(int width, int height,
+                                     List<float[]> masks)
+            throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(MASK_MAGIC);
+        out.writeInt(width);
+        out.writeInt(height);
+        out.writeInt(masks == null ? 0 : masks.size());
+        if (masks != null) {
+            for (float[] mask : masks) {
+                for (float value : mask) out.writeFloat(value);
+            }
+        }
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    /**
+     * Décode un fichier de masques. Null si illisible, tronqué ou
+     * hors bornes : jamais d'allocation géante sur données douteuses.
+     */
+    public static MaskSet decodeMasks(byte[] bytes) {
+        if (bytes == null || bytes.length < 16) return null;
+        try {
+            DataInputStream in = new DataInputStream(
+                    new ByteArrayInputStream(bytes));
+            if (in.readInt() != MASK_MAGIC) return null;
+            int width = in.readInt();
+            int height = in.readInt();
+            int count = in.readInt();
+            if (width <= 0 || height <= 0 || count < 0
+                    || count > MAX_MASK_SUBJECTS
+                    || (long) width * height > MAX_MASK_PIXELS) {
+                return null;
+            }
+            int pixels = width * height;
+            if (bytes.length < 16L + (long) count * pixels * 4L) {
+                return null;
+            }
+            List<float[]> masks = new ArrayList<>();
+            for (int s = 0; s < count; s++) {
+                float[] mask = new float[pixels];
+                for (int i = 0; i < pixels; i++) mask[i] = in.readFloat();
+                masks.add(mask);
+            }
+            return new MaskSet(width, height, masks);
+        } catch (IOException | OutOfMemoryError e) {
+            return null;
+        }
     }
 
     /**

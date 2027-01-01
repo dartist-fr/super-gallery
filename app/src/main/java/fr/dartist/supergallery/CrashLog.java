@@ -5,7 +5,7 @@ import android.content.pm.PackageInfo;
 import android.os.Build;
 
 import java.io.File;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -66,25 +66,8 @@ public final class CrashLog {
                         .append(" Mo\n");
                 if (contextLine != null) entry.append(contextLine).append("\n");
                 entry.append("Thread : ").append(thread.getName()).append("\n\n");
-                entry.append(sanitize(trace.toString()));
-                synchronized (CrashLog.class) {
-                    String stored = read(app);
-                    File tmp = new File(app.getFilesDir(),
-                            "dernier-crash.txt.tmp");
-                    try (FileWriter writer = new FileWriter(tmp, false)) {
-                        writer.write(CrashLogic.appendEntry(stored,
-                                entry.toString()));
-                    }
-                    if (!tmp.renameTo(file(app))) {
-                        try (FileWriter writer =
-                                     new FileWriter(file(app), false)) {
-                            writer.write(CrashLogic.appendEntry(stored,
-                                    entry.toString()));
-                        }
-                        //noinspection ResultOfMethodCallIgnored
-                        tmp.delete();
-                    }
-                }
+                entry.append(CrashLogic.sanitize(trace.toString()));
+                append(app, entry.toString());
             } catch (Throwable ignored) {
                 // Le journal ne doit jamais masquer le crash d'origine.
             }
@@ -92,13 +75,110 @@ public final class CrashLog {
         });
     }
 
-    /** Retire URI et chemins des messages d'exception de la pile. */
-    private static String sanitize(String trace) {
-        return trace
-                .replaceAll("content://[^\\s\")]+", "content://…")
-                .replaceAll("file://[^\\s\")]+", "file://…")
-                .replaceAll("/storage/[^\\s\")]+", "/storage/…")
-                .replaceAll("/data/[^\\s\")]+", "/data/…");
+    /**
+     * Écrit une interruption constatée sans exception Java (0.6.1) :
+     * crash natif ML Kit dans le processus détourage, processus tué,
+     * erreur inattendue rattrapée. Même fichier, mêmes règles :
+     * date, version, écran, type, détail nettoyé, aucun nom ni URI.
+     */
+    public static void record(Context context, String screen, String type,
+                              String detail) {
+        try {
+            Context app = context.getApplicationContext();
+            String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
+                    Locale.FRENCH).format(new Date());
+            append(app, CrashLogic.interruptionEntry(stamp,
+                    versionLabel(app), screen, type, detail));
+        } catch (Throwable ignored) {
+            // Le journal ne doit jamais créer un crash de plus.
+        }
+    }
+
+    /** Ajoute une entrée au fichier, écriture forcée sur disque. */
+    private static void append(Context app, String entry) {
+        synchronized (CrashLog.class) {
+            try {
+                String stored = read(app);
+                byte[] bytes = CrashLogic.appendEntry(stored, entry)
+                        .getBytes(StandardCharsets.UTF_8);
+                File tmp = new File(app.getFilesDir(),
+                        "dernier-crash-" + android.os.Process.myPid() + ".tmp");
+                writeSynced(tmp, bytes);
+                if (!tmp.renameTo(file(app))) {
+                    writeSynced(file(app), bytes);
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void writeSynced(File target, byte[] bytes)
+            throws java.io.IOException {
+        try (FileOutputStream out = new FileOutputStream(target, false)) {
+            out.write(bytes);
+            out.flush();
+            try {
+                out.getFD().sync();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    // ---- Marqueur détourage en cours (0.6.1) ------------------------------
+    // Écrit avant l'appel ML Kit, effacé à la fin propre. S'il survit
+    // au processus principal, le détourage a été interrompu sans
+    // exception Java (crash natif) : on l'inscrit au journal au
+    // démarrage suivant, sinon le journal resterait vide — c'est
+    // exactement ce qui s'est passé en 0.6.0.
+
+    private static File markerFile(Context context) {
+        return new File(context.getFilesDir(), "sticker-en-cours.txt");
+    }
+
+    public static void markStickerStart(Context context, int width,
+                                        int height) {
+        try {
+            writeSynced(markerFile(context),
+                    CrashLogic.stickerMarker(System.currentTimeMillis(),
+                            width, height)
+                            .getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void clearStickerMarker(Context context) {
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            markerFile(context).delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Au démarrage du processus principal : si un marqueur détourage
+     * traîne, le détourage précédent ne s'est pas terminé proprement.
+     * On l'inscrit au journal et on efface le marqueur.
+     */
+    public static void checkStaleStickerMarker(Context context) {
+        try {
+            File marker = markerFile(context);
+            if (!marker.exists()) return;
+            String content = new String(Files.readAllBytes(marker.toPath()),
+                    StandardCharsets.UTF_8);
+            int[] dims = CrashLogic.parseStickerMarker(content);
+            clearStickerMarker(context);
+            String detail = "Le détourage précédent ne s'est pas terminé : "
+                    + "crash natif du modèle ML Kit ou processus interrompu "
+                    + "pendant le détourage (aucune exception Java, donc "
+                    + "rien dans le journal avant la 0.6.1)."
+                    + (dims != null && dims[0] > 0
+                    ? " Photo " + dims[0] + "x" + dims[1] + "." : "");
+            record(context, "sticker", "interruption pendant le détourage",
+                    detail);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static String versionLabel(Context context) {

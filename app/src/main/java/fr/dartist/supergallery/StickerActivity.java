@@ -1,7 +1,10 @@
 package fr.dartist.supergallery;
 
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.RenderEffect;
@@ -11,7 +14,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -24,21 +30,9 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import com.google.android.gms.common.moduleinstall.InstallStatusListener;
-import com.google.android.gms.common.moduleinstall.ModuleInstall;
-import com.google.android.gms.common.moduleinstall.ModuleInstallClient;
-import com.google.android.gms.common.moduleinstall.ModuleInstallRequest;
-import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.segmentation.subject.Subject;
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation;
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentationResult;
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter;
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -62,12 +56,11 @@ public class StickerActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private String uri;
     private Bitmap source;
-    private SubjectSegmenter segmenter;
-    private ModuleInstallClient moduleClient;
-    private InstallStatusListener installListener;
     private boolean destroyed = false;
     private boolean processing = false;
-    private boolean modelReady = false;
+    private Messenger serviceMessenger;
+    private boolean serviceBound = false;
+    private boolean awaitingResult = false;
 
     private ImageView backgroundView;
     private ImageView shadowView;
@@ -122,20 +115,24 @@ public class StickerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
-        if (moduleClient != null && installListener != null) {
-            try {
-                moduleClient.unregisterListener(installListener);
-            } catch (Exception ignored) {
-            }
-        }
-        if (segmenter != null) {
-            try {
-                segmenter.close();
-            } catch (Exception ignored) {
-            }
-            segmenter = null;
-        }
+        main.removeCallbacks(resultTimeout);
+        // Fermeture volontaire de l'écran : le marqueur part avec.
+        // Un vrai crash du processus n'appelle pas onDestroy, donc
+        // le marqueur survit exactement quand il doit survivre.
+        CrashLog.clearStickerMarker(this);
+        unbindStickerService();
         super.onDestroy();
+    }
+
+    private void unbindStickerService() {
+        if (serviceBound) {
+            try {
+                unbindService(serviceConnection);
+            } catch (Throwable ignored) {
+            }
+            serviceBound = false;
+        }
+        serviceMessenger = null;
     }
 
     // ---- Interface ---------------------------------------------------------
@@ -309,6 +306,7 @@ public class StickerActivity extends Activity {
         processing = true;
         setProgress("Préparation du sticker…");
         new Thread(() -> {
+          try {
             Bitmap decoded = ThumbLoader.decodeSampled(this, uri,
                     StickerLogic.MAX_DIMENSION, StickerLogic.MAX_DIMENSION,
                     false, 20_000_000L);
@@ -337,8 +335,19 @@ public class StickerActivity extends Activity {
                 }
                 source = bitmap;
                 showBackground(bitmap);
-                ensureModelThenSegment();
+                requestSegmentation();
             });
+          } catch (Throwable error) {
+            main.post(() -> {
+                if (destroyed) return;
+                processing = false;
+                CrashLog.record(this, "sticker",
+                        "erreur de chargement rattrapée",
+                        error.getClass().getSimpleName());
+                showError("Photo illisible",
+                        "Cette photo ne peut pas être détourée.", true);
+            });
+          }
         }).start();
     }
 
@@ -353,184 +362,217 @@ public class StickerActivity extends Activity {
                 backgroundView.setRenderEffect(RenderEffect.createBlurEffect(
                         28f, 28f, Shader.TileMode.CLAMP));
             }
-        } catch (Exception | OutOfMemoryError ignored) {
+        } catch (Throwable ignored) {
             backgroundView.setImageBitmap(bitmap);
         }
     }
 
-    private SubjectSegmenter segmenter() {
-        if (segmenter == null) {
-            SubjectSegmenterOptions.SubjectResultOptions subjectOptions =
-                    new SubjectSegmenterOptions.SubjectResultOptions.Builder()
-                            .enableConfidenceMask()
-                            .build();
-            SubjectSegmenterOptions options =
-                    new SubjectSegmenterOptions.Builder()
-                            .enableForegroundConfidenceMask()
-                            .enableMultipleSubjects(subjectOptions)
-                            .build();
-            segmenter = SubjectSegmentation.getClient(options);
-        }
-        return segmenter;
-    }
+    // ---- Détourage dans le processus isolé (:sticker, 0.6.1) -------------
+    // ML Kit tourne dans StickerService, autre processus : un crash
+    // natif du modèle ne tue plus l'application. Ici on constate la
+    // mort du service, on l'inscrit au journal et on propose de
+    // réessayer dans un encadré, au lieu de disparaître.
 
-    private void ensureModelThenSegment() {
-        if (modelReady) {
-            runSegmentation();
+    private final Runnable resultTimeout = () -> {
+        if (destroyed || !awaitingResult) return;
+        awaitingResult = false;
+        processing = false;
+        CrashLog.clearStickerMarker(this);
+        CrashLog.record(this, "sticker", "détourage sans réponse",
+                "Le processus de détourage n'a pas répondu à temps "
+                        + "(modèle bloqué ou processus figé).");
+        unbindStickerService();
+        showError("Détourage sans réponse",
+                "Le détourage n'a pas répondu. Réessayez : le modèle "
+                        + "se relancera proprement.", true);
+    };
+
+    private final Messenger replyMessenger = new Messenger(
+            new Handler(Looper.getMainLooper(), msg -> {
+                if (destroyed) return true;
+                Bundle data = msg.getData();
+                try {
+                    if (msg.what == StickerService.MSG_PROGRESS) {
+                        if (data != null) {
+                            setProgress(data.getString(
+                                    StickerService.KEY_TEXT,
+                                    "Détourage du sujet…"));
+                        }
+                        // Chaque signe de vie repousse le délai.
+                        main.removeCallbacks(resultTimeout);
+                        main.postDelayed(resultTimeout, 240_000L);
+                    } else if (msg.what == StickerService.MSG_RESULT) {
+                        awaitingResult = false;
+                        main.removeCallbacks(resultTimeout);
+                        CrashLog.clearStickerMarker(this);
+                        onMasksFile(data != null ? data.getString(
+                                StickerService.KEY_FILE) : null);
+                    } else if (msg.what == StickerService.MSG_ERROR) {
+                        awaitingResult = false;
+                        processing = false;
+                        main.removeCallbacks(resultTimeout);
+                        CrashLog.clearStickerMarker(this);
+                        showError(data != null ? data.getString(
+                                        StickerService.KEY_TITLE,
+                                        "Détourage impossible")
+                                        : "Détourage impossible",
+                                data != null ? data.getString(
+                                        StickerService.KEY_TEXT,
+                                        "Le détourage a échoué.")
+                                        : "Le détourage a échoué.",
+                                data != null && data.getBoolean(
+                                        StickerService.KEY_RETRY, true));
+                    }
+                } catch (Throwable error) {
+                    awaitingResult = false;
+                    processing = false;
+                    CrashLog.clearStickerMarker(this);
+                    CrashLog.record(this, "sticker",
+                            "erreur de résultat rattrapée",
+                            error.getClass().getSimpleName());
+                    showError("Détourage impossible",
+                            "Le détourage a échoué sur cette photo.",
+                            true);
+                }
+                return true;
+            }));
+
+    private final ServiceConnection serviceConnection =
+            new ServiceConnection() {
+                @Override
+                public void onServiceConnected(ComponentName name,
+                                               IBinder binder) {
+                    serviceMessenger = new Messenger(binder);
+                    sendSegmentRequest();
+                }
+
+                @Override
+                public void onServiceDisconnected(ComponentName name) {
+                    // Le processus :sticker est mort pendant le
+                    // détourage : crash natif ML Kit le plus probable.
+                    // L'application, elle, est toujours là.
+                    serviceMessenger = null;
+                    // Délier pour de vrai : sinon un nouveau bind avec
+                    // la même connexion ne redéclenche pas proprement
+                    // onServiceConnected au Réessayer.
+                    unbindStickerService();
+                    if (destroyed || !awaitingResult) return;
+                    awaitingResult = false;
+                    processing = false;
+                    main.removeCallbacks(resultTimeout);
+                    CrashLog.clearStickerMarker(StickerActivity.this);
+                    CrashLog.record(StickerActivity.this, "sticker",
+                            "processus de détourage interrompu",
+                            "Le processus isolé de détourage s'est arrêté "
+                                    + "pendant le détourage : crash natif "
+                                    + "du modèle ML Kit probable. "
+                                    + "L'application n'a pas crashé.");
+                    showError("Détourage interrompu",
+                            "Le modèle de détourage s'est arrêté sur "
+                                    + "cette photo, mais Pixelle est "
+                                    + "toujours là. Réessayez, ou "
+                                    + "choisissez une autre photo. "
+                                    + "L'incident est inscrit dans "
+                                    + "Réglages > À propos > Journal "
+                                    + "des crashs.", true);
+                }
+
+                @Override
+                public void onBindingDied(ComponentName name) {
+                    onServiceDisconnected(name);
+                }
+
+                @Override
+                public void onNullBinding(ComponentName name) {
+                    if (destroyed || !awaitingResult) return;
+                    awaitingResult = false;
+                    processing = false;
+                    CrashLog.clearStickerMarker(StickerActivity.this);
+                    showError("Détourage indisponible",
+                            "Le service de détourage ne répond pas.",
+                            true);
+                }
+            };
+
+    private void requestSegmentation() {
+        if (source == null) return;
+        setProgress("Détourage du sujet…");
+        CrashLog.markStickerStart(this, source.getWidth(),
+                source.getHeight());
+        awaitingResult = true;
+        main.removeCallbacks(resultTimeout);
+        main.postDelayed(resultTimeout, 240_000L);
+        if (serviceMessenger != null) {
+            sendSegmentRequest();
             return;
         }
-        setProgress("Vérification du modèle de détourage…");
         try {
-            moduleClient = ModuleInstall.getClient(this);
-            moduleClient.areModulesAvailable(segmenter())
-                    .addOnSuccessListener(response -> {
-                        if (destroyed) return;
-                        if (response.areModulesAvailable()) {
-                            modelReady = true;
-                            runSegmentation();
-                        } else {
-                            downloadModel();
-                        }
-                    })
-                    .addOnFailureListener(e -> {
-                        if (destroyed) return;
-                        // Repli : lancer quand même, ML Kit téléchargera
-                        // le modèle au premier traitement ou échouera
-                        // proprement, message honnête à l'appui.
-                        downloadModel();
-                    });
-        } catch (Exception e) {
-            processing = false;
-            showError("Détourage indisponible",
-                    "Les services Google nécessaires au détourage ne "
-                            + "répondent pas sur cet appareil.", true);
-        }
-    }
-
-    private void downloadModel() {
-        setProgress("Téléchargement du modèle de détourage…\n"
-                + "Une seule fois, ensuite tout se fait sur l'appareil.");
-        installListener = update -> {
-            if (destroyed) return;
-            int state = update.getInstallState();
-            if (state == ModuleInstallStatusUpdate.InstallState
-                    .STATE_DOWNLOADING) {
-                ModuleInstallStatusUpdate.ProgressInfo info =
-                        update.getProgressInfo();
-                if (info != null && info.getTotalBytesToDownload() > 0) {
-                    long percent = info.getBytesDownloaded() * 100
-                            / info.getTotalBytesToDownload();
-                    setProgress("Téléchargement du modèle de détourage… "
-                            + percent + " %\nUne seule fois, ensuite tout "
-                            + "se fait sur l'appareil.");
-                }
-            } else if (state == ModuleInstallStatusUpdate.InstallState
-                    .STATE_COMPLETED) {
-                modelReady = true;
-                runSegmentation();
-            } else if (state == ModuleInstallStatusUpdate.InstallState
-                    .STATE_FAILED
-                    || state == ModuleInstallStatusUpdate.InstallState
-                    .STATE_CANCELED) {
+            Intent intent = new Intent(this, StickerService.class);
+            serviceBound = bindService(intent, serviceConnection,
+                    Context.BIND_AUTO_CREATE);
+            if (!serviceBound) {
+                awaitingResult = false;
                 processing = false;
-                showError("Modèle non téléchargé",
-                        "Le modèle de détourage n'a pas pu être téléchargé. "
-                                + "Vérifiez la connexion, puis réessayez : "
-                                + "il ne se télécharge qu'une fois.", true);
+                main.removeCallbacks(resultTimeout);
+                CrashLog.clearStickerMarker(this);
+                showError("Détourage indisponible",
+                        "Le service de détourage ne répond pas.", true);
             }
-        };
-        try {
-            ModuleInstallRequest request = ModuleInstallRequest.newBuilder()
-                    .addApi(segmenter())
-                    .setListener(installListener)
-                    .build();
-            moduleClient.installModules(request)
-                    .addOnSuccessListener(response -> {
-                        if (destroyed) return;
-                        if (response.areModulesAlreadyInstalled()) {
-                            modelReady = true;
-                            runSegmentation();
-                        }
-                        // Sinon l'écouteur d'état prend le relais.
-                    })
-                    .addOnFailureListener(e -> {
-                        if (destroyed) return;
-                        processing = false;
-                        showError("Modèle non téléchargé",
-                                "Le modèle de détourage n'a pas pu être "
-                                        + "téléchargé. Vérifiez la connexion, "
-                                        + "puis réessayez : il ne se "
-                                        + "télécharge qu'une fois.", true);
-                    });
-        } catch (Exception e) {
+        } catch (Throwable error) {
+            awaitingResult = false;
             processing = false;
+            main.removeCallbacks(resultTimeout);
+            CrashLog.clearStickerMarker(this);
+            CrashLog.record(this, "sticker",
+                    "erreur de liaison détourage",
+                    error.getClass().getSimpleName());
             showError("Détourage indisponible",
-                    "Les services Google nécessaires au détourage ne "
-                            + "répondent pas sur cet appareil.", true);
+                    "Le service de détourage ne répond pas.", true);
         }
     }
 
-    private void runSegmentation() {
-        if (destroyed || source == null) return;
-        setProgress("Détourage du sujet…");
+    private void sendSegmentRequest() {
+        if (serviceMessenger == null || destroyed) return;
         try {
-            InputImage image = InputImage.fromBitmap(source, 0);
-            segmenter().process(image)
-                    .addOnSuccessListener(this::onSegmentationResult)
-                    .addOnFailureListener(e -> {
-                        if (destroyed) return;
-                        processing = false;
-                        showError("Détourage impossible",
-                                "Le détourage a échoué sur cette photo. "
-                                        + "Réessayez, ou choisissez une photo "
-                                        + "avec un sujet bien visible.", true);
-                    });
-        } catch (Exception e) {
-            processing = false;
-            showError("Détourage impossible",
-                    "Le détourage a échoué sur cette photo.", true);
+            Message message = Message.obtain(null,
+                    StickerService.MSG_SEGMENT);
+            Bundle data = new Bundle();
+            data.putString(StickerService.KEY_URI, uri);
+            message.setData(data);
+            message.replyTo = replyMessenger;
+            serviceMessenger.send(message);
+        } catch (Throwable error) {
+            // Processus mort entre la liaison et l'envoi.
+            serviceConnection.onServiceDisconnected(null);
         }
     }
 
-    private void onSegmentationResult(SubjectSegmentationResult result) {
-        if (destroyed || source == null) return;
-        int width = source.getWidth();
-        int height = source.getHeight();
+    /** Masques reçus du processus détourage, via fichier privé. */
+    private void onMasksFile(String path) {
         new Thread(() -> {
             List<SubjectData> found = new ArrayList<>();
             try {
-                List<Subject> list = result.getSubjects();
-                if (list != null) {
-                    for (Subject subject : list) {
-                        float[] full = fullMask(subject, width, height);
-                        if (full == null) continue;
-                        float fraction = StickerLogic.subjectFraction(full);
-                        if (!StickerLogic.isUsableSubject(fraction)) continue;
-                        found.add(new SubjectData(full,
-                                Math.round(fraction * width * height)));
-                    }
-                }
-                if (found.isEmpty()) {
-                    FloatBuffer foreground =
-                            result.getForegroundConfidenceMask();
-                    if (foreground != null
-                            && foreground.remaining() >= width * height) {
-                        float[] full = new float[width * height];
-                        foreground.rewind();
-                        foreground.get(full);
-                        float fraction = StickerLogic.subjectFraction(full);
-                        if (StickerLogic.isUsableSubject(fraction)) {
-                            found.add(new SubjectData(full,
-                                    Math.round(fraction * width * height)));
+                if (path != null && source != null) {
+                    File file = new File(path);
+                    byte[] bytes = java.nio.file.Files.readAllBytes(
+                            file.toPath());
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                    StickerLogic.MaskSet set =
+                            StickerLogic.decodeMasks(bytes);
+                    if (set != null
+                            && set.width == source.getWidth()
+                            && set.height == source.getHeight()) {
+                        for (float[] mask : set.masks) {
+                            float fraction =
+                                    StickerLogic.subjectFraction(mask);
+                            found.add(new SubjectData(mask, Math.round(
+                                    fraction * set.width * set.height)));
                         }
                     }
                 }
-            } catch (Exception | OutOfMemoryError ignored) {
+            } catch (Throwable ignored) {
                 found.clear();
-            }
-            Collections.sort(found, (a, b) -> Long.compare(b.area, a.area));
-            while (found.size() > MAX_SUBJECTS) {
-                found.remove(found.size() - 1);
             }
             main.post(() -> {
                 if (destroyed) return;
@@ -551,32 +593,6 @@ public class StickerActivity extends Activity {
                 selectSubject(0, true);
             });
         }).start();
-    }
-
-    /** Masque d'un sujet replacé plein cadre (startX/startY, w/h). */
-    private float[] fullMask(Subject subject, int width, int height) {
-        FloatBuffer mask = subject.getConfidenceMask();
-        int subjectW = subject.getWidth();
-        int subjectH = subject.getHeight();
-        if (mask == null || subjectW <= 0 || subjectH <= 0
-                || mask.remaining() < subjectW * subjectH) {
-            return null;
-        }
-        float[] full = new float[width * height];
-        mask.rewind();
-        int startX = Math.max(0, subject.getStartX());
-        int startY = Math.max(0, subject.getStartY());
-        for (int y = 0; y < subjectH; y++) {
-            int targetY = startY + y;
-            for (int x = 0; x < subjectW; x++) {
-                float value = mask.get();
-                int targetX = startX + x;
-                if (targetX < width && targetY < height) {
-                    full[targetY * width + targetX] = value;
-                }
-            }
-        }
-        return full;
     }
 
     // ---- Composition du sticker ----------------------------------------------
@@ -643,7 +659,7 @@ public class StickerActivity extends Activity {
             if (small != silhouette) small.recycle();
             silhouette.recycle();
             return blurred;
-        } catch (Exception | OutOfMemoryError e) {
+        } catch (Throwable e) {
             return null;
         }
     }
@@ -677,6 +693,7 @@ public class StickerActivity extends Activity {
         // cadres en mémoire en même temps.
         new Thread(() -> {
             for (int i = 0; i < subjects.size(); i++) {
+              try {
                 SubjectData subject = subjects.get(i);
                 Bitmap composed = composeSticker(subject);
                 Bitmap small = null;
@@ -699,6 +716,9 @@ public class StickerActivity extends Activity {
                     subject.thumbnail = thumbnail;
                     thumb.setImageBitmap(thumbnail);
                 });
+              } catch (Throwable ignored) {
+                // Miniature manquante : le sujet reste sélectionnable.
+              }
             }
         }).start();
         refreshSelectorSelection();
@@ -725,18 +745,30 @@ public class StickerActivity extends Activity {
                 : "");
         SubjectData subject = subjects.get(index);
         new Thread(() -> {
-            Bitmap composed = composeSticker(subject);
-            Bitmap shadow = composed != null ? shadowBitmap(composed) : null;
+            Bitmap composed;
+            Bitmap shadow;
+            try {
+                composed = composeSticker(subject);
+                shadow = composed != null ? shadowBitmap(composed) : null;
+            } catch (Throwable error) {
+                composed = null;
+                shadow = null;
+                CrashLog.record(this, "sticker",
+                        "erreur de composition rattrapée",
+                        error.getClass().getSimpleName());
+            }
+            final Bitmap composedFinal = composed;
+            final Bitmap shadowFinal = shadow;
             main.post(() -> {
                 if (destroyed || selected != index) return;
-                if (composed == null) {
+                if (composedFinal == null) {
                     showError("Détourage impossible",
                             "Ce sujet n'a pas pu être détouré.", false);
                     return;
                 }
-                selectedSticker = composed;
-                stickerView.setImageBitmap(composed);
-                shadowView.setImageBitmap(shadow);
+                selectedSticker = composedFinal;
+                stickerView.setImageBitmap(composedFinal);
+                shadowView.setImageBitmap(shadowFinal);
                 if (lift) liftAnimation();
             });
         }).start();
@@ -763,7 +795,7 @@ public class StickerActivity extends Activity {
         try {
             return Settings.Global.getFloat(getContentResolver(),
                     Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return true;
         }
     }
@@ -776,13 +808,19 @@ public class StickerActivity extends Activity {
         saveButton.setAlpha(0.55f);
         Bitmap sticker = selectedSticker;
         new Thread(() -> {
-            Uri saved = MediaOps.saveStickerPng(this, sticker,
-                    StickerLogic.fileName(System.currentTimeMillis()));
+            Uri saved;
+            try {
+                saved = MediaOps.saveStickerPng(this, sticker,
+                        StickerLogic.fileName(System.currentTimeMillis()));
+            } catch (Throwable error) {
+                saved = null;
+            }
+            final Uri savedFinal = saved;
             main.post(() -> {
                 if (destroyed) return;
                 saveButton.setEnabled(true);
                 saveButton.setAlpha(1f);
-                if (saved != null) {
+                if (savedFinal != null) {
                     savedCurrent = true;
                     setStatus("Enregistré dans l'album Stickers ✓");
                 } else {
@@ -811,7 +849,7 @@ public class StickerActivity extends Activity {
                         file = null;
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 file = null;
             }
             final File png = file;
@@ -830,8 +868,12 @@ public class StickerActivity extends Activity {
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 intent.setClipData(android.content.ClipData.newUri(
                         getContentResolver(), "sticker", shareUri));
-                startActivity(Intent.createChooser(intent,
-                        "Partager le sticker"));
+                try {
+                    startActivity(Intent.createChooser(intent,
+                            "Partager le sticker"));
+                } catch (Throwable error) {
+                    NiceDialog.feedback(this, "Partage impossible");
+                }
             });
         }).start();
     }
@@ -850,7 +892,7 @@ public class StickerActivity extends Activity {
                     loadAndSegment();
                 } else {
                     processing = true;
-                    ensureModelThenSegment();
+                    requestSegmentation();
                 }
             });
             builder.setNegativeButton("Fermer",

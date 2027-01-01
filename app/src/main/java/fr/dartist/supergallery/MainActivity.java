@@ -3681,13 +3681,19 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.0", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.1", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.0")
-                .setMessage("• Sticker en appui long : sur une photo "
+                .setTitle("Nouveautés 0.6.1")
+                .setMessage("• Correction du crash de détourage : le "
+                        + "modèle tourne maintenant dans un processus "
+                        + "isolé, s'il s'arrête sur une photo Pixelle "
+                        + "reste ouverte et propose de réessayer. Le "
+                        + "journal des crashs note aussi ces "
+                        + "interruptions.\n"
+                        + "• Sticker en appui long : sur une photo "
                         + "ouverte, appuyez longtemps, le sujet se "
                         + "détoure et se soulève avec un contour blanc. "
                         + "Enregistrez-le en PNG transparent dans "
@@ -3948,14 +3954,17 @@ public class MainActivity extends Activity {
                 null, true, v -> clearCaches()));
         aboutCard.addView(divider());
         aboutCard.addView(settingRow(IconView.SHIELD, "Confidentialité",
-                "Hors ligne ; Internet sert uniquement aux mises à jour GitHub",
+                "Hors ligne ; Internet : mises à jour et modèle sticker",
                 null, true, v -> new NiceDialog.Builder(this)
                         .setTitle("Confidentialité")
                         .setMessage("Pixelle fonctionne hors ligne : aucune "
                                 + "photo n'est envoyée nulle part. Internet sert "
-                                + "uniquement à vérifier et télécharger les mises "
-                                + "à jour depuis GitHub, avec empreinte SHA-256 "
-                                + "vérifiée avant installation.")
+                                + "à vérifier et télécharger les mises à jour "
+                                + "depuis GitHub (empreinte SHA-256 vérifiée) "
+                                + "et, une seule fois, à télécharger le modèle "
+                                + "de détourage du sticker via Google Play "
+                                + "services. Le détourage se fait ensuite sur "
+                                + "l'appareil.")
                         .setPositiveButton("OK", null)
                         .show()));
         aboutCard.addView(divider());
