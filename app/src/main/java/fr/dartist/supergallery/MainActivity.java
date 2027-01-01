@@ -3681,13 +3681,22 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.5.3", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.0", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.5.3")
-                .setMessage("• Pixelle : nouveau nom, nouveau logo — "
+                .setTitle("Nouveautés 0.6.0")
+                .setMessage("• Sticker en appui long : sur une photo "
+                        + "ouverte, appuyez longtemps, le sujet se "
+                        + "détoure et se soulève avec un contour blanc. "
+                        + "Enregistrez-le en PNG transparent dans "
+                        + "l'album Stickers ou partagez-le ; s'il y a "
+                        + "plusieurs sujets, choisissez le vôtre. Le "
+                        + "modèle de détourage se télécharge une seule "
+                        + "fois, ensuite tout se fait sur l'appareil, "
+                        + "photo jamais envoyée.\n"
+                        + "• Pixelle : nouveau nom, nouveau logo — "
                         + "moulinet coloré sur fond blanc.\n"
                         + "• Swipe & clean : les vidéos se "
                         + "lisent dans la carte (sans son, en boucle), "

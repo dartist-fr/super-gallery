@@ -332,6 +332,58 @@ public final class MediaOps {
     }
 
     /**
+     * Enregistre un sticker PNG à fond transparent dans l'album
+     * « Stickers » (Pictures/Stickers), visible ensuite dans la
+     * galerie. Retourne l'Uri créée ou null.
+     */
+    public static Uri saveStickerPng(Context context, Bitmap bitmap,
+                                     String displayName) {
+        ContentResolver resolver = context.getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+        values.put(MediaStore.MediaColumns.DATE_TAKEN,
+                System.currentTimeMillis());
+        if (Build.VERSION.SDK_INT >= 29) {
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    "Pictures/Stickers");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
+        Uri newUri;
+        try {
+            newUri = resolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        } catch (Exception e) {
+            newUri = null;
+        }
+        if (newUri == null) return null;
+        boolean ok = false;
+        try (OutputStream out = resolver.openOutputStream(newUri)) {
+            if (out != null) {
+                ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        } catch (Exception ignored) {
+        }
+        if (ok && Build.VERSION.SDK_INT >= 29) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            try {
+                if (resolver.update(newUri, done, null, null) <= 0) {
+                    ok = false;
+                }
+            } catch (Exception ignored) {
+                ok = false;
+            }
+        }
+        if (!ok) {
+            try { resolver.delete(newUri, null, null); }
+            catch (Exception ignored) { }
+            return null;
+        }
+        return newUri;
+    }
+
+    /**
      * Remplace le contenu de l'original par le bitmap (JPEG 95).
      * Ne réussit que si Android autorise l'écriture (média créé par
      * l'appli ou autorisation accordée) ; sinon retourne false et

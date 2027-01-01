@@ -575,6 +575,10 @@ public class ViewerActivity extends Activity {
             image.setBackgroundColor(Color.BLACK);
             image.setPageDragListener(pageDragListener);
             image.setTapListener(() -> setUiVisible(!uiVisible));
+            if (!preview) {
+                // Appui long = sticker (0.6.0), photo courante seulement.
+                image.setLongPressListener(() -> openSticker(item));
+            }
             page.image = image;
             page.root = image;
             // Voisine plafonnée (~4 Mo), courante nette (~12 Mo) :
@@ -588,6 +592,30 @@ public class ViewerActivity extends Activity {
             }
         }
         return page;
+    }
+
+    /**
+     * Appui long sur la photo : détourage du sujet en sticker (0.6.0).
+     * Coffre : refusé proprement, un sticker enregistré ou partagé
+     * sortirait du coffre en clair.
+     */
+    private void openSticker(MediaItem item) {
+        if (item == null || item.isVideo) return;
+        if (vault.isVaultItem(item)) {
+            toast("Sticker désactivé dans le coffre : restaurez d'abord");
+            return;
+        }
+        if (MediaHolder.trashed) {
+            toast("Restaurez d'abord cette photo pour en faire un sticker");
+            return;
+        }
+        Intent intent = new Intent(this, StickerActivity.class);
+        intent.putExtra(StickerActivity.EXTRA_URI, item.uri);
+        startActivity(intent);
+        if (animationsEnabled()) {
+            overridePendingTransition(android.R.anim.fade_in,
+                    android.R.anim.fade_out);
+        }
     }
 
     // ---- Pager suivi au doigt (0.4.1) ------------------------------------

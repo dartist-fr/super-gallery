@@ -7,9 +7,9 @@ package fr.dartist.supergallery;
  *
  * Format attendu de update.json :
  * {
- *   "version": "0.5.3",
+ *   "version": "0.6.0",
  *   "versionCode": 17,
- *   "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.5.3/Pixelle-0_5_3.apk",
+ *   "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.0/Pixelle-0_6_0.apk",
  *   "sha256": "<64 caractères hexadécimaux>",
  *   "notes": "Texte affiché dans la proposition de mise à jour."
  * }

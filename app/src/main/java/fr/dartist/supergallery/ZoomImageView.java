@@ -31,6 +31,11 @@ public class ZoomImageView extends ImageView {
         void onTap();
     }
 
+    /** Appui long photo non zoomée (sticker, 0.6.0). */
+    public interface LongPressListener {
+        void onLongPress();
+    }
+
     /** Balayage suivi au doigt, piloté par la visionneuse (pager). */
     public interface PageDragListener {
         /** Déplacement horizontal cumulé du doigt, en pixels. */
@@ -74,6 +79,8 @@ public class ZoomImageView extends ImageView {
     private VelocityTracker velocityTracker;
     private PageDragListener pageDragListener;
     private TapListener tapListener;
+    private LongPressListener longPressListener;
+    private boolean longPressFired = false;
 
     public ZoomImageView(Context context) {
         super(context);
@@ -107,6 +114,21 @@ public class ZoomImageView extends ImageView {
                                 : e.getY() * (1f - targetScale);
                         animateZoom(targetScale, targetX, targetY);
                         return true;
+                    }
+
+                    @Override
+                    public void onLongPress(MotionEvent e) {
+                        // Uniquement photo non zoomée, sans balayage ni
+                        // glisser-bas en cours : sinon l'appui long
+                        // volerait le geste de déplacement/fermeture.
+                        if (longPressListener != null && !isZoomed()
+                                && !pageDragging && !dismissDragging) {
+                            longPressFired = true;
+                            performHapticFeedback(
+                                    android.view.HapticFeedbackConstants
+                                            .LONG_PRESS);
+                            longPressListener.onLongPress();
+                        }
                     }
 
                     @Override
@@ -159,6 +181,10 @@ public class ZoomImageView extends ImageView {
 
     public void setTapListener(TapListener listener) {
         tapListener = listener;
+    }
+
+    public void setLongPressListener(LongPressListener listener) {
+        longPressListener = listener;
     }
 
     /** Remplace l'image sans perdre zoom/déplacement (placeholder -> nette). */
@@ -251,6 +277,7 @@ public class ZoomImageView extends ImageView {
                 pageDx = 0f;
                 edgeOverscroll = 0f;
                 pageDragging = false;
+                longPressFired = false;
                 dismissDy = 0f;
                 verticalOverscroll = 0f;
                 dismissDragging = false;
@@ -291,6 +318,13 @@ public class ZoomImageView extends ImageView {
                 break;
             }
             case MotionEvent.ACTION_MOVE:
+                if (longPressFired) {
+                    // Sticker ouvert : le doigt restant ne doit ni
+                    // balayer ni fermer la photo derrière.
+                    lastX = event.getRawX();
+                    lastY = event.getRawY();
+                    break;
+                }
                 if (event.getPointerCount() == 1) {
                     handleMove(event);
                 }

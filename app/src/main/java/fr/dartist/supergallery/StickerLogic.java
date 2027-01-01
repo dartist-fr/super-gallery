@@ -1,0 +1,199 @@
+package fr.dartist.supergallery;
+
+import java.util.Locale;
+
+/**
+ * Logique pure du sticker (0.6.0) : masque de confiance ML Kit ->
+ * alpha du sujet, contour blanc par dilatation du masque, bornes de
+ * recadrage, nom de fichier. Aucune dépendance Android : testée en JVM.
+ */
+public final class StickerLogic {
+
+    /** Grand côté maximal de l'image détourée (mémoire bornée). */
+    public static final int MAX_DIMENSION = 2048;
+    /** En dessous, ML Kit ne détecte rien de fiable (doc : 512 mini). */
+    public static final int MIN_DIMENSION = 64;
+    /** Part minimale de pixels « sujet » pour accepter un détourage. */
+    public static final float MIN_SUBJECT_FRACTION = 0.002f;
+    /** Au-delà, le « sujet » est toute l'image : pas un sticker. */
+    public static final float MAX_SUBJECT_FRACTION = 0.985f;
+
+    private StickerLogic() {
+    }
+
+    /**
+     * Alpha 0..255 depuis la confiance 0..1 : seuil doux entre 0,35 et
+     * 0,65 pour un bord antialiasé plutôt qu'un escalier.
+     */
+    public static int alphaForConfidence(float confidence) {
+        if (confidence <= 0.35f) return 0;
+        if (confidence >= 0.65f) return 255;
+        float t = (confidence - 0.35f) / 0.30f;
+        // Adoucissement smoothstep.
+        t = t * t * (3f - 2f * t);
+        return Math.round(t * 255f);
+    }
+
+    /** Rayon du contour blanc, proportionnel à la taille de l'image. */
+    public static int outlineRadius(int width, int height) {
+        int max = Math.max(width, height);
+        int radius = Math.round(max * 0.008f);
+        return Math.max(3, Math.min(18, radius));
+    }
+
+    /**
+     * Dilatation d'un masque alpha par transformée de distance en
+     * chanfrein (deux passes) : chaque pixel reçoit l'alpha du contour
+     * selon sa distance au sujet, avec fondu sur les 2 derniers pixels
+     * pour un bord lisse. Retourne un nouveau tableau w*h (0..255).
+     */
+    public static int[] dilateOutline(int[] alpha, int width, int height,
+                                      int radius) {
+        int n = width * height;
+        int[] out = new int[n];
+        if (radius <= 0) {
+            System.arraycopy(alpha, 0, out, 0, Math.min(n, alpha.length));
+            return out;
+        }
+        final float inf = 1e9f;
+        float[] dist = new float[n];
+        for (int i = 0; i < n; i++) {
+            dist[i] = alpha[i] > 0 ? 0f : inf;
+        }
+        final float diag = 1.41421356f;
+        // Passe avant (haut-gauche -> bas-droite).
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int i = y * width + x;
+                float d = dist[i];
+                if (x > 0) d = Math.min(d, dist[i - 1] + 1f);
+                if (y > 0) {
+                    d = Math.min(d, dist[i - width] + 1f);
+                    if (x > 0) d = Math.min(d, dist[i - width - 1] + diag);
+                    if (x < width - 1) {
+                        d = Math.min(d, dist[i - width + 1] + diag);
+                    }
+                }
+                dist[i] = d;
+            }
+        }
+        // Passe arrière (bas-droite -> haut-gauche).
+        for (int y = height - 1; y >= 0; y--) {
+            for (int x = width - 1; x >= 0; x--) {
+                int i = y * width + x;
+                float d = dist[i];
+                if (x < width - 1) d = Math.min(d, dist[i + 1] + 1f);
+                if (y < height - 1) {
+                    d = Math.min(d, dist[i + width] + 1f);
+                    if (x < width - 1) {
+                        d = Math.min(d, dist[i + width + 1] + diag);
+                    }
+                    if (x > 0) d = Math.min(d, dist[i + width - 1] + diag);
+                }
+                dist[i] = d;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            float d = dist[i];
+            if (d <= radius - 1f) {
+                out[i] = 255;
+            } else if (d < radius + 1f) {
+                float t = (radius + 1f - d) / 2f;
+                out[i] = Math.round(t * t * (3f - 2f * t) * 255f);
+            } else {
+                out[i] = 0;
+            }
+            // Le sujet lui-même garde au moins son alpha propre.
+            if (alpha[i] > out[i]) out[i] = alpha[i];
+        }
+        return out;
+    }
+
+    /**
+     * Bornes [gauche, haut, droite, bas) des pixels alpha > 0, élargies
+     * de la marge et bornées à l'image. Null si le masque est vide.
+     */
+    public static int[] bounds(int[] alpha, int width, int height,
+                               int margin) {
+        int left = width;
+        int top = height;
+        int right = -1;
+        int bottom = -1;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (alpha[y * width + x] > 0) {
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                }
+            }
+        }
+        if (right < 0) return null;
+        return new int[]{
+                Math.max(0, left - margin),
+                Math.max(0, top - margin),
+                Math.min(width, right + 1 + margin),
+                Math.min(height, bottom + 1 + margin)};
+    }
+
+    /** Part de pixels sujet (confiance > 0,5) dans le masque. */
+    public static float subjectFraction(float[] confidence) {
+        if (confidence == null || confidence.length == 0) return 0f;
+        int count = 0;
+        for (float c : confidence) {
+            if (c > 0.5f) count++;
+        }
+        return (float) count / confidence.length;
+    }
+
+    /** Un détourage est-il présentable comme sticker ? */
+    public static boolean isUsableSubject(float fraction) {
+        return fraction >= MIN_SUBJECT_FRACTION
+                && fraction <= MAX_SUBJECT_FRACTION;
+    }
+
+    /** Dimensions bornées à MAX_DIMENSION, proportions conservées. */
+    public static int[] fitDimensions(int width, int height) {
+        if (width <= 0 || height <= 0) return new int[]{0, 0};
+        int max = Math.max(width, height);
+        if (max <= MAX_DIMENSION) return new int[]{width, height};
+        float scale = (float) MAX_DIMENSION / max;
+        return new int[]{Math.max(1, Math.round(width * scale)),
+                Math.max(1, Math.round(height * scale))};
+    }
+
+    /** Nom du PNG enregistré : Sticker_AAAAMMJJ_HHMMSS.png. */
+    public static String fileName(long millis) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(millis);
+        return String.format(Locale.US,
+                "Sticker_%04d%02d%02d_%02d%02d%02d.png",
+                cal.get(java.util.Calendar.YEAR),
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+                cal.get(java.util.Calendar.HOUR_OF_DAY),
+                cal.get(java.util.Calendar.MINUTE),
+                cal.get(java.util.Calendar.SECOND));
+    }
+
+    /**
+     * Index du sujet à montrer en premier : le plus grand (surface de
+     * sa boîte), -1 si aucun.
+     */
+    public static int largestSubject(int[] widths, int[] heights) {
+        if (widths == null || heights == null) return -1;
+        int best = -1;
+        long bestArea = -1;
+        int n = Math.min(widths.length, heights.length);
+        for (int i = 0; i < n; i++) {
+            long area = (long) Math.max(0, widths[i])
+                    * Math.max(0, heights[i]);
+            if (area > bestArea) {
+                bestArea = area;
+                best = i;
+            }
+        }
+        return best;
+    }
+}
