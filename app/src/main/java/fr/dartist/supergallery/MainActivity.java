@@ -4278,13 +4278,22 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.2", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.3", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.2")
-                .setMessage("• Défilement rapide glissable : "
+                .setTitle("Nouveautés 0.7.3")
+                .setMessage("• Collage compact et zoom par case : "
+                        + "l'aperçu prend moins de place, les "
+                        + "contrôles respirent, et l'en-tête ne "
+                        + "chevauche plus la barre de statut. "
+                        + "Pincez une photo du collage pour "
+                        + "zoomer dans sa case, glissez pour la "
+                        + "déplacer, double tap pour zoomer ou "
+                        + "revenir plein cadre. L'export garde "
+                        + "exactement le zoom de chaque case.\n"
+                        + "• Défilement rapide glissable : "
                         + "la poignée au bord droit se glisse "
                         + "verticalement pour parcourir toute la "
                         + "timeline proportionnellement, comme dans "

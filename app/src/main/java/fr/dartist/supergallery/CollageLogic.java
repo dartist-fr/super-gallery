@@ -52,6 +52,11 @@ public final class CollageLogic {
     /** Plafond dur de pixels d'export (16 Mpx = 64 Mo en ARGB). */
     public static final long MAX_EXPORT_PIXELS = 16_000_000L;
 
+    /** Zoom maximal d'une photo dans sa case (0.7.3, pincement). */
+    public static final float MAX_CELL_ZOOM = 5f;
+    /** Zoom du double tap (0.7.3). */
+    public static final float DOUBLE_TAP_ZOOM = 2.5f;
+
     /** Ratios de canevas proposés, dans l'ordre des pastilles de l'écran. */
     public static final String[] RATIO_LABELS = {
             "1:1", "4:5", "3:4", "9:16", "16:9", "3:2", "2:3"};
@@ -554,6 +559,159 @@ public final class CollageLogic {
         w = Math.min(w, cellW);
         h = Math.min(h, cellH);
         return new int[]{cellX + (cellW - w) / 2, cellY + (cellH - h) / 2, w, h};
+    }
+
+    // ---- Zoom et déplacement dans une case (0.7.3) -------------------------------
+    //
+    // État par photo : zoom >= 1 (1 = cover plein cadre) et centre du
+    // recadrage en coordonnées normalisées de la photo (0..1). Le
+    // rectangle source fait cover/zoom, toujours entièrement dans la
+    // photo : aucun vide dans la case, à l'aperçu comme à l'export
+    // (même fonction, seules les dimensions source/cellule changent).
+
+    /** Zoom borné 1..MAX_CELL_ZOOM ; NaN/infini = 1. */
+    public static float clampZoom(float zoom) {
+        if (Float.isNaN(zoom) || Float.isInfinite(zoom)) return 1f;
+        return Math.max(1f, Math.min(MAX_CELL_ZOOM, zoom));
+    }
+
+    /**
+     * Centre borné pour que le recadrage zoomé reste dans la photo.
+     * Retourne {centreX, centreY} normalisés ; entrées invalides :
+     * centre {0.5, 0.5}.
+     */
+    public static float[] clampCenter(int srcW, int srcH, int cellW, int cellH,
+                                      float zoom, float centerX, float centerY) {
+        if (srcW <= 0 || srcH <= 0 || cellW <= 0 || cellH <= 0) {
+            return new float[]{0.5f, 0.5f};
+        }
+        int[] base = coverSourceRect(srcW, srcH, cellW, cellH);
+        float z = clampZoom(zoom);
+        float halfW = base[2] / z / 2f / srcW;
+        float halfH = base[3] / z / 2f / srcH;
+        float cx = clamp01(centerX, 0.5f);
+        float cy = clamp01(centerY, 0.5f);
+        cx = Math.max(halfW, Math.min(1f - halfW, cx));
+        cy = Math.max(halfH, Math.min(1f - halfH, cy));
+        return new float[]{cx, cy};
+    }
+
+    /**
+     * Rectangle source {x, y, largeur, hauteur} d'une photo zoomée
+     * (zoom, centre normalisé) dans sa cellule : cover divisé par le
+     * zoom, borné dans la photo. Zoom 1 centre 0.5/0.5 = cover centré.
+     */
+    public static int[] transformedSourceRect(int srcW, int srcH,
+                                              int cellW, int cellH,
+                                              float zoom,
+                                              float centerX, float centerY) {
+        if (srcW <= 0 || srcH <= 0 || cellW <= 0 || cellH <= 0) {
+            return new int[]{0, 0, 0, 0};
+        }
+        int[] base = coverSourceRect(srcW, srcH, cellW, cellH);
+        float z = clampZoom(zoom);
+        int cropW = Math.max(1, Math.round(base[2] / z));
+        int cropH = Math.max(1, Math.round(base[3] / z));
+        cropW = Math.min(cropW, srcW);
+        cropH = Math.min(cropH, srcH);
+        float[] center = clampCenter(srcW, srcH, cellW, cellH, z,
+                centerX, centerY);
+        int x = clampInt(Math.round(center[0] * srcW - cropW / 2f),
+                0, srcW - cropW);
+        int y = clampInt(Math.round(center[1] * srcH - cropH / 2f),
+                0, srcH - cropH);
+        return new int[]{x, y, cropW, cropH};
+    }
+
+    /**
+     * Déplacement au doigt : glisser de (dxPx, dyPx) pixels d'écran
+     * dans la case déplace la photo dans le même sens (le centre du
+     * recadrage part en sens inverse), borné sans vide. Retourne le
+     * nouveau centre {x, y} normalisé.
+     */
+    public static float[] pannedCenter(int srcW, int srcH, int cellW, int cellH,
+                                       float zoom, float centerX, float centerY,
+                                       float dxPx, float dyPx) {
+        if (srcW <= 0 || srcH <= 0 || cellW <= 0 || cellH <= 0
+                || Float.isNaN(dxPx) || Float.isNaN(dyPx)) {
+            return clampCenter(srcW, srcH, cellW, cellH, zoom,
+                    centerX, centerY);
+        }
+        int[] crop = transformedSourceRect(srcW, srcH, cellW, cellH, zoom,
+                centerX, centerY);
+        // Pixels d'écran par pixel source, sur chaque axe.
+        float scaleX = cellW / (float) Math.max(1, crop[2]);
+        float scaleY = cellH / (float) Math.max(1, crop[3]);
+        float cx = clamp01(centerX, 0.5f) - dxPx / scaleX / srcW;
+        float cy = clamp01(centerY, 0.5f) - dyPx / scaleY / srcH;
+        return clampCenter(srcW, srcH, cellW, cellH, zoom, cx, cy);
+    }
+
+    /**
+     * Pincement : nouveau zoom = zoom de départ x facteur (distance
+     * entre doigts / distance de départ), centré sur le point focal
+     * (focalXPx, focalYPx dans la case) : le point de la photo sous
+     * les doigts y reste, borné sans vide. Retourne
+     * {zoom, centreX, centreY}.
+     */
+    public static float[] pinchedTransform(int srcW, int srcH,
+                                           int cellW, int cellH,
+                                           float startZoom,
+                                           float startCenterX,
+                                           float startCenterY,
+                                           float factor,
+                                           float focalXPx, float focalYPx) {
+        float z0 = clampZoom(startZoom);
+        if (srcW <= 0 || srcH <= 0 || cellW <= 0 || cellH <= 0
+                || Float.isNaN(factor) || factor <= 0f) {
+            float[] c = clampCenter(srcW, srcH, cellW, cellH, z0,
+                    startCenterX, startCenterY);
+            return new float[]{z0, c[0], c[1]};
+        }
+        float z = clampZoom(z0 * factor);
+        int[] crop0 = transformedSourceRect(srcW, srcH, cellW, cellH, z0,
+                startCenterX, startCenterY);
+        float fx = Math.max(0f, Math.min(cellW, focalXPx)) / cellW;
+        float fy = Math.max(0f, Math.min(cellH, focalYPx)) / cellH;
+        // Point source sous le focal avant pincement (normalisé).
+        float px = (crop0[0] + fx * crop0[2]) / (float) srcW;
+        float py = (crop0[1] + fy * crop0[3]) / (float) srcH;
+        int[] base = coverSourceRect(srcW, srcH, cellW, cellH);
+        float cropWn = base[2] / z / srcW;
+        float cropHn = base[3] / z / srcH;
+        float cx = px - (fx - 0.5f) * cropWn;
+        float cy = py - (fy - 0.5f) * cropHn;
+        float[] center = clampCenter(srcW, srcH, cellW, cellH, z, cx, cy);
+        return new float[]{z, center[0], center[1]};
+    }
+
+    /**
+     * Double tap : zoomé -> retour plein cadre centré ; plein cadre
+     * -> DOUBLE_TAP_ZOOM centré sur le point touché (tapXPx/tapYPx
+     * dans la case). Retourne {zoom, centreX, centreY}.
+     */
+    public static float[] doubleTapTransform(int srcW, int srcH,
+                                             int cellW, int cellH,
+                                             float zoom,
+                                             float tapXPx, float tapYPx) {
+        if (clampZoom(zoom) > 1.05f) {
+            return new float[]{1f, 0.5f, 0.5f};
+        }
+        return pinchedTransform(srcW, srcH, cellW, cellH, 1f, 0.5f, 0.5f,
+                DOUBLE_TAP_ZOOM, tapXPx, tapYPx);
+    }
+
+    /**
+     * Hauteur bornée de la zone d'aperçu (0.7.3) : le collage ne doit
+     * plus écraser les contrôles. Portrait : 40 % de la hauteur
+     * d'écran ; paysage : 62 % (les contrôles défilent à côté du
+     * reste). Bornes absolues pour les très petits/grands écrans.
+     */
+    public static int previewBoxHeightPx(int screenW, int screenH) {
+        if (screenW <= 0 || screenH <= 0) return 0;
+        float fraction = screenH >= screenW ? 0.40f : 0.62f;
+        int h = Math.round(screenH * fraction);
+        return Math.max(160, Math.min(h, screenH));
     }
 
     // ---- Ordre des photos --------------------------------------------------------
