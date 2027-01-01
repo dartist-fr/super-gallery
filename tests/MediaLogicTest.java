@@ -1249,6 +1249,39 @@ public class MediaLogicTest {
                         .equals(SwipeVideoLogic.badgeKey("DELETE", false)),
                 "rond swipe : droite et gauche ont des clés distinctes");
 
+        // ---- 0.7.6 : sélection visible des copies en trop ------------------
+        check(CleanLogic.groupSelectionState(0, 2) == CleanLogic.GROUP_NONE
+                && CleanLogic.groupSelectionState(1, 2)
+                        == CleanLogic.GROUP_PARTIAL
+                && CleanLogic.groupSelectionState(2, 2)
+                        == CleanLogic.GROUP_ALL
+                && CleanLogic.groupSelectionState(0, 0)
+                        == CleanLogic.GROUP_NONE,
+                "groupes : état rien/partiel/tout");
+        java.util.Set<String> review = new LinkedHashSet<>();
+        check(CleanLogic.toggleOne(review, "a") && review.contains("a"),
+                "groupes : toucher une copie la sélectionne");
+        check(!CleanLogic.toggleOne(review, "a") && review.isEmpty(),
+                "groupes : retoucher la copie la désélectionne");
+        review.add("autre-groupe");
+        check(CleanLogic.toggleGroup(review,
+                        java.util.Arrays.asList("a", "b"))
+                && review.contains("a") && review.contains("b")
+                && review.contains("autre-groupe"),
+                "groupes : bouton sélectionne tout le groupe");
+        check(!CleanLogic.toggleGroup(review,
+                        java.util.Arrays.asList("a", "b"))
+                && !review.contains("a") && !review.contains("b")
+                && review.contains("autre-groupe"),
+                "groupes : rebouton désélectionne le groupe seul");
+        review.add("a");
+        check(CleanLogic.toggleGroup(review,
+                        java.util.Arrays.asList("a", "b"))
+                && review.contains("a") && review.contains("b"),
+                "groupes : partiel, bouton complète la sélection");
+        check(!CleanLogic.toggleGroup(review, new ArrayList<>()),
+                "groupes : aucune copie éligible, rien à basculer");
+
         // ---- 0.6.0 : sticker en appui long --------------------------------
         check(StickerLogic.alphaForConfidence(0f) == 0,
                 "sticker : confiance nulle = transparent");
@@ -1689,6 +1722,60 @@ public class MediaLogicTest {
                         && Math.abs(previewRect[2] / 1000f
                                 - exportRect[2] / 4000f) < 0.01f,
                 "0.7.3 : export fidèle au zoom de l'aperçu");
+
+        // ---- 0.7.6 : noms de villes GeoNames hors ligne -------------------
+        java.util.List<MemoriesLogic.City> cities = new ArrayList<>();
+        cities.add(MemoriesLogic.parseCityLine(
+                "Palermo\t38.11660\t13.36360\tIT"));
+        cities.add(MemoriesLogic.parseCityLine(
+                "Carry-le-Rouet\t43.33139\t5.15237\tFR"));
+        cities.add(MemoriesLogic.parseCityLine(
+                "Marseille\t43.29695\t5.38107\tFR"));
+        cities.add(MemoriesLogic.parseCityLine(
+                "Cannes\t43.55135\t7.01275\tFR"));
+        cities.add(MemoriesLogic.parseCityLine(
+                "Embrun\t44.56387\t6.49526\tFR"));
+        java.util.Collections.sort(cities,
+                (a, b) -> Double.compare(a.latitude, b.latitude));
+        check(cities.size() == 5 && cities.get(0) != null
+                && MemoriesLogic.parseCityLine("ligne invalide") == null,
+                "0.7.6 : lignes GeoNames parsées, invalides rejetées");
+        check("Carry-le-Rouet".equals(MemoriesLogic.nearestCity(
+                cities, 43.33, 5.13).name),
+                "0.7.6 : 43,33/5,13 = Carry-le-Rouet, pas Marseille");
+        check("Cannes".equals(MemoriesLogic.nearestCity(
+                cities, 43.55, 7.02).name),
+                "0.7.6 : 43,55/7,02 = Cannes");
+        check("Palermo".equals(MemoriesLogic.nearestCity(
+                cities, 38.11, 13.37).name),
+                "0.7.6 : 38,11/13,37 = Palermo");
+        check("Marseille".equals(MemoriesLogic.nearestCity(
+                cities, 43.30, 5.37).name),
+                "0.7.6 : centre Marseille = Marseille");
+        check("Cannes".equals(MemoriesLogic.placeLabel(null,
+                MemoriesLogic.nearestCity(cities, 43.55, 7.02),
+                43.55, 7.02)),
+                "0.7.6 : ville proche sans « Près de »");
+        check("Près d'Embrun".equals(MemoriesLogic.placeLabel(null,
+                MemoriesLogic.nearestCity(cities, 44.66, 6.65),
+                44.66, 6.65)),
+                "0.7.6 : ville éloignée = Près d'Embrun");
+        check("Maison".equals(MemoriesLogic.placeLabel("Maison",
+                MemoriesLogic.nearestCity(cities, 43.55, 7.02),
+                43.55, 7.02)),
+                "0.7.6 : nom personnalisé prioritaire sur la ville");
+        java.util.List<MemoriesLogic.PlaceGroup> cannesPlaces =
+                MemoriesLogic.clusterPlaces(java.util.Arrays.asList(
+                        new MemoriesLogic.LocatedMedia(
+                                recent, 43.55, 7.02)),
+                        MemoriesLogic.DEFAULT_RADIUS_METERS);
+        check(MemoriesLogic.matchesPlaceQuery(cannesPlaces.get(0), null,
+                MemoriesLogic.nearestCity(cities, 43.55, 7.02), "cannes")
+                && !MemoriesLogic.matchesPlaceQuery(
+                        cannesPlaces.get(0), null,
+                        MemoriesLogic.nearestCity(cities, 43.55, 7.02),
+                        "marseille"),
+                "0.7.6 : recherche par nom de ville");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
