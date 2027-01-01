@@ -1,7 +1,7 @@
 {
-  "version": "0.7.3",
-  "versionCode": 28,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.3/Pixelle-0_7_3.apk",
-  "sha256": "abed6c55b796b6969d0cb90c9b615f788392785d8f1eb1e578db3828fb85186b",
-  "notes": "Collage compact et zoom par case. L'aperçu du collage prend moins de place sur l'écran, les contrôles Grille, Format, Couleur et Épaisseur respirent, et l'en-tête avec le bouton Enregistrer ne chevauche plus l'heure ni la barre de statut. Pincez une photo du collage pour zoomer dans sa case, glissez pour la déplacer, double tap pour zoomer ou revenir plein cadre : aucun vide dans la case, et l'échange de photos par deux touches reste comme avant. Le collage enregistré garde exactement le zoom et le déplacement de chaque case. Tout reste débloqué, sans publicité."
+  "version": "0.7.4",
+  "versionCode": 29,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.4/Pixelle-0_7_4.apk",
+  "sha256": "c6d7e21dc5788b521cad05ee240bbf0ad974bbdb77dc9af58122087c08ceae5d",
+  "notes": "Vidéos droites et voiles colorés dans le swipe & clean. Les vidéos portrait se lançaient sur le côté : le lecteur appliquait déjà la rotation de la vidéo et l'application la réappliquait par-dessus. La double rotation est supprimée, la vidéo démarre droite comme son poster, cadrée sans déformation dans la carte, pour toutes les rotations. Plus de voile noir en bas de la session : les boutons Supprimer et Garder sont pleins et lumineux, et « Supprimer » tient sur une ligne. Au glissement, voile plein proportionnel comme la vidéo : vert à droite avec la coche verte dans un rond blanc, rouge à gauche avec la corbeille rouge, rose en haut avec le cœur ou l'horloge ; le retour élastique efface le voile en fondu. Lecture muette en boucle, tap pause/lecture et gestes garder/supprimer/favori inchangés. Tout reste débloqué, sans publicité."
 }

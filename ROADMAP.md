@@ -413,3 +413,8 @@ vérification du geste sur le Pixel.
 ## 0.7.3 (local, non publiée)
 
 Collage compact (aperçu borné 40 % portrait / 62 % paysage), insets système écran collage, zoom par pincement et déplacement au doigt dans chaque case, double tap zoom/plein cadre, export fidèle au zoom. Tests 513/513.
+
+## 0.7.4 (local, non publiée)
+
+Vidéos swipe & clean droites : suppression de la double rotation (MediaPlayer pivote déjà vers la Surface), cadrage par logique pure testée 0/90/180/270, tests 524/524, repli rotation manuelle si le lecteur rapporte les dimensions codées.
+Visuel session : voile noir du bas supprimé (dégradé navigation lié à la barre), « Supprimer » une ligne, voiles rouge/vert/rose pleins proportionnels + rond blanc glyphe, fondu au retour élastique. Tests 529/529.

@@ -663,3 +663,9 @@ bulle restent à vérifier sur le Pixel.
 ## 0.7.3 — Collage compact et zoom par case
 
 13 nouveaux tests JVM (513/513) : hauteur aperçu portrait/paysage, zoom 1 = cover, zoom 2 moitié centrée, centre borné sans vide, zoom borné 1..5, pan sens et bornes, pincement centré et coin, double tap zoom/retour, fidélité export vs aperçu en coordonnées normalisées. Gestes réels (pincement, pan, double tap, échange) non testés sur appareil.
+
+## 0.7.4 — Rotation vidéo swipe & clean
+
+11 nouveaux tests JVM SwipeVideoLogic.textureFit (524/524) : portrait 90 et 270 déjà pivotées par le lecteur (aucune re-rotation, cadrage 1000x1778 dans une carte 1000x1800), paysage 0, 180 appliquée par le lecteur, codée portrait 90 vers affichage paysage, repli rotation manuelle 90/270 si le lecteur rapporte les dimensions codées, dimensions codées inconnues, rotation normalisée. Rendu réel sur le Pixel non testé côté développement.
+
+Visuel session : 5 nouveaux tests JVM SwipeVideoLogic.veilStrength/veilAlpha (529/529) : repos nul, proportionnel gauche/droite, plein au seuil et au-delà, seuil nul, opacité 0 / 0,44 / 0,88 bornée. Voile noir, bouton une ligne et rendu des voiles non testés sur appareil.

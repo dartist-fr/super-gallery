@@ -14,6 +14,32 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.4 — Vidéos droites dans le swipe & clean
+
+Retour de l'utilisateur : « les vidéos se lancent sur le côté au
+swipe and clean ». Cause : `MediaPlayer` applique déjà la rotation
+métadonnée quand il rend vers une Surface (et rapporte les
+dimensions déjà pivotées), et la carte re-pivotait la `TextureView`
+par-dessus — double rotation, vidéo portrait sur le côté dès la
+première image alors que le poster était droit. Correction :
+`SwipeVideoLogic.textureFit` compare les dimensions rapportées par
+le lecteur aux dimensions codées/d'affichage et ne pivote que si le
+lecteur ne l'a pas fait ; en pratique on cadre seulement le rapport
+d'affichage dans la carte, sans déformation, pour les rotations
+0/90/180/270. Vérifié ailleurs : visionneuse et éditeur vidéo
+(`VideoView`, rotation plateforme), posters et miniatures
+(`getFrameAtTime` pivote déjà), extraction d'image (rotation
+ajoutée seulement), coffre et Glisser et trier (mêmes chemins).
+
+Même version, visuel de la session d'après captures et vidéo de
+référence : le voile dégradé derrière la barre de navigation
+restait affiché par-dessus la session (voile noir sur les boutons
+Supprimer/Garder) — il suit désormais la visibilité de la barre.
+« Supprimer » tient sur une ligne. Au glissement, voile plein
+proportionnel comme la vidéo : vert à droite, rouge à gauche,
+rose en haut, rond blanc central avec coche verte, corbeille
+rouge ou cœur/horloge ; retour élastique en fondu.
+
 ## Version 0.7.3 — Collage compact et zoom par case
 
 L'écran Collage est refait d'après le retour de l'utilisateur
