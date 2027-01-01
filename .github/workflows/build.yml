@@ -66,5 +66,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Super-Gallery-APK
-          path: build/Super-Gallery-0_4_6.apk
+          path: build/Super-Gallery-0_5_1.apk
           if-no-files-found: error
