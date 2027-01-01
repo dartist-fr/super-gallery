@@ -13,6 +13,33 @@ ML Kit Subject Segmentation pour le détourage du sticker (dépendances
 épinglées et vérifiées, voir `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.6.3 — coffre réparé (miniature qui ne répondait pas)
+
+Retour terrain : écran Coffre déverrouillé, miniature visible
+(déchiffrement OK), mais toucher la miniature ne faisait
+« rien du tout ». Faiblesses prouvées dans le code 0.6.2 :
+listeners posés sur chaque cellule d'une `GridView` (à la merci
+de l'interception des gestes par l'AbsListView, appui long
+compris), et état « glisser de sélection » pouvant survivre au
+geste qui l'avait créé (`ACTION_UP` consommé par la cellule,
+jamais reçu par le listener tactile de la grille ; aucun reset
+au changement d'écran, à l'effacement de la sélection ni à la
+sortie du coffre) — le listener tactile consommait alors les
+gestes suivants en silence.
+
+Correction : tap et appui long au niveau de la grille
+(`setOnItemClickListener` / `setOnItemLongClickListener`,
+cellules et enfants non cliquables), décisions pures testées
+(`VaultLogic`), un nouveau `ACTION_DOWN` n'est jamais consommé
+par un glisser hérité (oublié au passage), reset du glisser au
+changement d'écran / effacement de sélection / arrière-plan /
+sortie du coffre. Ouverture coffre journalisée : échec =
+encadré honnête avec détail technique + entrée au journal
+(type seul, ni nom ni URI), jamais silence ni crash ; même
+journalisation pour restauration/suppression incomplètes et
+élément introuvable en visionneuse. Format chiffré et index
+inchangés : le contenu existant reste lisible. Tests JVM 429.
+
 ## Version 0.6.2 — sticker réparé (initialisation ML Kit du processus isolé)
 
 Retour terrain 0.6.1 : plus de crash, mais encadré
@@ -619,7 +646,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Pixelle-0_6_2.apk
+# -> build/Pixelle-0_6_3.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`

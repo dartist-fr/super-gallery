@@ -45,6 +45,18 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.6.3
+
+- Coffre : miniature visible mais tap sans effet. Listeners de
+  cellule GridView remplacés par l'item click/long click de la
+  grille (cellules non cliquables), glisser de sélection hérité
+  oublié sur nouveau ACTION_DOWN et réinitialisé au changement
+  d'écran / effacement / arrière-plan / sortie du coffre
+  (`VaultLogic` testé). Ouverture coffre : échec = encadré +
+  journal, jamais silence. Format chiffré inchangé. Tests 429.
+  À tester : tap miniature (visionneuse), appui long (menu),
+  restaurer.
+
 ## Fait en 0.6.2
 
 - « Détourage indisponible » 0.6.1 : cause prouvée,

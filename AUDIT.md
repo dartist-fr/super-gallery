@@ -510,3 +510,25 @@ développement : téléchargement du modèle via
 ModuleInstallClient depuis `:sticker` et détourage réel
 restent à confirmer sur le Pixel ; si échec, le « Détail
 technique » affiché donne le code exact à rapporter.
+
+
+## 0.6.3 — coffre : miniature qui ne répondait pas
+
+Retour terrain : coffre déverrouillé, 1 élément, miniature
+déchiffrée visible, tap « rien du tout » (ni écran noir ni
+fermeture). Diagnostic code : listeners sur chaque cellule
+d'une GridView (interception AbsListView) et état glisser de
+sélection pouvant survivre à son geste (ACTION_UP consommé par
+la cellule, listener tactile de la grille jamais prévenu ;
+aucun reset showScreen/clearSelection/sortie coffre), le
+listener tactile consommant ensuite les gestes en silence.
+Correction : item click/long click de la grille, cellules et
+enfants non cliquables, `VaultLogic` pur testé (tap/appui
+long/glisser hérité), ACTION_DOWN jamais consommé, reset du
+glisser partout où la sélection s'efface. Ouverture coffre
+journalisée (encadré + journal, type seul), restauration et
+suppression incomplètes journalisées, élément introuvable en
+visionneuse journalisé. Aucun changement de format chiffré ni
+d'index : contenu existant préservé. Tests JVM 429, build
+propre prouvé, aucune permission nouvelle. Non testé Pixel :
+tap miniature, appui long menu, restaurer.

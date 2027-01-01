@@ -1,7 +1,7 @@
 {
-  "version": "0.6.2",
-  "versionCode": 20,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.2/Pixelle-0_6_2.apk",
-  "sha256": "08be56043bfd47e723f9923dafde84423899a3c25a81813117e4f7a78d338280",
-  "notes": "Sticker réparé : le détourage démarre maintenant correctement dans son processus isolé (initialisation ML Kit manquante dans ce processus en 0.6.1, d'où « Détourage indisponible »). Si un détourage échoue, le code d'erreur exact s'affiche en petit dans l'encadré et part au journal des crashs. Titre et bouton fermer de l'écran sticker replacés sous la barre de statut. Tout reste débloqué, sans publicité."
+  "version": "0.6.3",
+  "versionCode": 21,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.3/Pixelle-0_6_3.apk",
+  "sha256": "22a0b27d65d7d519b1a3f26875e198f157c62b1c304242deef18a4ce7e8f25ff",
+  "notes": "Coffre réparé : toucher une miniature l'ouvre, appui long pour restaurer, supprimer ou sélectionner. Le tap et l'appui long passent maintenant par la grille elle-même, et un geste de sélection hérité ne peut plus avaler les touches en silence. Toute erreur d'ouverture s'affiche dans un encadré et part au journal des crashs. Contenu du coffre inchangé. Tout reste débloqué, sans publicité."
 }
