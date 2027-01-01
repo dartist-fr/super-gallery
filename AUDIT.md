@@ -1,4 +1,4 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -310,3 +310,29 @@ et clippée en coins arrondis (voulu depuis la 0.3.0) ; aucun
 autre redraw de contenu dans le code. Non testé sur l'appareil
 côté développement : netteté et centrage à confirmer sur le
 Pixel, le reste des vagues 0.5.0 inchangé.
+
+## 0.5.2 — vidéos dans le swipe & clean (signalement appareil)
+
+Symptôme : vidéos impossibles à voir pendant le tri. Cause
+prouvée : `makeSwipeCard` ne créait que deux ImageView (fond
+flouté + poster `loadSharp`), aucun lecteur ; poster demandé à
+la pleine taille d'écran à `loadThumbnail` (lent, échec
+possible -> repli première image souvent noire). Correction :
+poster borné 1080 px pris à ~1 s, lecture muette en boucle
+dans la carte courante via TextureView + MediaPlayer (suit
+translation/rotation/clip du geste), tap pause/lecture
+(`SwipeVideoLogic`, testée), badge durée + « sans son », carte
+suivante poster préchargé sans lecteur, un seul lecteur libéré
+à chaque décision/annulation/sortie/changement d'écran,
+pause en arrière-plan et à la décision. Instances même cause
+vérifiées et corrigées : `decodeThumbnail` retombe sur un
+poster retriever quand la miniature plateforme échoue et pour
+les vidéos du coffre (décodées comme des images avant, cellules
+noires) ; badge durée ajouté en vérification Super Delete
+(toujours masqué avant) et dans les groupes
+similaires/doublons/floues/rafales ; le coffre avait déjà le
+badge. Limites : lecture muette volontaire (décider sans
+surprise sonore), codec illisible = poster + message, poster
+retriever selon codec. Non testé sur l'appareil côté
+développement : démarrage lecture, tap, swipe pendant lecture,
+vidéo suivante, codec exotique, fluidité à ~11 000 médias.

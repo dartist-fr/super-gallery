@@ -9,6 +9,24 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.5.2 — vidéos lisibles dans le swipe & clean
+
+Signalé sur l'appareil : impossible de voir les vidéos pendant
+le tri swipe-and-clean. Cause : la carte ne contenait que deux
+ImageView, aucun lecteur — au mieux un poster figé (souvent la
+première image, noire), au pire une carte noire quand la
+miniature plateforme pleine taille échouait. Corrigé : poster
+net immédiat (borné, pris à ~1 s), lecture muette en boucle
+dans la carte courante (TextureView : suit le geste et le clip
+arrondi), tap = pause/lecture, badge durée, gestes
+garder/supprimer/favori inchangés, carte suivante en poster
+préchargé seulement, lecteur libéré à chaque décision/sortie.
+Même cause corrigée ailleurs : poster vidéo de repli par
+retriever quand la miniature plateforme échoue (vérification,
+groupes similaires/doublons/floues, cellules du coffre qui
+étaient noires), badge durée ajouté en vérification et groupes.
+À valider sur l'appareil : lecture, tap, swipe pendant lecture.
+
 ## Version 0.5.1 — correction visuelle urgente
 
 La 0.5.0 affichait tout l'écran Photos flouté, icônes de

@@ -30,8 +30,21 @@ export, souvenirs et lieux, recadrage vidéo/pinceau/collages,
 transition miniature/verre dépoli/police Nunito), **0.5.1**
 correction visuelle urgente (verre dépoli retiré : il gonflait
 la barre de navigation à tout l'écran et floutait la galerie,
-capture Pixel ; pilule opaque nette centrée en bas). Tout est
+capture Pixel ; pilule opaque nette centrée en bas), **0.5.2**
+vidéos lisibles dans le swipe & clean (poster net, lecture
+muette en boucle dans la carte, tap pause/lecture, posters
+corrigés vérification/groupes/coffre). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.5.2
+
+- Carte swipe-and-clean vidéo : poster net borné à ~1 s,
+  lecture muette en boucle (TextureView + MediaPlayer, un seul
+  lecteur), tap pause/lecture, badge durée, gestes inchangés,
+  libération à chaque décision/annulation/sortie/arrière-plan.
+- Poster vidéo de repli retriever (miniature plateforme en
+  échec, vidéos du coffre), badge durée vérification/groupes.
+  Tests JVM 383. Non testé sur l'appareil côté développement.
 
 ## Fait en 0.5.1
 
