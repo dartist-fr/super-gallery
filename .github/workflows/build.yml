@@ -47,6 +47,13 @@ jobs:
             app/src/main/java/fr/dartist/supergallery/FavoritesLogic.java \
             app/src/main/java/fr/dartist/supergallery/ScrollLogic.java \
             app/src/main/java/fr/dartist/supergallery/DismissLogic.java \
+            app/src/main/java/fr/dartist/supergallery/SmartCleanLogic.java \
+            app/src/main/java/fr/dartist/supergallery/VaultCryptoLogic.java \
+            app/src/main/java/fr/dartist/supergallery/MemoriesLogic.java \
+            app/src/main/java/fr/dartist/supergallery/CollageLogic.java \
+            app/src/main/java/fr/dartist/supergallery/BrushMaskLogic.java \
+            app/src/main/java/fr/dartist/supergallery/TransitionLogic.java \
+            app/src/main/java/fr/dartist/supergallery/VideoCropLogic.java \
             tests/MediaLogicTest.java
           java -cp /tmp/sg-test MediaLogicTest
 
