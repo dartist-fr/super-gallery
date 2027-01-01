@@ -4289,13 +4289,20 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.4", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.5", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.4")
-                .setMessage("• Vidéos droites dans le swipe "
+                .setTitle("Nouveautés 0.7.5")
+                .setMessage("• Swipe & clean : le rouge et "
+                        + "le vert reviennent vraiment. Au "
+                        + "glissement, le voile plein couvre "
+                        + "toute la carte — vert à droite, "
+                        + "rouge à gauche, rose en haut — "
+                        + "avec le rond blanc au centre, "
+                        + "comme la vidéo.\n"
+                        + "• Vidéos droites dans le swipe "
                         + "& clean : les vidéos portrait se "
                         + "lançaient sur le côté à cause d'une "
                         + "double rotation, corrigé pour toutes "
@@ -6980,10 +6987,16 @@ public class MainActivity extends Activity {
         if (veil == null || badge == null) return;
         float s = Math.max(0f, Math.min(1f, strength));
         if (decision == null || s <= 0.01f) {
+            veil.animate().cancel();
+            badge.animate().cancel();
             veil.setAlpha(0f);
             badge.setAlpha(0f);
             return;
         }
+        // Voile plein carte au-dessus de la photo et de la vidéo,
+        // rond blanc au-dessus du voile (0.7.5).
+        veil.bringToFront();
+        badge.bringToFront();
         int color = decision == SwipeSession.Decision.DELETE ? RED
                 : decision == SwipeSession.Decision.KEEP ? GREEN : PINK;
         veil.setBackgroundColor(color);
@@ -6995,15 +7008,26 @@ public class MainActivity extends Activity {
         veil.setAlpha(SwipeVideoLogic.veilAlpha(s));
         // Haut : cœur en session normale, horloge en Glisser et
         // trier (programmer la suppression de la capture).
-        String badgeKey = decision.name()
-                + (ephemeralSession ? "-ephemeral" : "");
-        if (!badgeKey.equals(badge.getTag())) {
-            badge.setTag(badgeKey);
+        // Cause du bug 0.7.4 (« il n'y a pas le rouge et le
+        // vert », vidéo du 2027-01-01) : la clé d'icône était
+        // écrite dans badge.setTag(...), écrasant l'étiquette de
+        // recherche « swipeBadge ». Dès le premier ACTION_MOVE,
+        // findViewWithTag("swipeBadge") rendait null et chaque
+        // appel suivant abandonnait : voile et rond figés à
+        // l'opacité quasi nulle du premier mouvement, jamais
+        // rouges ni verts. La clé vit maintenant sur l'icône
+        // enfant, l'étiquette du rond ne change jamais.
+        String badgeKey = SwipeVideoLogic.badgeKey(decision.name(),
+                ephemeralSession);
+        String currentKey = badge.getChildCount() > 0
+                ? String.valueOf(badge.getChildAt(0).getTag()) : null;
+        if (!badgeKey.equals(currentKey)) {
             badge.removeAllViews();
             int icon = decision == SwipeSession.Decision.DELETE ? IconView.TRASH
                     : decision == SwipeSession.Decision.KEEP ? IconView.CHECK
                     : ephemeralSession ? IconView.CLOCK : IconView.HEART;
             IconView iconView = new IconView(this, icon, color);
+            iconView.setTag(badgeKey);
             // Glyphe coloré sur rond blanc, pas la tuile verre.
             iconView.setGlyphOnly(true);
             iconView.setFilled(decision == SwipeSession.Decision.FAVORITE

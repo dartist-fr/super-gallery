@@ -55,6 +55,18 @@ public final class SwipeVideoLogic {
         return 0.88f * s;
     }
 
+    /**
+     * Clé d'icône du rond central du swipe (0.7.5) : décision +
+     * session. Elle est stockée sur l'icône enfant, jamais dans
+     * l'étiquette du rond — l'écraser cassait la recherche du
+     * rond et figeait voile et rond dès le premier mouvement
+     * (bug 0.7.4, « il n'y a pas le rouge et le vert »).
+     */
+    public static String badgeKey(String decisionName,
+                                  boolean ephemeralSession) {
+        return decisionName + (ephemeralSession ? "-ephemeral" : "");
+    }
+
     /** Rotation normalisée en degrés, dans [0, 360). */
     public static int normalizeRotation(int rotation) {
         return ((rotation % 360) + 360) % 360;
