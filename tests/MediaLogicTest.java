@@ -23,6 +23,7 @@ import fr.dartist.supergallery.TransitionLogic;
 import fr.dartist.supergallery.VideoCropLogic;
 import fr.dartist.supergallery.SwipeVideoLogic;
 import fr.dartist.supergallery.StickerLogic;
+import fr.dartist.supergallery.VaultLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -1142,6 +1143,38 @@ public class MediaLogicTest {
         String journal061 = CrashLogic.appendEntry("", interruption);
         check(CrashLogic.splitEntries(journal061).size() == 1,
                 "0.6.1 : interruption dans le journal");
+
+        // 0.6.3 : interaction coffre (tap miniature sans effet).
+        check(VaultLogic.tapAction(true, false, 0, 1) == VaultLogic.TAP_OPEN,
+                "0.6.3 : tap coffre élément unique ouvre");
+        check(VaultLogic.tapAction(false, false, 0, 3)
+                        == VaultLogic.TAP_TOGGLE_SELECTION,
+                "0.6.3 : tap coffre en sélection bascule");
+        check(VaultLogic.tapAction(true, true, 0, 1)
+                        == VaultLogic.TAP_IGNORE_OPENING,
+                "0.6.3 : double tap coffre ignoré");
+        check(VaultLogic.tapAction(true, false, 1, 1) == VaultLogic.TAP_ERROR
+                        && VaultLogic.tapAction(true, false, 0, 0)
+                        == VaultLogic.TAP_ERROR,
+                "0.6.3 : tap coffre position invalide = erreur dite");
+        check(VaultLogic.longAction(true, 0, 1) == VaultLogic.LONG_MENU,
+                "0.6.3 : appui long coffre ouvre le menu");
+        check(VaultLogic.longAction(false, 0, 3)
+                        == VaultLogic.LONG_DRAG_SELECTION,
+                "0.6.3 : appui long coffre en sélection glisse");
+        check(VaultLogic.longAction(true, -1, 1) == VaultLogic.LONG_ERROR,
+                "0.6.3 : appui long coffre invalide = erreur dite");
+        check(!VaultLogic.dragTouchConsumes(VaultLogic.ACTION_DOWN, true)
+                        && VaultLogic.dragIsStale(VaultLogic.ACTION_DOWN, true),
+                "0.6.3 : DOWN jamais avalé par un glisser hérité");
+        check(VaultLogic.dragTouchConsumes(VaultLogic.ACTION_MOVE, true)
+                        && VaultLogic.dragTouchConsumes(VaultLogic.ACTION_UP, true)
+                        && VaultLogic.dragTouchConsumes(
+                                VaultLogic.ACTION_CANCEL, true),
+                "0.6.3 : glisser en cours consomme MOVE/UP/CANCEL");
+        check(!VaultLogic.dragTouchConsumes(VaultLogic.ACTION_MOVE, false)
+                        && !VaultLogic.dragIsStale(VaultLogic.ACTION_DOWN, false),
+                "0.6.3 : sans glisser, rien n'est consommé");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
