@@ -1539,6 +1539,69 @@ public class MediaLogicTest {
                                 new java.util.HashSet<String>(), dayGroup),
                 "0.7.1 : sélection partielle du jour détectée");
 
+
+        // ---- 0.7.3 : collage compact, zoom par case -------------------
+        check(CollageLogic.previewBoxHeightPx(1080, 2400) == 960,
+                "0.7.3 : aperçu portrait borné à 40 %");
+        check(CollageLogic.previewBoxHeightPx(2400, 1080) == 670,
+                "0.7.3 : aperçu paysage borné à 62 %");
+        int[] cover = CollageLogic.coverSourceRect(4000, 3000, 500, 500);
+        int[] plain = CollageLogic.transformedSourceRect(
+                4000, 3000, 500, 500, 1f, 0.5f, 0.5f);
+        check(java.util.Arrays.equals(cover, plain),
+                "0.7.3 : zoom 1 = cover centré");
+        int[] zoomed = CollageLogic.transformedSourceRect(
+                4000, 3000, 500, 500, 2f, 0.5f, 0.5f);
+        check(zoomed[2] == cover[2] / 2 && zoomed[3] == cover[3] / 2
+                        && zoomed[0] > cover[0] && zoomed[1] > cover[1],
+                "0.7.3 : zoom 2 = recadrage moitié centré");
+        int[] clampedRect = CollageLogic.transformedSourceRect(
+                4000, 3000, 500, 500, 5f, 0f, 1f);
+        check(clampedRect[0] == 0 && clampedRect[1] + clampedRect[3] == 3000
+                        && clampedRect[0] + clampedRect[2] <= 4000,
+                "0.7.3 : centre borné, aucun vide dans la case");
+        check(CollageLogic.clampZoom(99f) == CollageLogic.MAX_CELL_ZOOM
+                        && CollageLogic.clampZoom(Float.NaN) == 1f
+                        && CollageLogic.clampZoom(0.5f) == 1f,
+                "0.7.3 : zoom borné 1..5");
+        float[] panned = CollageLogic.pannedCenter(
+                4000, 3000, 500, 500, 2f, 0.5f, 0.5f, 100f, 0f);
+        check(panned[0] < 0.5f && Math.abs(panned[1] - 0.5f) < 0.001f,
+                "0.7.3 : glisser à droite déplace la photo à droite");
+        float[] panLimit = CollageLogic.pannedCenter(
+                4000, 3000, 500, 500, 2f, 0.5f, 0.5f, 100000f, 100000f);
+        int[] panRect = CollageLogic.transformedSourceRect(
+                4000, 3000, 500, 500, 2f, panLimit[0], panLimit[1]);
+        check(panRect[0] == 0 && panRect[1] == 0,
+                "0.7.3 : déplacement borné aux bords");
+        float[] pinch = CollageLogic.pinchedTransform(
+                4000, 3000, 500, 500, 1f, 0.5f, 0.5f, 2f, 250f, 250f);
+        check(pinch[0] == 2f && Math.abs(pinch[1] - 0.5f) < 0.01f
+                        && Math.abs(pinch[2] - 0.5f) < 0.01f,
+                "0.7.3 : pincement centré garde le centre");
+        float[] pinchCorner = CollageLogic.pinchedTransform(
+                4000, 3000, 500, 500, 1f, 0.5f, 0.5f, 2f, 0f, 0f);
+        check(pinchCorner[1] < 0.5f && pinchCorner[2] < 0.5f,
+                "0.7.3 : pincement coin haut-gauche zoome sur le coin");
+        float[] dt = CollageLogic.doubleTapTransform(
+                4000, 3000, 500, 500, 1f, 250f, 250f);
+        check(dt[0] == CollageLogic.DOUBLE_TAP_ZOOM,
+                "0.7.3 : double tap zoome");
+        float[] dtBack = CollageLogic.doubleTapTransform(
+                4000, 3000, 500, 500, dt[0], 250f, 250f);
+        check(dtBack[0] == 1f && dtBack[1] == 0.5f && dtBack[2] == 0.5f,
+                "0.7.3 : double tap zoomé revient plein cadre");
+        // Même transformation aperçu (petite source) et export (grande) :
+        // le recadrage normalisé doit coïncider.
+        int[] previewRect = CollageLogic.transformedSourceRect(
+                1000, 750, 500, 500, 2f, 0.4f, 0.6f);
+        int[] exportRect = CollageLogic.transformedSourceRect(
+                4000, 3000, 1200, 1200, 2f, 0.4f, 0.6f);
+        check(Math.abs(previewRect[0] / 1000f - exportRect[0] / 4000f) < 0.01f
+                        && Math.abs(previewRect[2] / 1000f
+                                - exportRect[2] / 4000f) < 0.01f,
+                "0.7.3 : export fidèle au zoom de l'aperçu");
+
         System.out.println("OK — " + checks + " vérifications réussies");
     }
 
