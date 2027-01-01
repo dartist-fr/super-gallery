@@ -659,3 +659,7 @@ fond clair contre les 12 références ; palette libimagequant
 256 couleurs (bandes invisibles à taille d'interface, quasi
 identique à 192 px). Le geste réel de la poignée, le rail et la
 bulle restent à vérifier sur le Pixel.
+
+## 0.7.3 — Collage compact et zoom par case
+
+13 nouveaux tests JVM (513/513) : hauteur aperçu portrait/paysage, zoom 1 = cover, zoom 2 moitié centrée, centre borné sans vide, zoom borné 1..5, pan sens et bornes, pincement centré et coin, double tap zoom/retour, fidélité export vs aperçu en coordonnées normalisées. Gestes réels (pincement, pan, double tap, échange) non testés sur appareil.

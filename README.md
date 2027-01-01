@@ -14,6 +14,23 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.3 — Collage compact et zoom par case
+
+L'écran Collage est refait d'après le retour de l'utilisateur
+(capture du 2027-01-01) : l'aperçu occupait presque tout l'écran et
+l'en-tête chevauchait l'heure. Aperçu à **hauteur bornée** (40 % de
+la hauteur en portrait, 62 % en paysage, collage centré au ratio
+choisi), contrôles Grille/Format/Couleur/Épaisseur sur le reste de
+l'écran, **insets système** comme les éditeurs et le sticker.
+**Zoom par case** : pincement pour zoomer dans la case (jusqu'à 5x,
+centré sur les doigts), glisser pour déplacer la photo dans sa
+case, double tap pour zoomer (2,5x) ou revenir plein cadre, bornes
+sans vide dans la case. L'échange par deux touches est conservé
+(tap simple différé de 280 ms pour distinguer le double tap). Le
+zoom suit la photo quand on échange les cases, et l'export
+2400 px reflète exactement le zoom/déplacement de chaque case
+(même logique pure `CollageLogic`, testée).
+
 ## Version 0.7.2 — Poignée glissable et icônes verre complètes
 
 Défilement rapide refait d'après la vidéo de l'utilisateur : la

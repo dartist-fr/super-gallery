@@ -805,3 +805,7 @@ foncé, tuile éclaircie en gardant la teinte). Ce n'est pas un
 jeu dessiné à la main : quelques glyphes sont approximatifs
 (floutage en gouttes, retournement avec micro-taches de
 génération), lisibles en miniature.
+
+## 0.7.3 — Collage compact et zoom par case
+
+Capture utilisateur : aperçu énorme, en-tête sous la barre de statut. Causes : aperçu en poids 1 écrasant les contrôles (300 dp fixes), aucun inset sur CollageActivity (éditeurs photo/vidéo et sticker les avaient déjà, vérifié). Corrections : hauteur d'aperçu bornée par logique pure testée, contrôles en poids 1, insets racine + decorFitsSystemWindows(false) Android 11+. Zoom par case : état {zoom, centre normalisé} par photo, rectangle source cover/zoom borné dans la photo (aucun vide), pincement centré sur le focal, pan au doigt, double tap 2,5x/retour, tap simple différé 280 ms pour l'échange. Aperçu et export partagent transformedSourceRect : fidélité prouvée par test normalisé. Non testé sur appareil.

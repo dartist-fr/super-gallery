@@ -409,3 +409,7 @@ surfaces défilantes, icônes verre complètes (84 par thème).
 Reste : noms de ville hors ligne pour la bulle (asset GeoNames
 CC-BY + plus proche voisin, non codés sans validation),
 vérification du geste sur le Pixel.
+
+## 0.7.3 (local, non publiée)
+
+Collage compact (aperçu borné 40 % portrait / 62 % paysage), insets système écran collage, zoom par pincement et déplacement au doigt dans chaque case, double tap zoom/plein cadre, export fidèle au zoom. Tests 513/513.
