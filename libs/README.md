@@ -17,7 +17,7 @@ service de découverte de composants, activité GoogleApiActivity,
 méta-données du modèle et de la version Play services, services
 DataTransport).
 
-## Ensemble retenu (31 artefacts)
+## Ensemble retenu (32 artefacts depuis la 0.6.1)
 
 Fermeture transitive des POM, élaguée de ce qui n'est référencé par
 aucune classe des bibliothèques retenues (vérifié par inspection des
@@ -36,7 +36,11 @@ classes) :
 - AndroidX : `annotation` 1.1.0, `collection` 1.0.0, `core` 1.2.0,
   `fragment` 1.0.0, `exifinterface` 1.0.0, `lifecycle-common` /
   `-runtime` / `-livedata` / `-livedata-core` / `-viewmodel` 2.0.0,
-  `loader` 1.0.0, `viewpager` 1.0.0, `versionedparcelable` 1.1.0,
+  `loader` 1.0.0, `viewpager` 1.0.0, `customview` 1.0.0
+  (ajouté en 0.6.1 : seule référence manquante trouvée par
+  l'analyse statique de l'APK 0.6.0, super-classe de
+  ViewPager.SavedState déclarée par le POM viewpager),
+  `versionedparcelable` 1.1.0,
   `arch.core:core-common` / `core-runtime` 2.0.0.
 
 Élagué volontairement : `androidx.appcompat` (déclaré par

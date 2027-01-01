@@ -33,3 +33,4 @@ androidx.versionedparcelable versionedparcelable 1.1.0 aar google 9a1d77140ac222
 androidx.arch.core core-common 2.0.0 jar google 4b80b337779b526e64b0ee0ca9e0df43b808344d145f8e9b1c42a134dac57ad8
 androidx.arch.core core-runtime 2.0.0 aar google 87e65fc767c712b437649c7cee2431ebb4bed6daef82e501d4125b3ed3f65f8e
 javax.inject javax.inject 1 jar central 91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff
+androidx.customview customview 1.0.0 aar google 20e5b8f6526a34595a604f56718da81167c0b40a7a94a57daa355663f2594df2
