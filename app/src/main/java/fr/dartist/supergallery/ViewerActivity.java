@@ -1961,7 +1961,7 @@ public class ViewerActivity extends Activity {
                 .setTitle("Mettre au " + store.vaultName().toLowerCase(Locale.FRENCH)
                         + " ?")
                 .setMessage("« " + item.name + " » sera copié dans l'espace "
-                        + "privé de Super Gallery (copie vérifiée), puis "
+                        + "privé de Pixelle (copie vérifiée), puis "
                         + "l'original partira à la corbeille système. "
                         + "Restauration possible depuis le coffre.")
                 .setNegativeButton("Annuler", null)

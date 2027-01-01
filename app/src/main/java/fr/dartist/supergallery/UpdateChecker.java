@@ -77,7 +77,7 @@ public final class UpdateChecker {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("Dossier de téléchargement inaccessible");
         }
-        String fileName = "Super-Gallery-" + info.version.replace('.', '_') + ".apk";
+        String fileName = "Pixelle-" + info.version.replace('.', '_') + ".apk";
         File target = new File(dir, fileName);
         File partial = new File(dir, fileName + ".part");
 
@@ -137,7 +137,7 @@ public final class UpdateChecker {
         connection.setConnectTimeout(10_000);
         connection.setReadTimeout(30_000);
         connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "SuperGallery-Android");
+        connection.setRequestProperty("User-Agent", "Pixelle-Android");
         connection.setRequestProperty("Cache-Control", "no-cache");
         return connection;
     }

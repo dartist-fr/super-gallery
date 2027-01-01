@@ -57,7 +57,7 @@ public final class CrashLog {
                 String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
                         Locale.FRENCH).format(new Date());
                 StringBuilder entry = new StringBuilder();
-                entry.append("Super Gallery — crash du ").append(stamp).append("\n");
+                entry.append("Pixelle — crash du ").append(stamp).append("\n");
                 entry.append("Version : ").append(versionLabel(app)).append("\n");
                 entry.append("Android : ").append(Build.VERSION.RELEASE)
                         .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");

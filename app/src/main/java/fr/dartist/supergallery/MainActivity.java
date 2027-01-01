@@ -2381,7 +2381,7 @@ public class MainActivity extends Activity {
         if (emptyState == null) return;
         if (!hasAnyMediaPermission()) {
             showEmpty("Accès aux photos nécessaire",
-                    "Super Gallery affiche les photos et vidéos de votre téléphone. "
+                    "Pixelle affiche les photos et vidéos de votre téléphone. "
                             + "Autorisez l'accès pour les voir ici. Rien ne quitte l'appareil.",
                     "Autoriser l'accès", v -> requestMediaPermissions());
             return;
@@ -3469,7 +3469,7 @@ public class MainActivity extends Activity {
     private void askEnablePlaces() {
         new NiceDialog.Builder(this)
                 .setTitle("Albums par lieu")
-                .setMessage("Super Gallery lira les coordonnées GPS déjà "
+                .setMessage("Pixelle lira les coordonnées GPS déjà "
                         + "enregistrées dans vos photos pour les regrouper "
                         + "par lieu, uniquement sur ce téléphone. Android "
                         + "demandera l'autorisation d'accès à la position "
@@ -3672,19 +3672,24 @@ public class MainActivity extends Activity {
         LinearLayout news = row();
         news.setBackground(rounded(theme.card, 22));
         news.setPadding(dp(16), dp(14), dp(16), dp(14));
-        news.addView(new IconView(this, IconView.SPARKLES, theme.accent),
-                new LinearLayout.LayoutParams(dp(24), dp(24)));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        logo.setBackground(rounded(0xFFFFFFFF, 10));
+        logo.setPadding(dp(3), dp(3), dp(3), dp(3));
+        news.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout newsTexts = column();
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.5.2", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.5.3", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.5.2")
-                .setMessage("• Swipe & clean : les vidéos se "
+                .setTitle("Nouveautés 0.5.3")
+                .setMessage("• Pixelle : nouveau nom, nouveau logo — "
+                        + "moulinet coloré sur fond blanc.\n"
+                        + "• Swipe & clean : les vidéos se "
                         + "lisent dans la carte (sans son, en boucle), "
                         + "touchez pour pause/lecture.\n"
                         + "• Posters vidéo corrigés partout, coffre "
@@ -3916,10 +3921,10 @@ public class MainActivity extends Activity {
         LinearLayout about = settingsSection("À propos");
         LinearLayout aboutCard = sectionCard(about);
         aboutCard.addView(settingRow(IconView.INFO, "Version",
-                "Super Gallery " + installedVersionName(),
+                "Pixelle " + installedVersionName(),
                 installedVersionName(), true,
                 v -> new NiceDialog.Builder(this)
-                        .setTitle("Super Gallery " + installedVersionName())
+                        .setTitle("Pixelle " + installedVersionName())
                         .setMessage("Tout est débloqué, sans publicité ni compte.")
                         .setPositiveButton("OK", null).show()));
         aboutCard.addView(divider());
@@ -3937,7 +3942,7 @@ public class MainActivity extends Activity {
                 "Hors ligne ; Internet sert uniquement aux mises à jour GitHub",
                 null, true, v -> new NiceDialog.Builder(this)
                         .setTitle("Confidentialité")
-                        .setMessage("Super Gallery fonctionne hors ligne : aucune "
+                        .setMessage("Pixelle fonctionne hors ligne : aucune "
                                 + "photo n'est envoyée nulle part. Internet sert "
                                 + "uniquement à vérifier et télécharger les mises "
                                 + "à jour depuis GitHub, avec empreinte SHA-256 "
@@ -3969,7 +3974,7 @@ public class MainActivity extends Activity {
         }
         body.addView(about);
 
-        TextView footer = text("Super Gallery " + installedVersionName()
+        TextView footer = text("Pixelle " + installedVersionName()
                 + " — tout est débloqué, sans publicité ni compte.",
                 12, theme.muted, false);
         footer.setGravity(Gravity.CENTER);
@@ -4002,7 +4007,7 @@ public class MainActivity extends Activity {
                                     getSystemService(CLIPBOARD_SERVICE);
                     if (clipboard != null) {
                         clipboard.setPrimaryClip(android.content.ClipData
-                                .newPlainText("Super Gallery crash", crash));
+                                .newPlainText("Pixelle crash", crash));
                         new NiceDialog.Builder(this).setTitle("Journal copié")
                                 .setMessage("Colle-le dans le chat pour le partager.")
                                 .setPositiveButton("OK", null).show();
@@ -4013,7 +4018,7 @@ public class MainActivity extends Activity {
                         Intent share = new Intent(Intent.ACTION_SEND);
                         share.setType("text/plain");
                         share.putExtra(Intent.EXTRA_SUBJECT,
-                                "Super Gallery — journal de crash");
+                                "Pixelle — journal de crash");
                         share.putExtra(Intent.EXTRA_TEXT, crash);
                         startActivity(Intent.createChooser(share,
                                 "Partager le journal"));
@@ -6551,7 +6556,7 @@ public class MainActivity extends Activity {
             iconParams.gravity = Gravity.CENTER;
             badge.addView(lockIcon, iconParams);
             content.addView(badge, new LinearLayout.LayoutParams(dp(84), dp(84)));
-            TextView title = text("Super Gallery verrouillée", 22, theme.text, true);
+            TextView title = text("Pixelle verrouillée", 22, theme.text, true);
             title.setGravity(Gravity.CENTER);
             title.setPadding(0, dp(24), 0, dp(8));
             content.addView(title);
@@ -6589,7 +6594,7 @@ public class MainActivity extends Activity {
             if (biometricAvailable()) {
                 Button fingerprint = pillButton("Empreinte digitale", theme.card,
                         theme.text, v -> authenticateBiometric(
-                                "Déverrouiller Super Gallery",
+                                "Déverrouiller Pixelle",
                                 () -> {
                                     appUnlocked = true;
                                     lockOverlay.setVisibility(View.GONE);
@@ -6614,7 +6619,7 @@ public class MainActivity extends Activity {
                 if (lockOverlay != null
                         && lockOverlay.getVisibility() == View.VISIBLE
                         && !appUnlocked) {
-                    authenticateBiometric("Déverrouiller Super Gallery",
+                    authenticateBiometric("Déverrouiller Pixelle",
                             () -> {
                                 appUnlocked = true;
                                 lockOverlay.setVisibility(View.GONE);
@@ -6668,7 +6673,7 @@ public class MainActivity extends Activity {
                     } else if (manual) {
                         new NiceDialog.Builder(this)
                                 .setTitle("Aucune mise à jour")
-                                .setMessage("Super Gallery est à jour (version "
+                                .setMessage("Pixelle est à jour (version "
                                         + installedVersionName() + ").")
                                 .setPositiveButton("OK", null)
                                 .show();
@@ -6693,7 +6698,7 @@ public class MainActivity extends Activity {
     }
 
     private void showUpdateDialog(UpdateLogic.Info info) {
-        String message = "La version " + info.version + " de Super Gallery "
+        String message = "La version " + info.version + " de Pixelle "
                 + "est disponible sur GitHub (vous avez la "
                 + installedVersionName() + ").";
         if (!info.notes.trim().isEmpty()) {
@@ -6769,7 +6774,7 @@ public class MainActivity extends Activity {
         new NiceDialog.Builder(this)
                 .setTitle("Autorisation nécessaire")
                 .setMessage("Pour installer la mise à jour téléchargée depuis "
-                        + "GitHub, Android demande d'autoriser Super Gallery à "
+                        + "GitHub, Android demande d'autoriser Pixelle à "
                         + "installer des applications. Activez « Autoriser "
                         + "depuis cette source », puis revenez ici : "
                         + "l'installation démarrera automatiquement.")

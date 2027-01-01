@@ -65,7 +65,7 @@ public final class MemoriesLogic {
     public static final String OCR_HONESTY =
             "Le texte visible dans les photos n'est pas recherchable : "
                     + "Android ne fournit pas de reconnaissance de texte "
-                    + "(OCR) dans son framework, et Super Gallery n'ajoute "
+                    + "(OCR) dans son framework, et Pixelle n'ajoute "
                     + "aucune bibliothèque externe. La recherche couvre le "
                     + "nom, l'album, la date et les catégories locales. "
                     + "Pour une photo précise, Google Lens reste "
