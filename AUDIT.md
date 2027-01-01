@@ -742,3 +742,45 @@ RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM. Non prouvable hors
 appareil : fenêtre flottante sur le Pixel, détection en arrière-plan
 prolongé (batterie), suppression SAF sur le vrai dossier, qualité
 OCR et téléchargement du modèle.
+
+
+## 0.7.1 — Flèches et icônes
+
+Flèches : la languette bord droit de l'écran Photos (icône double
+chevron) changeait la taille de la grille au lieu de défiler,
+d'où « les 2 flèches ne fonctionnent pas ». Remplacée par une
+pilule haut/bas : appui = 85 % de la hauteur visible
+(ScrollLogic.fastScrollOffset, testé), appui long = extrémités
+(fastScrollTarget, testé), chargement complet puis saut en bas
+sur Photos paginée. Surfaces auditées et équipées : Photos,
+Albums, dossier ouvert, résultats Recherche, Coffre,
+vérification Super Delete, Super Delete, captures éphémères,
+Réglages, groupes, corps Recherche. Icônes : 54 redessinées
+puis passées en verre dépoli à la demande de l'utilisateur
+(tuile translucide dégradée, bordure claire, reflet haut,
+ombre douce, teintes pastel par famille, violet dominant,
+actif plus lumineux), dessinées dans IconView sans
+RenderEffect ni redraw du contenu — performance inchangée,
+piège 0.5.0 évité. 7 nouvelles, glyphes emoji remplacés,
+planche verre sombre/clair + situations. Tests 474.
+
+
+## 0.7.1 lots 1 et 2 (2027-01-01)
+
+Vérifiés vrais : verrou armé à chaque onPause (édition > 30 s =
+PIN + visionneuse fermée), éditeurs sans contrôle, timeline
+pagination DATE_MODIFIED vs affichage datetaken, nav translucide +
+halo rectangulaire, bouton jour vide, pilule flèches permanente sans
+bulle, noms d'albums rognés/sans repli, texte albums sur clair,
+tuiles Recherche collées en haut, thème 2 contrôles, switchs
+violets éteints, vidéo dans Apparence, filtres Super Delete noirs,
+« restant », contraste Orange/Ambre/Vert.
+Faux/absents dans le code : couvertures albums coins carrés (clip
+arrondi présent, invalidateOutline ajouté par défense), emoji loupe
+(aucun, loupe vectorielle ajoutée aux champs).
+Lieux : coordonnées renommables assumées ; ville hors ligne
+faisable via asset GeoNames CC-BY + plus proche voisin, proposé
+avant codage, non codé.
+Icônes : jeu verre complet rejeté, glyphes 0.7.0 restaurés + 12
+icônes verre fournies par l'utilisateur (sombre/clair).
+Non testé sur appareil : tout ce lot (voir rapport de livraison).

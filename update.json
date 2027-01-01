@@ -1,7 +1,7 @@
 {
-  "version": "0.7.0",
-  "versionCode": 25,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.0/Pixelle-0_7_0.apk",
-  "sha256": "90fded38305ad3dd3461ff76f12889a4e10b607e573432142c7b079dd32518b6",
-  "notes": "Captures éphémères : Pixelle intègre la suppression programmée des captures d'écran, tout débloqué, sans abonnement. Activez la section (Super Delete, Recherche ou Réglages) : à chaque nouvelle capture, une fenêtre propose de la supprimer dans 45 minutes, 2 heures ou 3 jours (durées modifiables), de la conserver, de la partager puis la supprimer, ou de la modifier. Programmées avec compte à rebours et annulation, collections illimitées, grille par jour, tri en glissant, recherche par le texte des captures (OCR sur l'appareil, rien n'est envoyé), mode silencieux et rappel mensuel. Pour supprimer sans dialogue à l'échéance, accordez une fois le dossier Screenshots ; sinon Android demandera votre accord dans la corbeille système, c'est sa règle. Tout reste débloqué, sans publicité."
+  "version": "0.7.1",
+  "versionCode": 26,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.1/Pixelle-0_7_1.apk",
+  "sha256": "a0a5326668198c1baef0a4ecd1ac971d23f78a887fb0dd236f587577162f8ab8",
+  "notes": "Flèches de défilement rapide, nouvelles icônes verre pour les actions principales et correctifs. Les 2 flèches descendent et remontent vraiment (appui = un écran, appui long = extrémités), visibles seulement pendant le défilement avec une bulle mois et année sur Photos. Photos, Albums, Recherche, Réglages, favori, partage, corbeille, supprimer, copier, déplacer, informations et crayon ont de nouvelles icônes verre, variante sombre ou claire selon le thème. Verrou : éditer plus de 30 secondes ne redemande plus le code, et les éditeurs se referment après un vrai arrière-plan. Timeline : pagination et affichage trient enfin dans le même ordre. Visuel : barre de navigation opaque sans rectangle violacé, bouton de sélection du jour lisible, albums nommés et lisibles sur images claires, tuiles Recherche non rognées, thème Clair/Sombre/Système en un choix, interrupteurs éteints en gris, réglages vidéo dans Lecture, filtres Super Delete lisibles, texte contrasté sur les accents clairs. Tout reste débloqué, sans publicité."
 }

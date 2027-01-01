@@ -45,6 +45,26 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.7.1
+
+- Flèches de défilement rapide haut/bas (appui = un écran, appui
+  long = extrémités) sur Photos, Albums, dossier ouvert,
+  Recherche, Coffre, vérification, Super Delete, captures
+  éphémères, Réglages, groupes. Cause : la languette Photos
+  changeait la taille de grille au lieu de défiler.
+- Icônes : jeu verre complet rejeté par l'utilisateur, retour aux
+  glyphes 0.7.0 + 12 icônes verre fournies par lui (actions
+  principales, variantes sombre/claire, assets PNG transparents).
+- Lot 1 bugs : verrou applicatif (ActivityLifecycleCallbacks,
+  éditeurs/collage/sticker fermés si expiré ou session jamais
+  déverrouillée), timeline même ordre pagination/affichage.
+- Lot 2 visuel : nav opaque + voile, halo supprimé, flèches
+  pendant défilement + bulle mois/année, bouton jour partiel,
+  albums ellipse/repli/dégradé, Recherche padding + loupe,
+  souvenirs raccourcis, thème 3 choix, switchs gris, section
+  Lecture, filtres Super Delete, restants, contraste accents.
+  Lieux ville hors ligne : proposé, non codé. Tests voir TESTS.
+
 ## Fait en 0.7.0
 
 - Captures éphémères (intégration Mark, réimplémentation originale,

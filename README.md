@@ -14,6 +14,38 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.1 — Flèches de défilement et icônes refaites
+
+Les 2 flèches au bord droit de l'écran Photos défilent vraiment :
+appui = saut d'environ un écran, appui long = tout en haut / tout
+en bas. Même pilule sur Albums, dossier ouvert (favoris, vidéos,
+corbeille, album), résultats de Recherche, Coffre, vérification
+Super Delete, et écrans défilants (Super Delete, captures
+éphémères, Réglages, groupes, corps Recherche). Avant, la
+languette de l'écran principal changeait la taille de la grille
+(elle reste réglable par pincement, menu et Réglages).
+
+Nouvelles icônes verre pour les 12 actions principales (Photos,
+Albums, Recherche, Réglages, favori, partage, corbeille, supprimer,
+copier, déplacer, informations, crayon), fournies par l'utilisateur,
+variante sombre/claire selon le thème, PNG transparents dans
+`app/src/main/assets/icons/`. Les autres icônes restent les glyphes
+0.7.0 ; le jeu verre complet essayé en 0.7.1 a été rejeté.
+
+Correctifs lots 1 et 2 : verrou d'application détecté au niveau
+application (éditer > 30 s ne redemande plus le PIN, éditeurs fermés
+après vrai arrière-plan), timeline paginée et affichée dans le même
+ordre (datetaken sinon modification), barre de navigation opaque
+avec voile dégradé et sans halo, flèches visibles seulement pendant
+le défilement + bulle mois/année, bouton de jour avec état partiel,
+albums ellipsés/nommés/lisibles, tuiles Recherche non rognées,
+souvenirs raccourcis, thème Clair/Sombre/Système, interrupteurs
+éteints gris, section Lecture, filtres Super Delete secondaires,
+« restants à trier », contraste texte sur accents clairs.
+Lieux : coordonnées renommables conservées ; noms de ville hors
+ligne proposés (asset GeoNames CC-BY + plus proche voisin), non
+codés sans validation.
+
 ## Version 0.7.0 — Captures éphémères
 
 Intégration de l'application de référence « Mark - Auto Screenshot

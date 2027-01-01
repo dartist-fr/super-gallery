@@ -614,3 +614,30 @@ vérifier Programmées et le compte à rebours, annuler/conserver,
 partager et supprimer, mode silencieux, dossier Screenshots
 accordé puis suppression à l'échéance sans dialogue, OCR
 (téléchargement du modèle, lecture, recherche), redémarrage.
+
+
+## 0.7.1 — Flèches et icônes
+
+Flèches : la languette bord droit de l'écran Photos (icône double
+chevron) changeait la taille de la grille au lieu de défiler,
+d'où « les 2 flèches ne fonctionnent pas ». Remplacée par une
+pilule haut/bas : appui = 85 % de la hauteur visible
+(ScrollLogic.fastScrollOffset, testé), appui long = extrémités
+(fastScrollTarget, testé), chargement complet puis saut en bas
+sur Photos paginée. Surfaces auditées et équipées : Photos,
+Albums, dossier ouvert, résultats Recherche, Coffre,
+vérification Super Delete, Super Delete, captures éphémères,
+Réglages, groupes, corps Recherche. Icônes : 54 redessinées
+puis verre dépoli (tuile translucide dégradée, bordure
+claire, reflet, ombre douce, sans RenderEffect ni redraw du
+fond), 7 nouvelles, glyphes emoji remplacés, planche verre
+sombre/clair + situations. Tests 474.
+
+
+## 0.7.1 lots 1 et 2
+
+Tests JVM ajoutés : délai de grâce verrou et fermeture éditeurs
+(AppLockLogic), contraste accents (ThemeLogic), nom d'album de
+repli, sélection partielle du jour. Le reste (nav, flèches/bulle,
+albums, réglages, Super Delete, icônes verre) est visuel et n'est
+pas couvert par les tests JVM : à vérifier sur le Pixel.
