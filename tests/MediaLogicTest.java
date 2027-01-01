@@ -1110,6 +1110,26 @@ public class MediaLogicTest {
                 "0.6.1 : marqueur illisible refusé");
         check(CrashLogic.parseStickerMarker(null) == null,
                 "0.6.1 : marqueur absent refusé");
+        // 0.6.2 : codes d'erreur exacts journalisés/affichés.
+        check(StickerLogic.errorDetail("ApiException", 17, "API unavailable")
+                        .equals("ApiException (code 17) : API unavailable"),
+                "0.6.2 : détail ApiException avec code");
+        check(StickerLogic.errorDetail("MlKitException", 14, null)
+                        .equals("MlKitException (code 14)"),
+                "0.6.2 : détail MlKitException sans message");
+        check(StickerLogic.errorDetail(null, null, "  ")
+                        .equals("Erreur inconnue"),
+                "0.6.2 : détail vide honnête");
+        check(StickerLogic.errorDetail("IllegalStateException", null,
+                        "MlKitContext has not been initialized")
+                        .contains("has not been initialized"),
+                "0.6.2 : cause init ML Kit lisible");
+        check(StickerLogic.installStateName(5).equals("STATE_COMPLETED")
+                        && StickerLogic.installStateName(6)
+                                .equals("STATE_FAILED")
+                        && StickerLogic.installStateName(99)
+                                .equals("STATE_99"),
+                "0.6.2 : états ModuleInstall nommés");
         String interruption = CrashLogic.interruptionEntry(
                 "2027-01-01 17:43:00", "0.6.1 (19)", "sticker",
                 "processus de détourage interrompu",
