@@ -7,4 +7,14 @@
         <item name="android:statusBarColor">#101418</item>
         <item name="android:navigationBarColor">#101418</item>
     </style>
+
+    <!-- Visionneuse translucide (0.4.6) : glisser la photo vers le
+         bas éclaircit le fond noir et révèle la galerie derrière,
+         à sa position conservée. Le contenu couvre tout l'écran au
+         repos, rien ne transparaît hors du geste. -->
+    <style name="ViewerTheme" parent="@style/AppTheme">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>
