@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Récupère les dépendances ML Kit épinglées dans libs/deps.txt vers
+# Récupère les dépendances épinglées dans libs/deps.txt vers
 # libs/cache/ (non versionné : ~3,6 Mo de binaires Google/AndroidX ne
 # sont pas commités dans le dépôt). Chaque fichier est vérifié par
 # SHA-256 avant usage ; un fichier déjà présent et conforme n'est pas
@@ -45,4 +45,4 @@ while read -r group artifact version type repo expected; do
   fi
   mv "$tmp" "$file"
 done < libs/deps.txt
-echo "Dépendances ML Kit prêtes dans libs/cache/"
+echo "Dépendances prêtes dans libs/cache/"
