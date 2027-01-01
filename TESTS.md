@@ -566,6 +566,21 @@ prouvés, sans correction au hasard : import sans ré-auth PIN
 système de fichiers (index déjà chiffré), DEK illisible =
 lecture impossible hors export de secours (déjà dit).
 
+## 0.6.6 — swipe & clean : périmètre
+
+Sticker : 3 tests garde-fou appui long (459 au total) ; à
+vérifier sur appareil : sticker, fermer, balayer, appui long
+sur l'autre photo, enregistrer, fermer, recommencer.
+
+13 tests ajoutés (456 au total) : détection captures par dossier,
+nom, dimensions écran, photo d'appareil aux dimensions écran non
+classée capture, vidéo jamais capture, quatre périmètres,
+normalisation, refus similaires/rafales en vidéos et photos
+floues hors photos, message de session vide. À vérifier sur
+appareil : compteurs par périmètre, session captures seule,
+session vidéos seule (lecture muette), choix conservé après
+fermeture de l'appli.
+
 ## 0.6.5 — sticker : échelle ML Kit simplifié + U²-Netp
 
 Tests JVM 443 (8 nouveaux : échelle des moteurs et bascule

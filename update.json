@@ -1,7 +1,7 @@
 {
-  "version": "0.6.5",
-  "versionCode": 23,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.5/Pixelle-0_6_5.apk",
-  "sha256": "2f9160efec83848b84574e4f126dc52d2d0ace39e900871c2236474dbdb50709",
-  "notes": "Sticker : deux moteurs de détourage. Le modèle ML Kit s'arrêtait en plein détourage sur une photo d'objet ; il est maintenant simplifié comme dans les applis de référence (une seule sortie, image réduite à 1024 px). Et si il échoue, ne trouve aucun sujet ou s'arrête encore, un second moteur généraliste embarqué dans l'application (U²-Netp : personnes, animaux et objets, entièrement hors ligne, sans services Google) prend automatiquement le relais, sans encadré d'erreur. Le choix entre plusieurs sujets disparaît au profit d'un seul sujet combiné, plus fiable. L'application passe d'environ 1,7 à 11 Mo à cause du moteur et du modèle embarqués. Tout reste débloqué, sans publicité."
+  "version": "0.6.6",
+  "versionCode": 24,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.6/Pixelle-0_6_6.apk",
+  "sha256": "a2b12c10f0330177aba8ad36f771985b0b3f3d6f08a94bbce2c864071ffddb27",
+  "notes": "Swipe & clean : choisissez ce que vous triez. En haut de Super Delete, quatre périmètres — Photos, Captures d'écran, Vidéos ou Tout confondu — avec le nombre d'éléments de chacun. Le choix est mémorisé et s'applique à toutes les sessions (commencer, aléatoire 30, mois, sélection rapide, doublons, similaires, rafales) comme aux compteurs et au pourcentage. Les captures sont reconnues à leur dossier Screenshots, à leur nom et, prudemment, aux dimensions de l'écran. Photos floues reste réservé aux photos hors captures, et les catégories impossibles dans le périmètre choisi sont expliquées au lieu de lancer une session vide. Stickers enchaînables : après en avoir fermé un, l'appui long sur une autre photo relance le détourage. Tout reste débloqué, sans publicité."
 }

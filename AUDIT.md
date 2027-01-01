@@ -624,6 +624,27 @@ prouvés, sans correction au hasard : import sans ré-auth PIN
 système de fichiers (index déjà chiffré), DEK illisible =
 lecture impossible hors export de secours (déjà dit).
 
+## 0.6.6 — swipe & clean : périmètre par type de média
+
+Sticker enchaînable : écouteur appui long sur toutes les
+pages photo + StickerLogic.canOpenSticker (page courante,
+hors vidéo/coffre/corbeille) ; demande pendant un détourage
+= erreur journalisée au lieu d'un abandon muet.
+
+Choix Photos / Captures d'écran / Vidéos / Tout confondu
+(défaut historique), mémorisé (`clean_scope`). Filtre pur testé
+dans `CleanLogic` appliqué aux sessions (commencer, aléatoire,
+mois, sélection rapide, doublons, similaires, rafales), aux
+compteurs/pourcentage/taille et aux scans. Détection captures :
+dossier Screenshots, nom Screenshot_*, dimensions écran exactes
+seulement hors dossier/nom d'appareil (une photo d'appareil aux
+dimensions de l'écran reste une photo). Limite honnête : pas
+d'EXIF lu dans la liste, une capture renommée et déplacée hors
+dossier Screenshots aux dimensions différentes de l'écran peut
+rester classée photo. Photos floues refusé hors Photos/Tout,
+similaires/rafales refusés en Vidéos, encadré explicatif.
+Session vide : encadré honnête, jamais d'écran blanc.
+
 ## 0.6.5 — sticker : crash natif ML Kit, échelle de moteurs
 
 Retour terrain 0.6.4 (journal partagé, 18:19:05 et 18:19:15) :

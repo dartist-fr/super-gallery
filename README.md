@@ -14,6 +14,26 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.6.6 — swipe & clean : choix du périmètre
+
+Stickers enchaînables : appui long posé sur toutes les pages
+photo, garde-fou page courante (retour terrain 0.6.5 : la page
+voisine promue par le pager n'avait pas l'écouteur). Service
+occupé : erreur explicite journalisée, jamais de silence.
+
+En haut de Super Delete, choix **Photos**, **Captures d'écran**,
+**Vidéos** ou **Tout confondu** (défaut, comportement historique),
+mémorisé pour la fois suivante. Le périmètre s'applique à toutes
+les sessions (Commencer, Aléatoire 30, mois, sélection rapide,
+doublons, similaires, rafales) et aux compteurs, pourcentage et
+taille affichés. Captures détectées par dossier Screenshots
+(Pictures/DCIM), nom Screenshot_* et, en complément prudent,
+dimensions exactes de l'écran hors dossier/nom d'appareil photo.
+Photos = images hors captures. Photos floues reste réservé aux
+photos hors captures ; similaires et rafales sont refusés en
+périmètre Vidéos, avec un encadré qui l'explique au lieu d'une
+session vide. Tests JVM 459.
+
 ## Version 0.6.5 — sticker : ML Kit simplifié + secours U²-Netp embarqué
 
 Retour terrain 0.6.4 : crash natif ML Kit pendant le détourage

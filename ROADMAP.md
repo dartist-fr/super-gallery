@@ -45,6 +45,15 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.6.6
+
+- Stickers enchaînables après fermeture et balayage.
+
+- Swipe & clean : périmètre Photos / Captures d'écran / Vidéos /
+  Tout confondu en haut de Super Delete, mémorisé, appliqué aux
+  sessions et compteurs ; détection captures par dossier, nom et
+  dimensions écran prudentes ; catégories intrinsèques expliquées.
+
 ## Fait en 0.6.5
 
 - Sticker crash natif ML Kit (0.6.4, photo d'objet, journal
