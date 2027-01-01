@@ -1,7 +1,7 @@
 {
-  "version": "0.7.4",
-  "versionCode": 29,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.4/Pixelle-0_7_4.apk",
-  "sha256": "c6d7e21dc5788b521cad05ee240bbf0ad974bbdb77dc9af58122087c08ceae5d",
-  "notes": "Vidéos droites et voiles colorés dans le swipe & clean. Les vidéos portrait se lançaient sur le côté : le lecteur appliquait déjà la rotation de la vidéo et l'application la réappliquait par-dessus. La double rotation est supprimée, la vidéo démarre droite comme son poster, cadrée sans déformation dans la carte, pour toutes les rotations. Plus de voile noir en bas de la session : les boutons Supprimer et Garder sont pleins et lumineux, et « Supprimer » tient sur une ligne. Au glissement, voile plein proportionnel comme la vidéo : vert à droite avec la coche verte dans un rond blanc, rouge à gauche avec la corbeille rouge, rose en haut avec le cœur ou l'horloge ; le retour élastique efface le voile en fondu. Lecture muette en boucle, tap pause/lecture et gestes garder/supprimer/favori inchangés. Tout reste débloqué, sans publicité."
+  "version": "0.7.5",
+  "versionCode": 30,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.5/Pixelle-0_7_5.apk",
+  "sha256": "19f8b3df44fb560dba0c64e8565b9043a3ab851feb7164eac55665c4e21bf956",
+  "notes": "Le rouge et le vert du swipe & clean reviennent vraiment. Au glissement, le voile plein couvre toute la carte comme la vidéo : vert à droite avec la coche verte dans le rond blanc au centre, rouge à gauche avec la corbeille rouge, rose en haut avec le cœur ou l'horloge, opacité proportionnelle jusqu'à pleine au seuil, fondu au retour élastique. Cause : l'étiquette du rond central était écrasée dès le premier mouvement, le voile restait figé invisible. Vidéos droites, boutons pleins lumineux et « Supprimer » sur une ligne inchangés. Tout reste débloqué, sans publicité."
 }

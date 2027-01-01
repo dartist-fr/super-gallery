@@ -669,3 +669,7 @@ bulle restent à vérifier sur le Pixel.
 11 nouveaux tests JVM SwipeVideoLogic.textureFit (524/524) : portrait 90 et 270 déjà pivotées par le lecteur (aucune re-rotation, cadrage 1000x1778 dans une carte 1000x1800), paysage 0, 180 appliquée par le lecteur, codée portrait 90 vers affichage paysage, repli rotation manuelle 90/270 si le lecteur rapporte les dimensions codées, dimensions codées inconnues, rotation normalisée. Rendu réel sur le Pixel non testé côté développement.
 
 Visuel session : 5 nouveaux tests JVM SwipeVideoLogic.veilStrength/veilAlpha (529/529) : repos nul, proportionnel gauche/droite, plein au seuil et au-delà, seuil nul, opacité 0 / 0,44 / 0,88 bornée. Voile noir, bouton une ligne et rendu des voiles non testés sur appareil.
+
+## 0.7.5 — Voiles rouge/vert du swipe & clean
+
+3 nouveaux tests JVM SwipeVideoLogic.badgeKey (532/532) : clé par décision, horloge captures distincte du cœur, droite/gauche distinctes. Le bug d'étiquette écrasée est un bug d'Android View, non reproductible en JVM ; correction par construction (clé sur l'enfant, étiquette immuable). Rendu réel du voile au doigt non testé sur appareil.

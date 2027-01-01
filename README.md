@@ -14,6 +14,20 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.5 — Le rouge et le vert du swipe & clean
+
+Retour de l'utilisateur, vidéo d'écran à l'appui : « il n'y a pas le
+rouge et le vert ». Cause prouvée : la clé d'icône du rond central
+était écrite dans l'étiquette du rond, écrasant son étiquette de
+recherche ; dès le premier mouvement, le rond devenait introuvable
+et chaque mise à jour du voile abandonnait — voile et rond figés à
+l'opacité quasi nulle du premier mouvement. Correction : la clé vit
+sur l'icône enfant, l'étiquette du rond ne change jamais ; voile
+plein carte ramené au-dessus de la photo et de la vidéo, rond blanc
+au-dessus du voile, opacité proportionnelle jusqu'à pleine au seuil
+(vert à droite, rouge à gauche, rose en haut), fondu au retour
+élastique. Session normale et Glisser et trier, même carte.
+
 ## Version 0.7.4 — Vidéos droites dans le swipe & clean
 
 Retour de l'utilisateur : « les vidéos se lancent sur le côté au

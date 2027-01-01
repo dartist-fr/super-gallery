@@ -418,3 +418,7 @@ Collage compact (aperçu borné 40 % portrait / 62 % paysage), insets système �
 
 Vidéos swipe & clean droites : suppression de la double rotation (MediaPlayer pivote déjà vers la Surface), cadrage par logique pure testée 0/90/180/270, tests 524/524, repli rotation manuelle si le lecteur rapporte les dimensions codées.
 Visuel session : voile noir du bas supprimé (dégradé navigation lié à la barre), « Supprimer » une ligne, voiles rouge/vert/rose pleins proportionnels + rond blanc glyphe, fondu au retour élastique. Tests 529/529.
+
+## 0.7.5 (local, non publiée)
+
+Voiles rouge/vert du swipe & clean réparés : la clé d'icône écrasait l'étiquette de recherche du rond central, voile figé dès le premier mouvement ; clé déplacée sur l'icône enfant, voile plein carte au-dessus photo/vidéo, rond blanc au-dessus. Tests 532/532.
