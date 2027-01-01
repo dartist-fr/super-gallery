@@ -1060,8 +1060,8 @@ public class MediaLogicTest {
         check(!StickerLogic.isUsableSubject(0.999f),
                 "sticker : image entière refusée");
         int[] fitSticker = StickerLogic.fitDimensions(4000, 3000);
-        check(fitSticker[0] == 2048 && fitSticker[1] == 1536,
-                "sticker : image bornée à 2048");
+        check(fitSticker[0] == 1600 && fitSticker[1] == 1200,
+                "sticker : image bornée à 1600 depuis 0.6.1");
         int[] fitSmall = StickerLogic.fitDimensions(800, 600);
         check(fitSmall[0] == 800 && fitSmall[1] == 600,
                 "sticker : petite image inchangée");
@@ -1075,6 +1075,53 @@ public class MediaLogicTest {
                 "sticker : plus grand sujet en premier");
         check(StickerLogic.largestSubject(new int[0], new int[0]) == -1,
                 "sticker : aucun sujet");
+
+        // ---- 0.6.1 : processus isolé + journal anti-crash natif ----------
+        try {
+            java.util.List<float[]> masks = new ArrayList<>();
+            masks.add(new float[]{0f, 0.5f, 1f, 0.25f});
+            masks.add(new float[]{1f, 1f, 0f, 0f});
+            byte[] encoded = StickerLogic.encodeMasks(2, 2, masks);
+            StickerLogic.MaskSet decoded = StickerLogic.decodeMasks(encoded);
+            check(decoded != null && decoded.width == 2
+                    && decoded.height == 2 && decoded.masks.size() == 2
+                    && decoded.masks.get(0)[2] == 1f
+                    && decoded.masks.get(1)[0] == 1f,
+                    "0.6.1 : masques aller-retour entre processus");
+            check(StickerLogic.decodeMasks(new byte[4]) == null,
+                    "0.6.1 : masques tronqués refusés");
+            byte[] corrupt = encoded.clone();
+            corrupt[0] = 0;
+            check(StickerLogic.decodeMasks(corrupt) == null,
+                    "0.6.1 : masques corrompus refusés");
+            byte[] truncated = java.util.Arrays.copyOf(encoded,
+                    encoded.length - 4);
+            check(StickerLogic.decodeMasks(truncated) == null,
+                    "0.6.1 : masque incomplet refusé");
+        } catch (java.io.IOException e) {
+            check(false, "0.6.1 : encodage masques sans exception");
+        }
+        String marker = CrashLogic.stickerMarker(123456L, 1600, 1200);
+        int[] markerDims = CrashLogic.parseStickerMarker(marker);
+        check(markerDims != null && markerDims[0] == 1600
+                && markerDims[1] == 1200,
+                "0.6.1 : marqueur détourage relu");
+        check(CrashLogic.parseStickerMarker("nimporte quoi") == null,
+                "0.6.1 : marqueur illisible refusé");
+        check(CrashLogic.parseStickerMarker(null) == null,
+                "0.6.1 : marqueur absent refusé");
+        String interruption = CrashLogic.interruptionEntry(
+                "2027-01-01 17:43:00", "0.6.1 (19)", "sticker",
+                "processus de détourage interrompu",
+                "crash natif content://media/123 /storage/emulated/0/x.jpg");
+        check(interruption.contains("sticker")
+                && interruption.contains("processus de détourage")
+                && !interruption.contains("content://media/123")
+                && !interruption.contains("/storage/emulated"),
+                "0.6.1 : interruption journal sans URI ni chemin");
+        String journal061 = CrashLogic.appendEntry("", interruption);
+        check(CrashLogic.splitEntries(journal061).size() == 1,
+                "0.6.1 : interruption dans le journal");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
