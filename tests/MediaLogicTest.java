@@ -113,13 +113,13 @@ public class MediaLogicTest {
                 + "0123456789abcdef0123456789abcdef";
         String json = "{\"version\": \"0.1.1\", \"versionCode\": 2, "
                 + "\"apkUrl\": \"https://github.com/dartist-fr/super-gallery"
-                + "/releases/download/v0.1.1/Super-Gallery-0_1_1.apk\", "
+                + "/releases/download/v0.5.3/Pixelle-0_5_3.apk\", "
                 + "\"sha256\": \"" + sha + "\", "
                 + "\"notes\": \"Mise à jour directe.\\nDeuxième ligne.\"}";
         UpdateLogic.Info info = UpdateLogic.parse(json);
         check("0.1.1".equals(info.version), "update.json : version");
         check(info.versionCode == 2, "update.json : versionCode");
-        check(info.apkUrl.endsWith("Super-Gallery-0_1_1.apk"), "update.json : apkUrl");
+        check(info.apkUrl.endsWith("Pixelle-0_5_3.apk"), "update.json : apkUrl Pixelle");
         check(sha.equals(info.sha256), "update.json : sha256");
         check(info.notes.contains("\n"), "update.json : notes multilignes");
         check(UpdateLogic.isUpdateAvailable(1, info),
