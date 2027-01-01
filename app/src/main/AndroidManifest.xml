@@ -33,9 +33,14 @@
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.google.android.apps.lens" />
+        <!-- Visibilité Play services (modèle ML Kit du sticker) :
+             sans elle, les contrôles de disponibilité et la liaison
+             au module optionnel peuvent échouer sur Android 11+. -->
+        <package android:name="com.google.android.gms" />
     </queries>
 
     <application
+        android:name=".PixelleApplication"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -146,6 +151,13 @@
             android:authorities="fr.dartist.supergallery.sticker"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- Détourage ML Kit isolé (0.6.1) : un crash natif du modèle
+             ne tue que ce processus, pas l'application. -->
+        <service
+            android:name=".StickerService"
+            android:exported="false"
+            android:process=":sticker" />
 
         <activity
             android:name=".StickerActivity"
