@@ -17,7 +17,7 @@ service de découverte de composants, activité GoogleApiActivity,
 méta-données du modèle et de la version Play services, services
 DataTransport).
 
-## Ensemble retenu (32 artefacts depuis la 0.6.1)
+## Ensemble retenu (34 artefacts depuis la 0.7.0)
 
 Fermeture transitive des POM, élaguée de ce qui n'est référencé par
 aucune classe des bibliothèques retenues (vérifié par inspection des
@@ -26,6 +26,15 @@ classes) :
 - ML Kit : `play-services-mlkit-subject-segmentation` 16.0.0-beta1,
   `vision-common` 17.3.0, `vision-interfaces` 16.3.0, `common`
   18.10.0, `odml/image` 1.0.0-beta1.
+- OCR des captures (0.7.0) : `play-services-mlkit-text-recognition`
+  18.0.2 + `play-services-mlkit-text-recognition-common` 18.0.0
+  (Latin non embarqué : modèle téléchargé une fois par Google Play
+  services, reconnaissance sur l'appareil, ~260 Ko d'APK par
+  architecture contre ~4 Mo pour la variante embarquée ;
+  méta-donnée `DEPENDENCIES` = `subject_segment,ocr`, registrar
+  TextRegistrar fusionné à la main). Leurs POM ne demandent que des
+  artefacts déjà retenus (base/basement 18.1.0, tasks, DataTransport,
+  Firebase, vision-common/interfaces plus anciens que les nôtres).
 - Play services : `play-services-base`/`-basement` 18.1.0,
   `play-services-tasks` 18.0.2.
 - Firebase/DataTransport (initialisation et journalisation ML Kit) :
