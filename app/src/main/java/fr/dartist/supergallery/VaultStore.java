@@ -345,9 +345,13 @@ public final class VaultStore {
     private boolean removeLocked(MediaItem vaultItem) {
         File file = fileOf(vaultItem);
         if (file == null) return false;
-        boolean deleted = !file.exists() || file.delete();
-        boolean indexOk = rewriteIndexExcluding(file.getName());
-        return deleted && indexOk;
+        // Index d'abord (0.6.4) : si l'index est illisible ou son
+        // écriture échoue, fichier et index restent intacts et
+        // l'élément est conservé. L'ordre inverse perdait le
+        // fichier puis échouait sur l'index (élément fantôme,
+        // export ensuite impossible).
+        if (!rewriteIndexExcluding(file.getName())) return false;
+        return !file.exists() || file.delete();
     }
 
     /**
@@ -572,6 +576,15 @@ public final class VaultStore {
                 VaultCryptoLogic.validateExportPassword(password);
                 List<String> lines = readIndexLines();
                 if (lines == null) return false;
+                // Pré-contrôle (0.6.4) : tous les fichiers présents
+                // avant d'écrire le moindre octet, sinon l'export
+                // partiel écrasait le fichier de destination.
+                for (String line : lines) {
+                    String[] p = line.split("\t", -1);
+                    if (p.length < 11) continue;
+                    File f = safeFile(p[0]);
+                    if (f == null || !f.exists()) return false;
+                }
                 byte[] salt = VaultCryptoLogic.randomBytes(
                         VaultCryptoLogic.SALT_LEN);
                 SecretKey key = VaultCryptoLogic.deriveExportKey(password, salt,
@@ -641,7 +654,7 @@ public final class VaultStore {
                 while (got < preambleBytes.length) {
                     int read = source.read(preambleBytes, got,
                             preambleBytes.length - got);
-                    if (read < 0) return -1;
+                    if (read < 0) throw new IllegalStateException("import refusé");
                     got += read;
                 }
                 VaultCryptoLogic.ExportPreamble preamble =
@@ -661,7 +674,7 @@ public final class VaultStore {
                     byte[] buf = new byte[64 * 1024];
                     while ((entry = zip.getNextEntry()) != null) {
                         String name = entry.getName();
-                        if (!VaultCryptoLogic.isSafeExportEntryName(name)) return -1;
+                        if (!VaultCryptoLogic.isSafeExportEntryName(name)) throw new IllegalStateException("import refusé");
                         if ("manifest.tsv".equals(name)) {
                             java.io.ByteArrayOutputStream bos =
                                     new java.io.ByteArrayOutputStream();
@@ -686,9 +699,9 @@ public final class VaultStore {
                         zip.closeEntry();
                     }
                 }
-                if (manifest == null) return -1;
+                if (manifest == null) throw new IllegalStateException("import refusé");
                 List<String> lines = readIndexLines();
-                if (lines == null) return -1;
+                if (lines == null) throw new IllegalStateException("import refusé");
                 Set<String> existingHashes = new HashSet<>();
                 for (String line : lines) {
                     String[] p = line.split("\t", -1);
@@ -697,11 +710,11 @@ public final class VaultStore {
                 int imported = 0;
                 for (String line : manifest) {
                     String[] p = line.split("\t", -1);
-                    if (p.length < 11 || !extracted.contains(p[0])) return -1;
+                    if (p.length < 11 || !extracted.contains(p[0])) throw new IllegalStateException("import refusé");
                     File plain = new File(staging, p[0]);
                     String hash = hashFile(plain);
                     if (p.length > 12 && VaultCryptoLogic.isSha256Hex(p[12])
-                            && !hash.equals(p[12])) return -1;
+                            && !hash.equals(p[12])) throw new IllegalStateException("import refusé");
                     if (existingHashes.contains(hash)) continue;
                     String encName = UUID.randomUUID().toString()
                             + extensionOf(p[1]) + ".sgv";
@@ -713,7 +726,7 @@ public final class VaultStore {
                                 plain.length());
                         out.flush(); out.getFD().sync();
                     }
-                    if (!tmp.renameTo(dest)) return -1;
+                    if (!tmp.renameTo(dest)) throw new IllegalStateException("import refusé");
                     committed.add(dest);
                     String[] np = new String[13];
                     System.arraycopy(p, 0, np, 0, Math.min(11, p.length));
@@ -728,10 +741,13 @@ public final class VaultStore {
                 }
                 if (!writeIndexLines(lines)) {
                     for (File f : committed) f.delete();
-                    return -1;
+                    throw new IllegalStateException("import refusé");
                 }
                 return imported;
             } catch (Exception e) {
+                // Tout-ou-rien (0.6.4) : les fichiers déjà posés
+                // dans le coffre sont retirés, l'index n'a pas été
+                // réécrit, aucun orphelin chiffré ne subsiste.
                 for (File f : committed) {
                     //noinspection ResultOfMethodCallIgnored
                     f.delete();

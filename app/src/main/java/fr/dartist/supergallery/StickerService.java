@@ -78,6 +78,42 @@ public class StickerService extends Service {
     private boolean busy = false;
     private boolean modelReady = false;
 
+    /**
+     * Initialisation ML Kit exactement une fois par processus
+     * (0.6.4). Statique : survit à la recréation du service dans le
+     * même processus :sticker ; un processus redémarré repart à
+     * false, comme le contexte ML Kit lui-même.
+     */
+    private static volatile boolean mlKitInitialized = false;
+    private static final Object MLKIT_INIT_LOCK = new Object();
+
+    /**
+     * Initialise ML Kit si ce n'est pas déjà fait dans ce processus.
+     * Retour terrain 0.6.2 : initialize() appelé dans onCreate puis
+     * avant getClient() levait « MlKitContext is already
+     * initialized » — bytecode vérifié, l'API publique n'est pas
+     * idempotente. Ici : garde statique, et le cas « déjà
+     * initialisé » (provider passé avant nous, ou appel concurrent)
+     * vaut succès, jamais encadré d'erreur.
+     */
+    private void ensureMlKitInitialized() {
+        if (!StickerLogic.shouldInitialize(mlKitInitialized)) return;
+        synchronized (MLKIT_INIT_LOCK) {
+            if (!StickerLogic.shouldInitialize(mlKitInitialized)) return;
+            try {
+                MlKit.initialize(this);
+            } catch (IllegalStateException error) {
+                if (!StickerLogic.isAlreadyInitialized(
+                        error.getClass().getSimpleName(),
+                        error.getMessage())) {
+                    throw error;
+                }
+                // Déjà initialisé dans ce processus : c'est le but.
+            }
+            mlKitInitialized = true;
+        }
+    }
+
     private final Messenger messenger = new Messenger(new Handler(
             Looper.getMainLooper(), msg -> {
         if (msg.what == MSG_SEGMENT) {
@@ -94,14 +130,13 @@ public class StickerService extends Service {
     public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
-        // 0.6.2, cause prouvée du « Détourage indisponible » 0.6.1 :
-        // MlKitInitProvider n'est déclaré sans android:process, il ne
-        // tourne donc que dans le processus principal. Dans :sticker,
-        // SubjectSegmentation.getClient() levait « MlKitContext has
-        // not been initialized ». Initialisation manuelle publique,
-        // idempotente, dans ce processus.
+        // 0.6.2 : MlKitInitProvider sans android:process ne tourne
+        // que dans le processus principal ; dans :sticker il faut
+        // initialiser à la main. 0.6.4 : exactement une fois, l'API
+        // publique n'est pas idempotente (retour terrain 0.6.2,
+        // « MlKitContext is already initialized » au 2e appel).
         try {
-            MlKit.initialize(this);
+            ensureMlKitInitialized();
         } catch (Throwable error) {
             CrashLog.record(this, "sticker",
                     "initialisation ML Kit impossible",
@@ -115,14 +150,20 @@ public class StickerService extends Service {
         return messenger.getBinder();
     }
 
-    @Override
-    public void onDestroy() {
+    /** Désenregistre le listener d'installation courant, s'il existe. */
+    private void unregisterInstallListener() {
         try {
             if (moduleClient != null && installListener != null) {
                 moduleClient.unregisterListener(installListener);
             }
         } catch (Throwable ignored) {
         }
+        installListener = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        unregisterInstallListener();
         try {
             if (segmenter != null) segmenter.close();
         } catch (Throwable ignored) {
@@ -240,7 +281,7 @@ public class StickerService extends Service {
 
     private SubjectSegmenter segmenter() {
         if (segmenter == null) {
-            MlKit.initialize(this);
+            ensureMlKitInitialized();
             SubjectSegmenterOptions.SubjectResultOptions subjectOptions =
                     new SubjectSegmenterOptions.SubjectResultOptions.Builder()
                             .enableConfidenceMask()
@@ -302,6 +343,9 @@ public class StickerService extends Service {
     private void downloadModel() {
         progress("Téléchargement du modèle de détourage…\n"
                 + "Une seule fois, ensuite tout se fait sur l'appareil.");
+        // Listener à usage unique (comme les applis de référence) :
+        // celui d'une tentative précédente ne doit pas refirer.
+        unregisterInstallListener();
         installListener = update -> {
             try {
                 int state = update.getInstallState();
@@ -319,12 +363,14 @@ public class StickerService extends Service {
                     }
                 } else if (state == ModuleInstallStatusUpdate.InstallState
                         .STATE_COMPLETED) {
+                    unregisterInstallListener();
                     modelReady = true;
                     runSegmentation();
                 } else if (state == ModuleInstallStatusUpdate.InstallState
                         .STATE_FAILED
                         || state == ModuleInstallStatusUpdate.InstallState
                         .STATE_CANCELED) {
+                    unregisterInstallListener();
                     fail("Modèle non téléchargé",
                             "Le modèle de détourage n'a pas pu être "
                                     + "téléchargé. Vérifiez la connexion, "

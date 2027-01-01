@@ -2961,6 +2961,9 @@ public class MainActivity extends Activity {
                             : "Export impossible, coffre inchangé"));
                 }).start();
             } else {
+                if (pendingExportPassword != null) {
+                    java.util.Arrays.fill(pendingExportPassword, '\0');
+                }
                 pendingExportPassword = null;
             }
             return;
@@ -3711,13 +3714,27 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.3", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.6.4", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.3")
-                .setMessage("• Coffre réparé : toucher une miniature "
+                .setTitle("Nouveautés 0.6.4")
+                .setMessage("• Sticker : l'initialisation du "
+                        + "détourage ne se fait plus qu'une fois. "
+                        + "En 0.6.2, le deuxième appel levait "
+                        + "« already initialized » et bloquait "
+                        + "tout ; ce cas vaut maintenant succès "
+                        + "et le détourage continue.\n"
+                        + "• Coffre : supprimer le dernier élément "
+                        + "depuis la visionneuse ne renvoie plus sur "
+                        + "l'écran d'accueil (boucle de reconstruction "
+                        + "des miniatures sur liste vide). Réanalyse "
+                        + "complète du coffre : suppression index "
+                        + "d'abord (rien perdu si l'index échoue), "
+                        + "import tout-ou-rien sans orphelin, export "
+                        + "pré-contrôlé, erreurs journalisées.\n"
+                        + "• Coffre réparé : toucher une miniature "
                         + "l'ouvre, appui long pour restaurer, "
                         + "supprimer ou sélectionner. Un geste de "
                         + "sélection hérité ne peut plus avaler les "
@@ -6609,7 +6626,13 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             int restored = 0;
             for (MediaItem item : items) {
-                if (vault.restore(item)) restored++;
+                try {
+                    if (vault.restore(item)) restored++;
+                } catch (Throwable e) {
+                    CrashLog.record(this, "coffre",
+                            "restauration impossible",
+                            e.getClass().getSimpleName());
+                }
             }
             final int count = restored;
             if (count < items.size()) {
@@ -6635,7 +6658,13 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Supprimer", (d, w) -> new Thread(() -> {
                     int deleted = 0;
                     for (MediaItem item : items) {
-                        if (vault.remove(item)) deleted++;
+                        try {
+                            if (vault.remove(item)) deleted++;
+                        } catch (Throwable e) {
+                            CrashLog.record(this, "coffre",
+                                    "suppression impossible",
+                                    e.getClass().getSimpleName());
+                        }
                     }
                     final int count = deleted;
                     if (count < items.size()) {

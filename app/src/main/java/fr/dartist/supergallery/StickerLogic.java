@@ -54,6 +54,28 @@ public final class StickerLogic {
         return out.toString();
     }
 
+    /**
+     * L'erreur d'initialisation ML Kit est-elle le cas bénin
+     * « déjà initialisé » (0.6.4) ? Bytecode common-18.10.0 :
+     * MlKit.initialize() délègue à MlKitContext.zza(), qui lève
+     * IllegalStateException « MlKitContext is already initialized »
+     * dès le 2e appel dans le même processus — l'API publique n'est
+     * PAS idempotente (contrairement à initializeIfNeeded, interne).
+     * Ce cas précis vaut succès : le contexte existe, le flux
+     * continue. Toute autre IllegalStateException reste une erreur.
+     */
+    public static boolean isAlreadyInitialized(String className,
+                                               String message) {
+        return "IllegalStateException".equals(className)
+                && message != null
+                && message.contains("already initialized");
+    }
+
+    /** Faut-il encore appeler MlKit.initialize() dans ce processus ? */
+    public static boolean shouldInitialize(boolean alreadyDone) {
+        return !alreadyDone;
+    }
+
     /** Nom lisible d'un état ModuleInstall (valeurs officielles). */
     public static String installStateName(int state) {
         switch (state) {

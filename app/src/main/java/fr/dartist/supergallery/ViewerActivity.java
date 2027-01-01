@@ -1050,7 +1050,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void updateFilmstripSelection() {
-        if (filmstrip == null) return;
+        if (filmstrip == null || MediaHolder.items.isEmpty()) return;
         if (!PerfLogic.filmstripCovers(filmstripStart, filmstripEnd,
                 MediaHolder.index, MediaHolder.items.size())) {
             buildFilmstrip();
@@ -2051,11 +2051,24 @@ public class ViewerActivity extends Activity {
                     .setMessage("« " + item.name + " » sera définitivement "
                             + "supprimé du coffre. Il n'existe plus ailleurs.")
                     .setNegativeButton("Annuler", null)
-                    .setPositiveButton("Supprimer", (dialog, which) -> {
-                        boolean ok = vault.remove(item);
-                        toast(ok ? "Supprimé du coffre" : "Suppression impossible");
-                        if (ok) removeUriAndContinue(item.uri);
-                    })
+                    .setPositiveButton("Supprimer", (dialog, which) ->
+                            new Thread(() -> {
+                                boolean ok = false;
+                                try {
+                                    ok = vault.remove(item);
+                                } catch (Throwable e) {
+                                    CrashLog.record(this, "coffre",
+                                            "suppression impossible",
+                                            e.getClass().getSimpleName());
+                                }
+                                boolean done = ok;
+                                runOnUiThread(() -> {
+                                    toast(done ? "Supprimé du coffre"
+                                            : "Suppression impossible, "
+                                            + "élément conservé");
+                                    if (done) removeUriAndContinue(item.uri);
+                                });
+                            }).start())
                     .show();
             return;
         }
@@ -2179,10 +2192,15 @@ public class ViewerActivity extends Activity {
         if (MediaHolder.index >= MediaHolder.items.size()) {
             MediaHolder.index = Math.max(0, MediaHolder.items.size() - 1);
         }
-        buildFilmstrip();
         if (MediaHolder.items.isEmpty()) {
+            // Dernier élément retiré : retour liste (coffre/galerie),
+            // pas de bande miniatures à reconstruire sur du vide
+            // (récursion StackOverflow en 0.6.3, retour accueil).
             finish();
-        } else if (removedDisplayed || currentPage == null
+            return;
+        }
+        buildFilmstrip();
+        if (removedDisplayed || currentPage == null
                 || currentPage.index != MediaHolder.index) {
             showCurrent();
         } else {
@@ -2205,9 +2223,11 @@ public class ViewerActivity extends Activity {
                 MediaHolder.index = Math.max(0, MediaHolder.items.size() - 1);
             }
         }
-        buildFilmstrip();
         if (MediaHolder.items.isEmpty()) finish();
-        else showCurrent();
+        else {
+            buildFilmstrip();
+            showCurrent();
+        }
     }
 
     @Override

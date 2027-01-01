@@ -51,6 +51,11 @@ public final class PerfLogic {
 
     /** La fenêtre actuelle couvre-t-elle encore l'index avec marge ? */
     public static boolean filmstripCovers(int start, int end, int index, int total) {
+        // Liste vide (dernier élément supprimé/restauré) : la fenêtre
+        // [0,0) couvre le vide. Sans ce cas, updateFilmstripSelection
+        // rappelait buildFilmstrip en boucle -> StackOverflowError,
+        // retour écran d'accueil (retour terrain coffre 0.6.3).
+        if (total <= 0) return true;
         if (index < start || index >= end) return false;
         boolean leftOk = start == 0 || index - start >= 8;
         boolean rightOk = end >= total || end - 1 - index >= 8;
