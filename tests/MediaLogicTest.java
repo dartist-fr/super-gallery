@@ -22,6 +22,7 @@ import fr.dartist.supergallery.BrushMaskLogic;
 import fr.dartist.supergallery.TransitionLogic;
 import fr.dartist.supergallery.VideoCropLogic;
 import fr.dartist.supergallery.SwipeVideoLogic;
+import fr.dartist.supergallery.StickerLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -113,13 +114,13 @@ public class MediaLogicTest {
                 + "0123456789abcdef0123456789abcdef";
         String json = "{\"version\": \"0.1.1\", \"versionCode\": 2, "
                 + "\"apkUrl\": \"https://github.com/dartist-fr/super-gallery"
-                + "/releases/download/v0.5.3/Pixelle-0_5_3.apk\", "
+                + "/releases/download/v0.5.3/Pixelle-0_6_0.apk\", "
                 + "\"sha256\": \"" + sha + "\", "
                 + "\"notes\": \"Mise à jour directe.\\nDeuxième ligne.\"}";
         UpdateLogic.Info info = UpdateLogic.parse(json);
         check("0.1.1".equals(info.version), "update.json : version");
         check(info.versionCode == 2, "update.json : versionCode");
-        check(info.apkUrl.endsWith("Pixelle-0_5_3.apk"), "update.json : apkUrl Pixelle");
+        check(info.apkUrl.endsWith("Pixelle-0_6_0.apk"), "update.json : apkUrl Pixelle");
         check(sha.equals(info.sha256), "update.json : sha256");
         check(info.notes.contains("\n"), "update.json : notes multilignes");
         check(UpdateLogic.isUpdateAvailable(1, info),
@@ -1018,6 +1019,62 @@ public class MediaLogicTest {
                 "tap vidéo : swipe haut pas un tap");
         check(!SwipeVideoLogic.isTap(2f, 2f, 900L, 36f),
                 "tap vidéo : appui long pas un tap");
+
+        // ---- 0.6.0 : sticker en appui long --------------------------------
+        check(StickerLogic.alphaForConfidence(0f) == 0,
+                "sticker : confiance nulle = transparent");
+        check(StickerLogic.alphaForConfidence(1f) == 255,
+                "sticker : confiance pleine = opaque");
+        int midAlpha = StickerLogic.alphaForConfidence(0.5f);
+        check(midAlpha > 100 && midAlpha < 155,
+                "sticker : bord doux à mi-confiance");
+        check(StickerLogic.outlineRadius(400, 300) == 3,
+                "sticker : contour minimal petite image");
+        check(StickerLogic.outlineRadius(2048, 1536) == 16,
+                "sticker : contour proportionnel");
+        check(StickerLogic.outlineRadius(8000, 8000) == 18,
+                "sticker : contour plafonné");
+        // Dilatation : un pixel sujet au centre d'un 9x9, rayon 2.
+        int[] dot = new int[81];
+        dot[4 * 9 + 4] = 255;
+        int[] dilated = StickerLogic.dilateOutline(dot, 9, 9, 2);
+        check(dilated[4 * 9 + 4] == 255, "sticker : centre conservé");
+        check(dilated[4 * 9 + 5] == 255, "sticker : contour plein à 1 px");
+        check(dilated[4 * 9 + 6] > 0 && dilated[4 * 9 + 6] < 255,
+                "sticker : fondu du contour à 2 px");
+        check(dilated[4 * 9 + 7] == 0, "sticker : rien au-delà du rayon");
+        check(dilated[0] == 0, "sticker : coin vide");
+        int[] bounds = StickerLogic.bounds(dilated, 9, 9, 1);
+        check(bounds != null && bounds[0] == 1 && bounds[1] == 1
+                && bounds[2] == 8 && bounds[3] == 8,
+                "sticker : bornes recadrage + marge");
+        check(StickerLogic.bounds(new int[9], 3, 3, 0) == null,
+                "sticker : masque vide sans bornes");
+        float[] halfMask = new float[100];
+        for (int i = 0; i < 50; i++) halfMask[i] = 0.9f;
+        check(Math.abs(StickerLogic.subjectFraction(halfMask) - 0.5f) < 0.001f,
+                "sticker : fraction sujet");
+        check(StickerLogic.isUsableSubject(0.5f), "sticker : sujet usable");
+        check(!StickerLogic.isUsableSubject(0.0001f),
+                "sticker : sujet minuscule refusé");
+        check(!StickerLogic.isUsableSubject(0.999f),
+                "sticker : image entière refusée");
+        int[] fitSticker = StickerLogic.fitDimensions(4000, 3000);
+        check(fitSticker[0] == 2048 && fitSticker[1] == 1536,
+                "sticker : image bornée à 2048");
+        int[] fitSmall = StickerLogic.fitDimensions(800, 600);
+        check(fitSmall[0] == 800 && fitSmall[1] == 600,
+                "sticker : petite image inchangée");
+        String stickerName = StickerLogic.fileName(0L);
+        check(stickerName.startsWith("Sticker_")
+                && stickerName.endsWith(".png")
+                && stickerName.length() == 27,
+                "sticker : nom de fichier daté");
+        check(StickerLogic.largestSubject(
+                new int[]{10, 50, 30}, new int[]{10, 20, 30}) == 1,
+                "sticker : plus grand sujet en premier");
+        check(StickerLogic.largestSubject(new int[0], new int[0]) == -1,
+                "sticker : aucun sujet");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
