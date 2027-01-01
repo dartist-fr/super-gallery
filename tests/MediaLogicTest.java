@@ -1234,6 +1234,21 @@ public class MediaLogicTest {
                 && SwipeVideoLogic.veilAlpha(2f) == SwipeVideoLogic.veilAlpha(1f),
                 "voile swipe : opacité proportionnelle jusqu'à pleine");
 
+        // ---- 0.7.5 : clé du rond central du swipe -------------------------
+        check(SwipeVideoLogic.badgeKey("KEEP", false).equals("KEEP")
+                && SwipeVideoLogic.badgeKey("DELETE", false).equals("DELETE")
+                && SwipeVideoLogic.badgeKey("FAVORITE", false)
+                        .equals("FAVORITE"),
+                "rond swipe : clé par décision en session normale");
+        check(SwipeVideoLogic.badgeKey("FAVORITE", true)
+                        .equals("FAVORITE-ephemeral")
+                && !SwipeVideoLogic.badgeKey("FAVORITE", true)
+                        .equals(SwipeVideoLogic.badgeKey("FAVORITE", false)),
+                "rond swipe : horloge captures distincte du cœur");
+        check(!SwipeVideoLogic.badgeKey("KEEP", false)
+                        .equals(SwipeVideoLogic.badgeKey("DELETE", false)),
+                "rond swipe : droite et gauche ont des clés distinctes");
+
         // ---- 0.6.0 : sticker en appui long --------------------------------
         check(StickerLogic.alphaForConfidence(0f) == 0,
                 "sticker : confiance nulle = transparent");
