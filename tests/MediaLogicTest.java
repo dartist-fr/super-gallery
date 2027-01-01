@@ -21,6 +21,7 @@ import fr.dartist.supergallery.CollageLogic;
 import fr.dartist.supergallery.BrushMaskLogic;
 import fr.dartist.supergallery.TransitionLogic;
 import fr.dartist.supergallery.VideoCropLogic;
+import fr.dartist.supergallery.SwipeVideoLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -997,6 +998,26 @@ public class MediaLogicTest {
         check(mid[0] == 50 && mid[2] == 200, "transition : interpolation");
         check(TransitionLogic.easeOut(0f) == 0f
                 && TransitionLogic.easeOut(1f) == 1f, "transition : adoucissement");
+
+        // ---- 0.5.2 : vidéo dans la carte swipe-and-clean -------------------
+        check(SwipeVideoLogic.posterTimeUs(60_000) == 1_000_000L,
+                "poster vidéo : 1 s sur longue vidéo");
+        check(SwipeVideoLogic.posterTimeUs(3_000) == 300_000L,
+                "poster vidéo : 10 % sur courte vidéo");
+        check(SwipeVideoLogic.posterTimeUs(500) == 100_000L,
+                "poster vidéo : plancher très courte vidéo");
+        check(SwipeVideoLogic.posterTimeUs(0) == 1_000_000L,
+                "poster vidéo : durée inconnue");
+        check(SwipeVideoLogic.posterTimeUs(150) == 50_000L,
+                "poster vidéo : jamais après la fin");
+        check(SwipeVideoLogic.isTap(3f, -4f, 120L, 36f),
+                "tap vidéo : petit geste bref");
+        check(!SwipeVideoLogic.isTap(120f, 0f, 120L, 36f),
+                "tap vidéo : swipe horizontal pas un tap");
+        check(!SwipeVideoLogic.isTap(0f, -200f, 120L, 36f),
+                "tap vidéo : swipe haut pas un tap");
+        check(!SwipeVideoLogic.isTap(2f, 2f, 900L, 36f),
+                "tap vidéo : appui long pas un tap");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
