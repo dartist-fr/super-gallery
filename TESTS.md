@@ -596,3 +596,21 @@ signature même clé. Non testable ici : crash natif ML Kit
 réel, bascule sur mort de processus, qualité U²-Netp sur
 photos réelles, durée sur Pixel — à confirmer sur l'appareil
 (même photo d'objet, puis personne et animal).
+
+## 0.7.0 — Captures éphémères
+
+12 tests ajoutés (471 au total) : libellés et bornes de délais,
+échéance et compte à rebours, programmation unique par capture
+triée, échéances atteintes, annulation, encodage/décodage
+programmations avec lignes corrompues ignorées, bascule et
+encodage collections, recherche nom/OCR/collection, filtres
+grille, rappel mensuel, statistiques, dossier Screenshots,
+annonce OCR honnête. Build propre prouvé (cache deps et build/
+supprimés, 34 dépendances retéléchargées et vérifiées), APK
+inspecté : permissions, service, récepteur, signature même clé.
+À vérifier sur appareil : activer la section (autorisations),
+faire une capture (fenêtre ou notification), choisir 45 minutes,
+vérifier Programmées et le compte à rebours, annuler/conserver,
+partager et supprimer, mode silencieux, dossier Screenshots
+accordé puis suppression à l'échéance sans dialogue, OCR
+(téléchargement du modèle, lecture, recherche), redémarrage.

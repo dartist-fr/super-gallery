@@ -45,6 +45,22 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.7.0
+
+- Captures éphémères (intégration Mark, réimplémentation originale,
+  tout débloqué) : fenêtre après capture avec délais
+  personnalisables, Conserver, Partager et supprimer, modifier,
+  rappel, Capturer plus ; accueil durées/attente/statistiques ;
+  Programmées ; grille par jour, filtres, sélection ; collections
+  illimitées ; tri en glissant ; recherche OCR sur l'appareil
+  (ML Kit Latin non embarqué) ; mode silencieux, rappel mensuel,
+  fenêtre retardée, fermeture sans choix. Service de premier plan
+  opt-in, overlay ou notification de repli, alarmes + reprise au
+  redémarrage, suppression SAF dossier accordé ou corbeille système
+  avec accord. Étiquettes auto et widgets absents, dits. Tests 471.
+  À tester : activer, capture, 45 min, Programmées, partage,
+  silencieux.
+
 ## Fait en 0.6.6
 
 - Stickers enchaînables après fermeture et balayage.

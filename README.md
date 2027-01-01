@@ -14,6 +14,45 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.0 — Captures éphémères
+
+Intégration de l'application de référence « Mark - Auto Screenshot
+deleter » en réimplémentation originale (boîte noire d'après capture,
+vidéo et fiche publique ; aucun code/asset/texte repris, aucun
+contournement de leur Premium : tout est débloqué, sans abonnement).
+
+Nouvelle section **Captures éphémères** (Super Delete, Recherche,
+Réglages) : fenêtre flottante après chaque capture (aperçu,
+« Supprimer cette capture dans » 45 minutes / 2 heures / 3 jours,
+durées personnalisables, Conserver, Partager et supprimer avec délai
+réglable, modifier dans l'éditeur Pixelle, rappel, Capturer plus),
+accueil avec durées modifiables, « N en attente » et statistiques
+(supprimées, Mo libérés, Mo en corbeille), **Programmées** (compte à
+rebours, annuler/conserver, supprimer maintenant, états honnêtes),
+grille des captures groupée par jour avec filtres et sélection appui
+long, collections illimitées, tri « Glisser et trier » (supprimer /
+programmer / conserver, progression, annuler), recherche par le
+**texte des captures** (OCR ML Kit Latin non embarqué, modèle
+téléchargé une fois par Google Play services, reconnaissance sur
+l'appareil, rien n'est envoyé ; étiquettes auto type véhicule/sport
+absentes, aucun modèle local fiable), réglages complets (service,
+fenêtre retardée 4 s réglable, fermeture sans choix, corbeille,
+rappel mensuel, suppression automatique silencieuse, délai
+partage-suppression ; widgets d'écran d'accueil absents, dit).
+
+Mécanique honnête : service de premier plan opt-in avec
+ContentObserver MediaStore, fenêtre flottante si l'autorisation
+« afficher par-dessus » est accordée, sinon notification avec les
+mêmes délais. Programmations persistantes + alarmes, reprise au
+redémarrage. Suppression sans dialogue seulement via le dossier
+Screenshots accordé une fois (SAF) ; sinon corbeille système
+MediaStore avec accord Android groupé — Android interdit la
+suppression silencieuse d'un média d'une autre application. Jamais
+de suppression sans délai choisi ou mode silencieux explicite.
+Permissions nouvelles demandées à l'activation : fenêtre flottante,
+notifications, service de premier plan, redémarrage, alarmes
+exactes (repli approché). Tests JVM 471.
+
 ## Version 0.6.6 — swipe & clean : choix du périmètre
 
 Stickers enchaînables : appui long posé sur toutes les pages

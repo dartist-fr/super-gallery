@@ -684,3 +684,61 @@ identique sur image test ; provenance et SHA-256 dans
 nouvelle, tests JVM 443, build propre prouvé. Reste à
 confirmer sur l'appareil : même photo d'objet (sticker par
 l'un ou l'autre moteur), personne, animal, durée du secours.
+
+## 0.7.0 — Captures éphémères (intégration Mark)
+
+Réimplémentation originale en boîte noire d'après la capture et la
+vidéo fournies et la fiche publique de « Mark - Auto Screenshot
+deleter » : aucun code, asset ni texte repris, aucun contournement
+de leur Premium, tout débloqué sans abonnement ni publicité.
+
+Couvert : fenêtre après capture (aperçu, 3 délais personnalisables
+tous débloqués, Conserver, Partager et supprimer délai réglable,
+modifier via l'éditeur Pixelle, rappel au délai par défaut,
+Capturer plus, fermeture sans choix réglable), accueil (durées
+modifiables, N en attente, statistiques supprimées/Mo libérés/Mo en
+corbeille, accès Programmées/Collections/Plus de fonctionnalités),
+Programmées (miniature, compte à rebours, annuler/conserver,
+supprimer maintenant, états déjà supprimée / dossier à choisir /
+accord requis), grille captures par jour (compteur, filtres
+toutes/programmées/conservées, sélection appui long avec programmer/
+collection/supprimer, tri en glissant supprimer/programmer/
+conserver avec progression et annulation), collections illimitées,
+recherche nom/date/collection + texte OCR, réglages (service,
+fenêtre retardée 4 s, corbeille, rappel mensuel, silencieux, délai
+partage).
+
+OCR : ML Kit Text Recognition Latin **non embarqué**
+(`play-services-mlkit-text-recognition` 18.0.2 +
+`-common` 18.0.0, épinglés SHA-256, conditions ML Kit) : modèle
+téléchargé une fois par Google Play services (~260 Ko d'APK par
+architecture contre ~4 Mo embarqué), reconnaissance sur l'appareil,
+index local borné effaçable, rien n'est envoyé. Étiquettes auto
+(Vehicle/Sport/Chats de la référence) : absentes, aucun modèle
+local fiable sans bibliothèque d'étiquetage supplémentaire.
+Widgets d'écran d'accueil : absents.
+
+Mécanique : service de premier plan opt-in (notification
+permanente, type specialUse) + ContentObserver MediaStore +
+détection CleanLogic, repère persistant anti-anciennes captures.
+Fenêtre flottante si SYSTEM_ALERT_WINDOW accordée, sinon
+notification avec délais. Programmations persistantes (encodage
+testé, lignes corrompues ignorées), AlarmManager exact si autorisé
+sinon approché, reprise BOOT_COMPLETED/MY_PACKAGE_REPLACED.
+Suppression : dossier Screenshots accordé une fois (SAF, arbre
+persisté, document retrouvé par nom) = définitive sans dialogue ;
+sinon corbeille MediaStore avec accord utilisateur groupé, état
+« action requise » + notification. Android interdit la suppression
+silencieuse d'un média d'une autre application : limite dite dans
+l'interface. Jamais de suppression sans délai choisi ou silencieux
+explicite ; annulation jusqu'à l'échéance ; corbeille récupérable
+30 jours ; statistiques cohérentes (définitif = libéré, corbeille =
+en corbeille).
+
+Permissions nouvelles (demandées à l'activation, refus = dégradé
+honnête) : SYSTEM_ALERT_WINDOW, POST_NOTIFICATIONS,
+FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE,
+RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM. Non prouvable hors
+appareil : fenêtre flottante sur le Pixel, détection en arrière-plan
+prolongé (batterie), suppression SAF sur le vrai dossier, qualité
+OCR et téléchargement du modèle.
