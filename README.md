@@ -4,12 +4,54 @@
 
 Galerie photo et vidéo pour Android, **sans publicité, sans compte et
 sans fonction bloquée** : tout est inclus. La galerie fonctionne hors
-ligne ; Internet sert uniquement à la mise à jour directe depuis GitHub
-(voir plus bas), aucune photo n'est jamais envoyée.
+ligne ; Internet sert à la mise à jour directe depuis GitHub et, pour
+le sticker, au téléchargement unique du modèle de détourage ML Kit par
+Google Play services (voir plus bas). Aucune photo n'est jamais envoyée.
 
-Application écrite de zéro en Java, uniquement avec le framework Android
-(aucune dépendance externe). Interface en français.
+Application écrite de zéro en Java avec le framework Android, plus
+ML Kit Subject Segmentation pour le détourage du sticker (dépendances
+épinglées et vérifiées, voir `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
+
+## Version 0.6.0 — sticker en appui long
+
+Sur une photo ouverte dans la visionneuse, **appui long** (photo non
+zoomée) : le sujet est détouré sur l'appareil avec ML Kit Subject
+Segmentation, se soulève sur la photo assombrie/floutée avec un
+contour blanc façon sticker et une ombre douce. Boutons
+**Enregistrer** (PNG à fond transparent dans l'album « Stickers »,
+`Pictures/Stickers`, visible ensuite dans la galerie), **Partager**
+(PNG temporaire servi par un provider maison non exporté) et
+**Fermer**. S'il y a plusieurs sujets, un sélecteur en miniatures
+permet de choisir (le plus grand d'abord, 8 maximum). Image bornée
+à 2048 px de grand côté pour ne pas saturer la mémoire.
+
+Première utilisation : le modèle de détourage est téléchargé une
+seule fois par Google Play services (état d'attente dans un encadré
+aux couleurs de l'appli, progression si fournie, échec hors ligne =
+message honnête et bouton Réessayer) ; ensuite le détourage tourne
+hors ligne et la photo n'est jamais envoyée. Aucun sujet détecté ou
+photo inadaptée : encadré honnête, retour propre à la photo. Coffre :
+sticker refusé (un sticker enregistré/partagé sortirait du coffre en
+clair), comme le partage et Lens. Vidéos : pas de sticker, appui
+long sans effet. Gestes existants inchangés (tap, double tap zoom,
+pager suivi au doigt, glisser bas) : l'appui long ne se déclenche
+que photo non zoomée et sans geste en cours.
+
+Technique : première dépendance externe de l'appli. Les AAR/JAR ML
+Kit, Play services, Firebase/DataTransport et AndroidX nécessaires
+(31 artefacts, ~3,6 Mo) sont épinglés avec SHA-256 dans
+`libs/deps.txt`, récupérés par `tools/fetch-deps.sh` dans
+`libs/cache/` (non versionné) et fusionnés par `build.sh` sans
+Gradle (ressources aapt2, classes javac/d8, manifeste fusionné à la
+main). Ensemble élagué de ce qu'aucune classe ne référence
+(AppCompat et son sous-arbre notamment) ; détail et licences dans
+`libs/README.md` et `LICENSE-APACHE-2.0.txt`. L'APK passe d'environ
+0,5 Mo à environ 1,7 Mo (pas de R8/shrink dans la chaîne manuelle).
+Limite honnête : ML Kit journalise des métriques d'usage via
+DataTransport (envoyées à Google par la bibliothèque, jamais les
+photos) ; qualité du détourage et téléchargement du modèle non
+testés sur l'appareil côté développement.
 
 ## Version 0.5.3 — Pixelle : nouveau nom, nouveau logo
 
@@ -516,11 +558,13 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Pixelle-0_5_3.apk
+# -> build/Pixelle-0_6_0.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`
-(sans Gradle). La clé de signature stable vit **hors du dépôt**
+(sans Gradle) ; il récupère d'abord les dépendances ML Kit épinglées
+(`tools/fetch-deps.sh`, SHA-256 vérifiés, cache `libs/cache/` ensuite
+utilisable hors ligne). La clé de signature stable vit **hors du dépôt**
 (`SUPER_GALLERY_KEYSTORE`, sinon `~/workspace/toolchains/super-gallery.keystore`
 s'il existe) pour que chaque version s'installe par-dessus la précédente ;
 à défaut, une clé de développement est générée dans `build/`.

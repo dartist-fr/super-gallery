@@ -36,8 +36,30 @@ muette en boucle dans la carte, tap pause/lecture, posters
 corrigés vérification/groupes/coffre), **0.5.3** renommage en **Pixelle** et nouveau logo
 moulinet 4 pétales dégradés sur fond blanc (adaptatif zone
 sûre, legacy, monochrome, logo dans les Réglages ; package
-et données inchangés). Tout est
+et données inchangés), **0.6.0** sticker en appui long
+(détourage ML Kit sur l'appareil, contour blanc, choix du
+sujet, PNG transparent album Stickers, partage ; modèle
+téléchargé une fois par Play services). Tout est
 débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.6.0
+
+- Appui long photo non zoomée dans la visionneuse → écran
+  sticker : détourage ML Kit Subject Segmentation sur
+  l'appareil, sujet soulevé contour blanc + ombre sur fond
+  flouté/assombri, sélecteur si plusieurs sujets (8 max),
+  Enregistrer PNG transparent `Pictures/Stickers`, Partager
+  via provider maison, Fermer. Coffre refusé proprement,
+  vidéos sans effet, gestes existants préservés.
+- Modèle : disponibilité vérifiée et téléchargement explicite
+  via ModuleInstallClient, encadré d'attente/progression,
+  échec = message honnête + Réessayer ; aucun sujet = encadré.
+- Première dépendance externe : 31 AAR/JAR épinglés SHA-256
+  (`libs/deps.txt`, `tools/fetch-deps.sh`, cache non versionné),
+  fusion manuelle aapt2/javac/d8 sans Gradle, ensemble élagué
+  (pas d'AppCompat), licences documentées. APK ~1,7 Mo.
+  Tests JVM 405. Non testé sur l'appareil côté développement :
+  téléchargement modèle, qualité détourage, gestes.
 
 ## Fait en 0.5.3
 

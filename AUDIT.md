@@ -1,4 +1,4 @@
-# Audit complet Pixelle (anciennement Super Gallery) — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3
+# Audit complet Pixelle (anciennement Super Gallery) — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3, sticker appui long 0.6.0
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -361,3 +361,56 @@ legacy mdpi-xxxhdpi, monochrome thématique, logo dans la
 carte Nouveautés des Réglages. Ancien « Moulinet violet »
 retiré. Non testé sur l'appareil côté développement : rendu
 sur le lanceur du Pixel à confirmer.
+
+## 0.6.0 — sticker en appui long (ML Kit)
+
+Demande : comme d'autres galeries, appui long sur une image =
+sujet isolé en sticker. Réalisé avec ML Kit Subject Segmentation
+16.0.0-beta1 (variante unbundled : modèle téléchargé une fois par
+Google Play services via ModuleInstallClient, avec vérification de
+disponibilité, écouteur de progression, échec honnête réessayable ;
+méta-donnée `subject_segment` pour le pré-téléchargement Play).
+Options : masque de confiance premier plan + multi-sujets (masque
+par sujet) ; sujet replacé plein cadre, alpha adouci (seuil doux
+0,35–0,65), contour blanc par dilatation du masque (transformée de
+distance en chanfrein, fondu du bord), recadrage aux bornes,
+image bornée 2048 px. Sujets triés par surface décroissante,
+8 maximum, sélecteur miniatures ; repli masque premier plan si la
+liste multi-sujets est vide ; sujet refusé si fraction < 0,2 % ou
+> 98,5 % de l'image (« aucun sujet détecté » honnête).
+Enregistrement PNG transparent dans `Pictures/Stickers`
+(MediaStore, IS_PENDING), partage PNG temporaire cache/stickers
+via StickerProvider non exporté (seuls les .png de ce dossier).
+Coffre : refusé avec encadré (le sticker sortirait en clair),
+cohérent partage/Lens/rotation. Vidéos : aucun effet. Appui long
+uniquement photo courante non zoomée, sans pager/glisser-bas en
+cours, retour haptique système, doigt restant neutralisé après
+déclenchement.
+
+### Intégration build (première dépendance externe)
+
+Chaîne manuelle aapt2/javac/d8 conservée, sans Gradle : 31
+artefacts épinglés SHA-256 dans `libs/deps.txt` (ML Kit, Play
+services base/basement/tasks, Firebase, DataTransport, AndroidX
+core/fragment/lifecycle/loader/viewpager/versionedparcelable/
+exifinterface/annotation/collection, javax.inject ; ~3,6 Mo),
+récupérés par `tools/fetch-deps.sh` dans `libs/cache/` non
+versionné (vérification à chaque build, hors ligne ensuite),
+ressources des AAR compilées et liées par aapt2 avec
+`--extra-packages` pour les classes R des bibliothèques, classes
+dans javac/d8 (multidex natif minSdk 26), manifeste fusionné à la
+main (MlKitInitProvider, découverte de composants avec les trois
+registrars, GoogleApiActivity, version Play services, services
+DataTransport, appComponentFactory AndroidX Core). Élagage
+prouvé par inspection des classes : AppCompat (déclaré par
+mlkit:common, référencé par aucune classe retenue) et son
+sous-arbre, legacy UI de fragment, Kotlin/coroutines exclus.
+Licences : conditions ML Kit, Apache 2.0 pour le reste
+(`libs/README.md`, `LICENSE-APACHE-2.0.txt`). Aucune permission
+nouvelle (INTERNET/ACCESS_NETWORK_STATE déjà là). APK ~1,7 Mo
+contre ~0,5 Mo en 0.5.3 (pas de R8/shrink). Limites honnêtes :
+DataTransport journalise des métriques d'usage ML Kit envoyées à
+Google (jamais les photos) ; modèle beta ; téléchargement du
+modèle, qualité du détourage, gestes et rendu non testés sur
+l'appareil côté développement. Tests JVM 405 (logique sticker :
+alpha, dilatation, bornes, fraction, dimensions, nommage, choix).

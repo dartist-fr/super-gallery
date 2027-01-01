@@ -16,3 +16,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Dépendances ML Kit téléchargées (voir libs/README.md)
+libs/cache/
