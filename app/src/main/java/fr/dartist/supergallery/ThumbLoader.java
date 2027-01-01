@@ -204,7 +204,8 @@ public final class ThumbLoader {
     public void load(String uriString, ImageView imageView, int sizePx) {
         // Les fichiers du coffre (file:// privé) ne vont jamais sur disque.
         loadInternal(uriString, imageView, sizePx,
-                uriString == null || !uriString.startsWith("file:"));
+                uriString == null || (!uriString.startsWith("file:")
+                    && !MediaStreams.isVaultUri(uriString)));
     }
 
     private void loadInternal(String uriString, ImageView imageView,
@@ -261,6 +262,9 @@ public final class ThumbLoader {
     }
 
     private Bitmap decodeThumbnail(Uri uri, int sizePx) {
+        if (MediaStreams.isVaultUri(uri.toString())) {
+            return decodeSampled(appContext, uri.toString(), sizePx, sizePx, false);
+        }
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 Bitmap thumb = appContext.getContentResolver()
@@ -510,7 +514,8 @@ public final class ThumbLoader {
             int posterW = fullQuality ? targetW : Math.max(1, targetW / 2);
             int posterH = fullQuality ? targetH : Math.max(1, targetH / 2);
             try {
-                if (Build.VERSION.SDK_INT >= 29) {
+                if (Build.VERSION.SDK_INT >= 29
+                        && !MediaStreams.isVaultUri(item.uri)) {
                     Bitmap poster = appContext.getContentResolver().loadThumbnail(
                             uri, new Size(posterW, posterH), null);
                     return capBitmap(poster, PerfLogic.MAX_BITMAP_DIMENSION,
@@ -606,8 +611,7 @@ public final class ThumbLoader {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
-            try (InputStream in = context.getContentResolver()
-                    .openInputStream(Uri.parse(uriString))) {
+            try (InputStream in = MediaStreams.open(context, uriString)) {
                 if (in == null) return null;
                 BitmapFactory.decodeStream(in, null, bounds);
             }
@@ -626,8 +630,7 @@ public final class ThumbLoader {
                     BitmapFactory.Options opts = new BitmapFactory.Options();
                     opts.inSampleSize = sample;
                     Bitmap bitmap;
-                    try (InputStream in = context.getContentResolver()
-                            .openInputStream(Uri.parse(uriString))) {
+                    try (InputStream in = MediaStreams.open(context, uriString)) {
                         if (in == null) return null;
                         bitmap = BitmapFactory.decodeStream(in, null, opts);
                     }
@@ -655,7 +658,8 @@ public final class ThumbLoader {
                                             int targetW, int targetH,
                                             long maxBytes) {
         try {
-            if (Build.VERSION.SDK_INT < 29) return null;
+            if (Build.VERSION.SDK_INT < 29
+                    || MediaStreams.isVaultUri(uriString)) return null;
             Bitmap thumb = context.getContentResolver().loadThumbnail(
                     Uri.parse(uriString),
                     new Size(Math.max(1, targetW), Math.max(1, targetH)), null);
@@ -669,8 +673,7 @@ public final class ThumbLoader {
     /** Applique la rotation/retournement EXIF au bitmap décodé. */
     public static Bitmap applyExifOrientation(Context context, String uriString,
                                               Bitmap bitmap) {
-        try (InputStream in = context.getContentResolver()
-                .openInputStream(Uri.parse(uriString))) {
+        try (InputStream in = MediaStreams.open(context, uriString)) {
             if (in == null) return bitmap;
             ExifInterface exif = new ExifInterface(in);
             int orientation = exif.getAttributeInt(

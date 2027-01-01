@@ -157,7 +157,7 @@ public final class NiceDialog extends Dialog {
         TextView title = new TextView(getContext());
         title.setText(builder.title == null ? "" : builder.title);
         title.setTextSize(19);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Fonts.bold(getContext()));
         title.setTextColor(theme.text);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -272,7 +272,7 @@ public final class NiceDialog extends Dialog {
             label.setText(builder.items[i]);
             label.setTextSize(16);
             label.setTextColor(theme.text);
-            if (selected) label.setTypeface(Typeface.DEFAULT_BOLD);
+            if (selected) label.setTypeface(Fonts.bold(getContext()));
             row.addView(label, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (builder.singleChoice) {
@@ -335,7 +335,7 @@ public final class NiceDialog extends Dialog {
         button.setTextSize(15);
         button.setGravity(Gravity.CENTER);
         button.setTextColor(foreground);
-        if (bold) button.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) button.setTypeface(Fonts.bold(getContext()));
         button.setBackground(rounded(background, 999, 0));
         button.setPadding(dp(16), 0, dp(16), 0);
         button.setSingleLine(true);

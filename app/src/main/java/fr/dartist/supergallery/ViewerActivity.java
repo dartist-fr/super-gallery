@@ -122,6 +122,8 @@ public class ViewerActivity extends Activity {
     private ValueAnimator dismissAnimator;
     private boolean wasVideoPlayingBeforeDismiss = false;
     private boolean dismissFinishing = false;
+    private boolean transitionClosing = false;
+    private boolean transitionAllowFinish = false;
     private long videoDownAt;
     private VelocityTracker videoVelocityTracker;
 
@@ -211,6 +213,7 @@ public class ViewerActivity extends Activity {
         buildUi();
         buildFilmstrip();
         showCurrent();
+        playOpenTransition();
     }
 
     private void applyBrightness() {
@@ -1898,8 +1901,7 @@ public class ViewerActivity extends Activity {
     /** {appareil, ouverture, vitesse, ISO} — null si absent, jamais inventé. */
     private String[] readExif(MediaItem item) {
         if (item.isVideo) return null;
-        try (InputStream in = getContentResolver()
-                .openInputStream(Uri.parse(item.uri))) {
+        try (InputStream in = MediaStreams.open(this, item.uri)) {
             if (in == null) return null;
             ExifInterface exif = new ExifInterface(in);
             String make = exif.getAttribute(ExifInterface.TAG_MAKE);
@@ -2322,8 +2324,104 @@ public class ViewerActivity extends Activity {
         super.onDestroy();
     }
 
+    /** La photo grandit depuis sa cellule de galerie (0.5.0). */
+    private void playOpenTransition() {
+        MediaItem item = current();
+        float[] rect = MediaHolder.sourceRect;
+        if (item == null || rect == null || !animationsEnabled()
+                || !item.uri.equals(MediaHolder.sourceUri)) return;
+        root.post(() -> {
+            if (isFinishing() || root.getWidth() <= 0) return;
+            float[] from = localRect(rect);
+            if (!TransitionLogic.isUsableRect(from, root.getWidth(),
+                    root.getHeight())) return;
+            float[] to = TransitionLogic.fitRect(item.width, item.height,
+                    root.getWidth(), root.getHeight());
+            if (to == null) return;
+            ImageView overlay = transitionOverlay(item, from);
+            root.addView(overlay);
+            animateTransition(overlay, from, to, 300, () -> {
+                root.removeView(overlay);
+            });
+        });
+    }
+
+    private float[] localRect(float[] screenRect) {
+        int[] location = new int[2];
+        root.getLocationOnScreen(location);
+        return new float[]{screenRect[0] - location[0],
+                screenRect[1] - location[1], screenRect[2], screenRect[3]};
+    }
+
+    private ImageView transitionOverlay(MediaItem item, float[] rect) {
+        ImageView overlay = new ImageView(this);
+        overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        overlay.setBackgroundColor(Color.BLACK);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                Math.round(rect[2]), Math.round(rect[3]));
+        overlay.setLayoutParams(params);
+        overlay.setTranslationX(rect[0]);
+        overlay.setTranslationY(rect[1]);
+        ThumbLoader.get(this).load(item.uri, overlay, 720);
+        return overlay;
+    }
+
+    private void animateTransition(ImageView overlay, float[] from, float[] to,
+                                   long duration, Runnable end) {
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(duration);
+        animator.addUpdateListener(animation -> {
+            float t = TransitionLogic.easeOut(
+                    (Float) animation.getAnimatedValue());
+            float[] rect = TransitionLogic.lerpRect(from, to, t);
+            if (rect == null) return;
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) overlay.getLayoutParams();
+            params.width = Math.round(rect[2]);
+            params.height = Math.round(rect[3]);
+            overlay.setLayoutParams(params);
+            overlay.setTranslationX(rect[0]);
+            overlay.setTranslationY(rect[1]);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                end.run();
+            }
+        });
+        animator.start();
+    }
+
+    /** Retour : la photo retourne dans sa cellule si c'est la même. */
+    private boolean playCloseTransition() {
+        MediaItem item = current();
+        float[] rect = MediaHolder.sourceRect;
+        if (item == null || rect == null || !animationsEnabled()
+                || dismissFinishing || transitionClosing
+                || !item.uri.equals(MediaHolder.sourceUri)
+                || root == null || root.getWidth() <= 0) return false;
+        float[] to = localRect(rect);
+        if (!TransitionLogic.isUsableRect(to, root.getWidth(),
+                root.getHeight())) return false;
+        float[] from = TransitionLogic.fitRect(item.width, item.height,
+                root.getWidth(), root.getHeight());
+        if (from == null) return false;
+        transitionClosing = true;
+        saveVideoPosition();
+        safePause();
+        ImageView overlay = transitionOverlay(item, from);
+        root.addView(overlay);
+        animateTransition(overlay, from, to, 260, () -> {
+            transitionAllowFinish = true;
+            dismissFinishing = true;
+            finish();
+        });
+        return true;
+    }
+
     @Override
     public void finish() {
+        if (!transitionAllowFinish && playCloseTransition()) return;
         super.finish();
         if (dismissFinishing) {
             // Le geste a déjà animé la sortie : pas de fondu système

@@ -54,8 +54,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * L'original n'est jamais écrasé ; en cas d'échec ou d'annulation,
  * l'entrée MediaStore partielle est supprimée.
  *
- * Recadrage vidéo : volontairement absent (pas de simulation), annoncé
- * dans l'écran comme prochaine vague.
+ * Recadrage vidéo (0.5.0) : réencodage H.264 réel via
+ * VideoTranscoder quand un format est choisi ; sans recadrage, le
+ * chemin copie sans réencodage ci-dessus reste utilisé.
  */
 public class VideoEditorActivity extends Activity {
 
@@ -75,6 +76,9 @@ public class VideoEditorActivity extends Activity {
     private volatile boolean metadataReady = false;
     private final AtomicBoolean extracting = new AtomicBoolean(false);
     private int addedRotation;
+    private int cropIndex = 0;
+    private LinearLayout cropRow;
+    private String progressVerb = "copie sans réencodage";
     private double speed = 1.0d;
     private boolean mute;
 
@@ -251,7 +255,7 @@ public class VideoEditorActivity extends Activity {
 
     private boolean isDirty() {
         return startMs > 0 || (durationMs > 0 && endMs < durationMs)
-                || addedRotation != 0 || mute
+                || addedRotation != 0 || mute || cropIndex != 0
                 || Math.abs(speed - 1.0d) > 0.0001d;
     }
 
@@ -338,6 +342,7 @@ public class VideoEditorActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, panelHeight));
 
         buildTrimSection(panel);
+        buildCropSection(panel);
         buildRotationSection(panel);
         buildSpeedSection(panel);
         buildSoundSection(panel);
@@ -427,6 +432,17 @@ public class VideoEditorActivity extends Activity {
         return seek;
     }
 
+    private void buildCropSection(LinearLayout panel) {
+        panel.addView(withTopMargin(sectionLabel("Recadrer"), 16));
+        cropRow = row();
+        panel.addView(cropRow);
+        panel.addView(note("Recadrage centré au format choisi, par réencodage "
+                + "H.264 (grand côté 1920 px max) : plus lent que la copie "
+                + "simple, coupe à l'image près, rotation intégrée à "
+                + "l'image. Les vidéos HDR peuvent perdre en éclat. "
+                + "« Original » = copie sans réencodage, comme avant."));
+    }
+
     private void buildRotationSection(LinearLayout panel) {
         panel.addView(withTopMargin(sectionLabel("Pivoter"), 16));
         rotationRow = row();
@@ -476,8 +492,8 @@ public class VideoEditorActivity extends Activity {
                         + "l'image-clé précédente (souvent moins d'une seconde, "
                         + "parfois plus)."), 16));
         panel.addView(note(
-                "Recadrage vidéo : pas encore disponible, prévu dans une "
-                        + "prochaine vague — rien n'est simulé ici."));
+                "Avec un recadrage, la copie est réencodée : qualité très "
+                        + "proche de l'originale, fichier parfois plus léger."));
         panel.addView(note(
                 "L'original n'est jamais modifié : l'enregistrement crée "
                         + "une copie dans le même album."));
@@ -523,6 +539,22 @@ public class VideoEditorActivity extends Activity {
     }
 
     private void refreshChips() {
+        if (cropRow != null) {
+            cropRow.removeAllViews();
+            for (int i = 0; i < VideoCropLogic.LABELS.length; i++) {
+                final int index = i;
+                TextView chip = chip(VideoCropLogic.LABELS[i], i == cropIndex,
+                        v -> {
+                            cropIndex = index;
+                            refreshAll();
+                        });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (i > 0) params.setMargins(dp(8), 0, 0, 0);
+                cropRow.addView(chip, params);
+            }
+        }
         rotationRow.removeAllViews();
         for (int rotation : VideoEditLogic.ROTATIONS) {
             final int value = rotation;
@@ -945,6 +977,11 @@ public class VideoEditorActivity extends Activity {
                 .append(VideoEditLogic.formatTime(
                         VideoEditLogic.outputDurationMs(startMs, endMs, speed)))
                 .append("\n");
+        summary.append("• Recadrage : ")
+                .append(cropIndex == 0 ? "original (sans réencodage)"
+                        : VideoCropLogic.LABELS[cropIndex]
+                        + " centré, réencodé H.264")
+                .append("\n");
         summary.append("• Rotation ajoutée : ").append(addedRotation)
                 .append("° (orientation de la copie)\n");
         summary.append("• Son : ").append(keepAudio
@@ -976,11 +1013,19 @@ public class VideoEditorActivity extends Activity {
         final boolean keepAudio = VideoEditLogic.audioKept(mute, speed);
         final int orientation = VideoEditLogic.combineRotation(
                 sourceRotation, addedRotation);
+        final int saveCropIndex = cropIndex;
+        progressVerb = saveCropIndex == 0
+                ? "copie sans réencodage" : "recadrage et réencodage";
         new Thread(() -> {
             String error = null;
             boolean cancelled = false;
             try {
-                saveCopy(saveStart, saveEnd, saveSpeed, keepAudio, orientation);
+                if (saveCropIndex == 0) {
+                    saveCopy(saveStart, saveEnd, saveSpeed, keepAudio, orientation);
+                } else {
+                    saveCropped(saveStart, saveEnd, saveSpeed, keepAudio,
+                            orientation, VideoCropLogic.RATIOS[saveCropIndex]);
+                }
             } catch (CancelledException e) {
                 cancelled = true;
             } catch (SaveException e) {
@@ -1066,7 +1111,7 @@ public class VideoEditorActivity extends Activity {
                 if (progressBar != null) progressBar.setProgress(percent);
                 if (progressLabel != null) {
                     progressLabel.setText(String.format(Locale.FRENCH,
-                            "%d %% — copie sans réencodage…", percent));
+                            "%d %% — " + progressVerb + "…", percent));
                 }
             } catch (Exception ignored) {
             }
@@ -1352,6 +1397,66 @@ public class VideoEditorActivity extends Activity {
         return videoSamples;
     }
 
+    /** Recadrage par réencodage vers la même entrée en attente. */
+    private void saveCropped(long saveStartMs, long saveEndMs, double saveSpeed,
+                             boolean keepAudio, int orientation, float ratio)
+            throws CancelledException, SaveException {
+        Uri newUri = insertPendingVideo();
+        if (newUri == null) {
+            throw new SaveException(
+                    "Android a refusé la création de la copie dans l'album.");
+        }
+        boolean published = false;
+        ParcelFileDescriptor fd = null;
+        try {
+            try {
+                fd = getContentResolver().openFileDescriptor(newUri, "rw");
+            } catch (java.io.FileNotFoundException | RuntimeException e) {
+                fd = null;
+            }
+            if (fd == null) {
+                throw new SaveException("Android a refusé l'écriture de la copie.");
+            }
+            VideoTranscoder.Result result;
+            try {
+                result = VideoTranscoder.transcode(this, Uri.parse(item.uri),
+                        fd.getFileDescriptor(), saveStartMs, saveEndMs,
+                        saveSpeed, keepAudio, orientation, ratio,
+                        cancelRequested, this::reportProgress);
+            } catch (VideoTranscoder.CancelledException e) {
+                throw new CancelledException();
+            } catch (Exception e) {
+                throw new SaveException("Recadrage impossible : "
+                        + (e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage()));
+            }
+            closeQuietly(fd);
+            fd = null;
+            if (!verifyVideo(newUri)) {
+                throw new SaveException("La copie recadrée est illisible : "
+                        + "elle a été supprimée.");
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                int updated;
+                try {
+                    updated = getContentResolver().update(newUri, done, null, null);
+                } catch (RuntimeException e) {
+                    updated = 0;
+                }
+                if (updated <= 0) {
+                    throw new SaveException(
+                            "Publication de la copie refusée par Android.");
+                }
+            }
+            published = true;
+        } finally {
+            closeQuietly(fd);
+            if (!published) deleteQuietly(newUri);
+        }
+    }
+
     /** Nouvelle entrée vidéo en attente, dans le même album que l'original. */
     private Uri insertPendingVideo() {
         try {
@@ -1477,7 +1582,7 @@ public class VideoEditorActivity extends Activity {
         view.setText(value);
         view.setTextSize(sizeSp);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) view.setTypeface(Fonts.bold(this));
         return view;
     }
 

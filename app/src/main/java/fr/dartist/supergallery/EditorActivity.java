@@ -106,7 +106,8 @@ public class EditorActivity extends Activity {
         float[][] grading = new float[3][2];
         int preset = -1;
         float presetIntensity = 1f;
-        int maskType = 0; // 0 aucun, 1 radial, 2 linéaire
+        int maskType = 0; // 0 aucun, 1 radial, 2 linéaire, 3 pinceau
+        List<BrushMaskLogic.Stroke> brushStrokes = new ArrayList<>();
         float maskExposure = 0f;
         float maskSize = 0.45f;
         float maskFeather = 0.35f;
@@ -136,6 +137,7 @@ public class EditorActivity extends Activity {
             s.maskSize = maskSize;
             s.maskFeather = maskFeather;
             s.maskAngle = maskAngle;
+            s.brushStrokes = BrushMaskLogic.copyStrokes(brushStrokes);
             s.cropRatioIndex = cropRatioIndex;
             s.filter = filter;
             s.filterIntensity = filterIntensity;
@@ -161,6 +163,11 @@ public class EditorActivity extends Activity {
     private final java.util.Set<String> expandedSections =
             new java.util.HashSet<>(java.util.Collections.singleton("Lumière"));
     private int mixerBand = 0;
+    private float brushRadius = BrushMaskLogic.DEFAULT_RADIUS;
+    private float brushFeather = BrushMaskLogic.DEFAULT_FEATHER;
+    private boolean brushErase = false;
+    private List<BrushMaskLogic.Stamp> currentBrushStamps = null;
+    private float[] lastBrushPoint = null;
     private int gradingZone = 0;
     private boolean dirty = false;
 
@@ -652,6 +659,7 @@ public class EditorActivity extends Activity {
             state.maskSize = 0.45f;
             state.maskFeather = 0.35f;
             state.maskAngle = 0f;
+            state.brushStrokes = new ArrayList<>();
             buildPanel();
             afterChange();
         });
@@ -741,7 +749,7 @@ public class EditorActivity extends Activity {
         LinearLayout mask = addSection(list, "Masque local");
         if (mask != null) {
             addChips(mask, "editor-chips-mask",
-                    new String[]{"Aucun", "Radial", "Linéaire"},
+                    new String[]{"Aucun", "Radial", "Linéaire", "Pinceau"},
                     state.maskType, index -> {
                         pushUndo();
                         state.maskType = index;
@@ -751,13 +759,44 @@ public class EditorActivity extends Activity {
             if (state.maskType != 0) {
                 addSlider(mask, "Exposition locale", state.maskExposure,
                         -1f, 1f, v -> state.maskExposure = v);
-                addSlider(mask, state.maskType == 1 ? "Taille" : "Position",
-                        state.maskSize, 0.05f, 0.95f, v -> state.maskSize = v);
-                addSlider(mask, "Plume", state.maskFeather, 0f, 1f,
-                        v -> state.maskFeather = v);
-                if (state.maskType == 2) {
-                    addSlider(mask, "Angle", state.maskAngle / 180f, 0f, 1f,
-                            v -> state.maskAngle = v * 180f);
+                if (state.maskType == 3) {
+                    TextView hint = text("Peignez la zone au doigt sur la photo : "
+                            + "l'exposition locale ne s'applique que là.",
+                            12, 0xFF9A9AA6, false);
+                    mask.addView(hint);
+                    addChips(mask, "editor-chips-brush-mode",
+                            new String[]{"Peindre", "Effacer"},
+                            brushErase ? 1 : 0, index -> {
+                                brushErase = index == 1;
+                                buildPanel();
+                            });
+                    addSlider(mask, "Taille du pinceau", brushRadius,
+                            BrushMaskLogic.MIN_RADIUS, BrushMaskLogic.MAX_RADIUS,
+                            v -> brushRadius = v);
+                    addSlider(mask, "Plume du pinceau", brushFeather, 0f, 1f,
+                            v -> brushFeather = v);
+                    addChips(mask, "editor-chips-brush-actions",
+                            new String[]{"Annuler le trait", "Tout effacer"}, -1,
+                            index -> {
+                                pushUndo();
+                                if (index == 0) {
+                                    state.brushStrokes =
+                                            BrushMaskLogic.withoutLastStroke(
+                                                    state.brushStrokes);
+                                } else {
+                                    state.brushStrokes = new ArrayList<>();
+                                }
+                                afterChange();
+                            });
+                } else {
+                    addSlider(mask, state.maskType == 1 ? "Taille" : "Position",
+                            state.maskSize, 0.05f, 0.95f, v -> state.maskSize = v);
+                    addSlider(mask, "Plume", state.maskFeather, 0f, 1f,
+                            v -> state.maskFeather = v);
+                    if (state.maskType == 2) {
+                        addSlider(mask, "Angle", state.maskAngle / 180f, 0f, 1f,
+                                v -> state.maskAngle = v * 180f);
+                    }
                 }
             }
         }
@@ -1286,7 +1325,9 @@ public class EditorActivity extends Activity {
             if (zone[1] > 0.001f) gradingActive = true;
         }
         boolean maskActive = state.maskType != 0
-                && Math.abs(state.maskExposure) > 0.001f;
+                && Math.abs(state.maskExposure) > 0.001f
+                && (state.maskType != 3
+                || !BrushMaskLogic.isEmpty(state.brushStrokes));
         if (!curveActive && !mixerActive && !gradingActive && !maskActive) {
             return source;
         }
@@ -1294,6 +1335,15 @@ public class EditorActivity extends Activity {
         int[] pixels = new int[w * h];
         source.getPixels(pixels, 0, w, 0, 0, w, h);
         int[] lut = curveActive ? curveLut() : null;
+        float[] brushGrid = null;
+        int brushGridW = 0, brushGridH = 0;
+        if (maskActive && state.maskType == 3) {
+            int[] gridSize = BrushMaskLogic.gridSizeFor(w, h);
+            brushGridW = gridSize[0];
+            brushGridH = gridSize[1];
+            brushGrid = BrushMaskLogic.sampledWeights(brushGridW, brushGridH,
+                    state.brushStrokes, w, h);
+        }
         for (int y = 0; y < h; y++) {
             float ny = h <= 1 ? 0.5f : y / (float) (h - 1);
             for (int x = 0; x < w; x++) {
@@ -1313,7 +1363,10 @@ public class EditorActivity extends Activity {
                 }
                 if (maskActive) {
                     float nx = w <= 1 ? 0.5f : x / (float) (w - 1);
-                    float weight = state.maskType == 1
+                    float weight = state.maskType == 3
+                            ? BrushMaskLogic.sampleWeight(brushGrid, brushGridW,
+                                    brushGridH, nx, ny)
+                            : state.maskType == 1
                             ? LightCraftLogic.radialMaskWeight(nx, ny, 0.5f, 0.5f,
                                     state.maskSize, state.maskFeather)
                             : LightCraftLogic.linearMaskWeight(nx, ny,
@@ -1508,7 +1561,7 @@ public class EditorActivity extends Activity {
                 Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 textPaint.setColor(a.color);
                 textPaint.setTextSize(Math.max(18f, a.width * w * 7f));
-                textPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                textPaint.setTypeface(Fonts.bold(this));
                 if (a.tool == TOOL_TEXT) {
                     textPaint.setShadowLayer(4f, 0, 2f, 0xAA000000);
                 }
@@ -1766,6 +1819,9 @@ public class EditorActivity extends Activity {
             canvas.drawBitmap(bitmap, null, imageRect,
                     new Paint(Paint.FILTER_BITMAP_FLAG));
             if (tab == TAB_CROP && !comparing) drawCropOverlay(canvas);
+            if (tab == TAB_ADJUST && state.maskType == 3 && !comparing) {
+                drawBrushVeil(canvas);
+            }
             if (tab == TAB_MARKUP && currentAnnotation != null && rendered != null) {
                 // Aperçu de l'annotation en cours, à l'échelle de l'écran.
                 canvas.save();
@@ -1774,6 +1830,36 @@ public class EditorActivity extends Activity {
                         imageRect.height() / rendered.getHeight());
                 drawAnnotation(canvas, currentAnnotation, rendered);
                 canvas.restore();
+            }
+        }
+
+        private void drawBrushVeil(Canvas canvas) {
+            List<BrushMaskLogic.Stroke> strokes =
+                    new ArrayList<>(state.brushStrokes);
+            if (currentBrushStamps != null && !currentBrushStamps.isEmpty()) {
+                strokes.add(new BrushMaskLogic.Stroke(currentBrushStamps,
+                        brushErase, 1f));
+            }
+            if (strokes.isEmpty()) return;
+            int gw = 96;
+            int gh = Math.max(1, Math.round(96f * imageRect.height()
+                    / Math.max(1f, imageRect.width())));
+            float[] grid = BrushMaskLogic.sampledWeights(gw, gh, strokes,
+                    Math.round(imageRect.width()), Math.round(imageRect.height()));
+            Paint veil = new Paint();
+            veil.setColor(0xFFFF3B5C);
+            float cellW = imageRect.width() / gw;
+            float cellH = imageRect.height() / gh;
+            for (int y = 0; y < gh; y++) {
+                for (int x = 0; x < gw; x++) {
+                    int alpha = BrushMaskLogic.overlayAlpha(grid[y * gw + x]);
+                    if (alpha <= 0) continue;
+                    veil.setAlpha(alpha);
+                    canvas.drawRect(imageRect.left + x * cellW,
+                            imageRect.top + y * cellH,
+                            imageRect.left + (x + 1) * cellW + 1,
+                            imageRect.top + (y + 1) * cellH + 1, veil);
+                }
             }
         }
 
@@ -1839,11 +1925,31 @@ public class EditorActivity extends Activity {
                         if (dragMode != 0) pushUndo();
                     } else if (tab == TAB_MARKUP) {
                         startAnnotation(x, y);
+                    } else if (tab == TAB_ADJUST && state.maskType == 3) {
+                        pushUndo();
+                        currentBrushStamps = new ArrayList<>();
+                        lastBrushPoint = toNormalized(x, y);
+                        currentBrushStamps.add(new BrushMaskLogic.Stamp(
+                                lastBrushPoint[0], lastBrushPoint[1],
+                                brushRadius, brushFeather));
+                        invalidate();
                     }
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (tab == TAB_CROP && dragMode != 0) {
                         moveCrop(x - lastX, y - lastY);
+                        invalidate();
+                    } else if (tab == TAB_ADJUST && state.maskType == 3
+                            && currentBrushStamps != null) {
+                        float[] point = toNormalized(x, y);
+                        int aspectW = rendered != null ? rendered.getWidth() : 1;
+                        int aspectH = rendered != null ? rendered.getHeight() : 1;
+                        currentBrushStamps.addAll(
+                                BrushMaskLogic.stampsAlongSegment(
+                                        lastBrushPoint[0], lastBrushPoint[1],
+                                        point[0], point[1], brushRadius,
+                                        brushFeather, aspectW, aspectH));
+                        lastBrushPoint = point;
                         invalidate();
                     } else if (tab == TAB_MARKUP && currentAnnotation != null) {
                         float[] point = toNormalized(x, y);
@@ -1863,6 +1969,21 @@ public class EditorActivity extends Activity {
                     if (tab == TAB_CROP && dragMode != 0) {
                         dragMode = 0;
                         updateDimensions();
+                        renderPreview();
+                    } else if (tab == TAB_ADJUST && state.maskType == 3
+                            && currentBrushStamps != null) {
+                        if (!currentBrushStamps.isEmpty()
+                                && state.brushStrokes.size()
+                                < BrushMaskLogic.MAX_STROKES
+                                && BrushMaskLogic.totalStamps(state.brushStrokes)
+                                + currentBrushStamps.size()
+                                <= BrushMaskLogic.MAX_STAMPS_TOTAL) {
+                            state.brushStrokes.add(new BrushMaskLogic.Stroke(
+                                    currentBrushStamps, brushErase, 1f));
+                        }
+                        currentBrushStamps = null;
+                        lastBrushPoint = null;
+                        dirty = true;
                         renderPreview();
                     } else if (tab == TAB_MARKUP && currentAnnotation != null) {
                         state.annotations.add(currentAnnotation);

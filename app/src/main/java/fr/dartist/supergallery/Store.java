@@ -458,7 +458,57 @@ public final class Store {
         }
     }
 
+    // ---- Schéma 3x3 du coffre (hash salé, jamais en clair) -------------
+    public boolean hasPattern() { return prefs.contains("pattern_hash"); }
+    public boolean setPattern(java.util.List<Integer> normalized) {
+        byte[] salt = new byte[16];
+        new java.security.SecureRandom().nextBytes(salt);
+        String hash = VaultCryptoLogic.hashPattern(normalized, salt);
+        if (hash == null) return false;
+        prefs.edit().putString("pattern_salt", toHex(salt))
+                .putString("pattern_hash", hash).commit();
+        return true;
+    }
+    public boolean checkPattern(java.util.List<Integer> normalized) {
+        return VaultCryptoLogic.verifyPattern(normalized,
+                prefs.getString("pattern_salt", ""),
+                prefs.getString("pattern_hash", ""));
+    }
+    public void clearPattern() {
+        prefs.edit().remove("pattern_salt").remove("pattern_hash").apply();
+    }
+
     // ---- Analyse locale (IA) -------------------------------------------------
+    // ---- Lieux (0.5.0, opt-in) -----------------------------------------
+    public boolean placesEnabled() {
+        return prefs.getBoolean("places_enabled", false);
+    }
+    public void setPlacesEnabled(boolean enabled) {
+        prefs.edit().putBoolean("places_enabled", enabled).apply();
+    }
+    public Map<String, String> placeNames() {
+        Map<String, String> map = new HashMap<>();
+        String raw = prefs.getString("place_names", "");
+        if (raw != null && !raw.isEmpty()) {
+            for (String line : raw.split("\n")) {
+                int tab = line.indexOf('\t');
+                if (tab > 0) map.put(line.substring(0, tab), line.substring(tab + 1));
+            }
+        }
+        return map;
+    }
+    public void setPlaceName(String key, String name) {
+        Map<String, String> map = placeNames();
+        if (name == null || name.trim().isEmpty()) map.remove(key);
+        else map.put(key, name.trim());
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.getKey()).append('\t').append(e.getValue());
+        }
+        prefs.edit().putString("place_names", sb.toString()).apply();
+    }
+
     public boolean aiEnabled() {
         return prefs.getBoolean("ai_enabled", false);
     }
