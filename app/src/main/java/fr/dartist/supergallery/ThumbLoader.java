@@ -263,19 +263,89 @@ public final class ThumbLoader {
 
     private Bitmap decodeThumbnail(Uri uri, int sizePx) {
         if (MediaStreams.isVaultUri(uri.toString())) {
-            return decodeSampled(appContext, uri.toString(), sizePx, sizePx, false);
+            Bitmap sampled = decodeSampled(appContext, uri.toString(),
+                    sizePx, sizePx, false);
+            // Vidéo du coffre : BitmapFactory ne décode pas une vidéo,
+            // le poster vient du retriever via le provider déchiffré
+            // (avant 0.5.2, cellule noire).
+            return sampled != null ? sampled
+                    : videoFrame(uri, sizePx, sizePx,
+                            PerfLogic.NEIGHBOR_MAX_BYTES);
         }
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 Bitmap thumb = appContext.getContentResolver()
                         .loadThumbnail(uri, new Size(sizePx, sizePx), null);
-                return capBitmap(thumb, Math.max(sizePx * 2, 64),
-                        PerfLogic.NEIGHBOR_MAX_BYTES);
+                if (thumb != null) {
+                    return capBitmap(thumb, Math.max(sizePx * 2, 64),
+                            PerfLogic.NEIGHBOR_MAX_BYTES);
+                }
             }
         } catch (Exception | OutOfMemoryError ignored) {
-            // Repli sur le décodage manuel échantillonné ci-dessous.
+            // Repli ci-dessous.
         }
-        return decodeSampled(appContext, uri.toString(), sizePx, sizePx, false);
+        Bitmap sampled = decodeSampled(appContext, uri.toString(),
+                sizePx, sizePx, false);
+        // Vidéo dont la miniature plateforme a échoué : poster
+        // retriever au lieu d'une cellule noire (0.5.2).
+        return sampled != null ? sampled
+                : videoFrame(uri, sizePx, sizePx,
+                        PerfLogic.NEIGHBOR_MAX_BYTES);
+    }
+
+    /**
+     * Poster vidéo par MediaMetadataRetriever, à ~1 s (jamais la
+     * première image souvent noire), borné en taille et en octets.
+     * Sert de repli quand la miniature plateforme échoue et pour
+     * les vidéos du coffre (provider déchiffré, rien en clair).
+     */
+    private Bitmap videoFrame(Uri uri, int targetW, int targetH,
+                              long maxBytes) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(appContext, uri);
+            long durationMs = 0;
+            try {
+                String raw = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (raw != null) durationMs = Long.parseLong(raw);
+            } catch (Exception ignored) {
+            }
+            long atUs = SwipeVideoLogic.posterTimeUs(durationMs);
+            Bitmap frame = null;
+            try {
+                if (Build.VERSION.SDK_INT >= 27 && targetW > 0
+                        && targetH > 0) {
+                    frame = retriever.getScaledFrameAtTime(atUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            targetW, targetH);
+                }
+            } catch (Exception | OutOfMemoryError ignored) {
+                frame = null;
+            }
+            if (frame == null) {
+                try {
+                    frame = retriever.getFrameAtTime(atUs,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } catch (Exception | OutOfMemoryError ignored) {
+                    frame = null;
+                }
+            }
+            if (frame == null && atUs > 0) {
+                try {
+                    frame = retriever.getFrameAtTime(0,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } catch (Exception | OutOfMemoryError ignored) {
+                    frame = null;
+                }
+            }
+            return capBitmap(frame, PerfLogic.MAX_BITMAP_DIMENSION,
+                    maxBytes);
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) { }
+        }
     }
 
     // ---- Cache disque des miniatures -------------------------------------
@@ -511,42 +581,31 @@ public final class ThumbLoader {
                 ? PerfLogic.SHARP_MAX_BYTES : PerfLogic.NEIGHBOR_MAX_BYTES;
         Uri uri = Uri.parse(item.uri);
         if (item.isVideo) {
+            // Poster borné (0.5.2) : demander la miniature plateforme
+            // à la pleine taille d'écran était lent et échouait sur
+            // certaines vidéos, carte noire à la clé. 1080 px de
+            // grand côté suffit pour une carte/visionneuse nette,
+            // le lecteur prend le relais dans la carte courante.
             int posterW = fullQuality ? targetW : Math.max(1, targetW / 2);
             int posterH = fullQuality ? targetH : Math.max(1, targetH / 2);
+            int longest = Math.max(posterW, posterH);
+            if (longest > 1080) {
+                posterW = Math.max(1, posterW * 1080 / longest);
+                posterH = Math.max(1, posterH * 1080 / longest);
+            }
             try {
                 if (Build.VERSION.SDK_INT >= 29
                         && !MediaStreams.isVaultUri(item.uri)) {
                     Bitmap poster = appContext.getContentResolver().loadThumbnail(
                             uri, new Size(posterW, posterH), null);
-                    return capBitmap(poster, PerfLogic.MAX_BITMAP_DIMENSION,
-                            maxBytes);
+                    if (poster != null) {
+                        return capBitmap(poster,
+                                PerfLogic.MAX_BITMAP_DIMENSION, maxBytes);
+                    }
                 }
             } catch (Exception | OutOfMemoryError ignored) {
             }
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-            try {
-                retriever.setDataSource(appContext, uri);
-                Bitmap frame = null;
-                try {
-                    frame = retriever.getFrameAtTime(0,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                } catch (Exception | OutOfMemoryError ignored) {
-                    frame = null;
-                }
-                if (frame == null) {
-                    try {
-                        frame = retriever.getFrameAtTime(-1,
-                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                    } catch (Exception | OutOfMemoryError ignored) {
-                        frame = null;
-                    }
-                }
-                return capBitmap(frame, PerfLogic.MAX_BITMAP_DIMENSION, maxBytes);
-            } catch (Exception | OutOfMemoryError e) {
-                return null;
-            } finally {
-                try { retriever.release(); } catch (Exception ignored) { }
-            }
+            return videoFrame(uri, posterW, posterH, maxBytes);
         }
         return decodeSampled(appContext, item.uri, targetW, targetH, true,
                 maxBytes);

@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.media.MediaPlayer;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -30,6 +33,8 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
 import android.text.InputType;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.WindowManager;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -217,6 +222,17 @@ public class MainActivity extends Activity {
     private boolean fullLoadRequested = false;
     private boolean reloadRequested = false;
     private boolean decisionInFlight = false;
+    // Vidéo dans la carte swipe-and-clean (0.5.2) : un seul lecteur,
+    // muet, en boucle, libéré à chaque décision/sortie.
+    private MediaPlayer swipePlayer = null;
+    private TextureView swipeTexture = null;
+    private TextView swipePlayBadge = null;
+    private String swipeVideoUri = null;
+    private boolean swipeVideoUserPaused = false;
+    private boolean swipeVideoPrepared = false;
+    private int swipeVideoGen = 0;
+    private int swipeVideoRotation = 0;
+    private boolean activityResumed = false;
     private int lastScreenForAnim = SCR_PHOTOS;
     private final IconView[] navIcons = new IconView[4];
     private final FrameLayout[] navSlots = new FrameLayout[4];
@@ -308,6 +324,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         openingViewer = false;
         if (store.appLock() && store.hasPin() && appUnlocked
                 && store.backgroundAt() > 0
@@ -329,6 +346,11 @@ public class MainActivity extends Activity {
             launchInstaller(apk);
         }
         scrollKeeper.restoreAll();
+        if (screen == SCR_SESSION && swipePlayer != null
+                && swipeVideoPrepared && !swipeVideoUserPaused
+                && !decisionInFlight) {
+            try { swipePlayer.start(); } catch (Exception ignored) { }
+        }
         if (hasAnyMediaPermission() && !dataLoaded) {
             loadMedia();
         } else if (dataLoaded && screen != SCR_SESSION
@@ -345,6 +367,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
+        if (swipePlayer != null) {
+            try {
+                if (swipePlayer.isPlaying()) swipePlayer.pause();
+            } catch (Exception ignored) { }
+        }
         scrollKeeper.captureAll();
         store.setBackgroundAt(System.currentTimeMillis());
         // Verrouillage auto du coffre à la sortie de l'application.
@@ -873,6 +901,7 @@ public class MainActivity extends Activity {
 
     /** Affiche un écran ; les écrans dynamiques sont reconstruits. */
     private void showScreen(int target, boolean refreshData) {
+        if (target != SCR_SESSION) releaseSwipeVideo();
         scrollKeeper.captureAll();
         if (target == SCR_VAULT) {
             vaultSavedPos = scrollKeeper.absPosition("vault");
@@ -3649,13 +3678,18 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.5.1", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.5.2", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.5.1")
-                .setMessage("• Correction visuelle : écran net, "
+                .setTitle("Nouveautés 0.5.2")
+                .setMessage("• Swipe & clean : les vidéos se "
+                        + "lisent dans la carte (sans son, en boucle), "
+                        + "touchez pour pause/lecture.\n"
+                        + "• Posters vidéo corrigés partout, coffre "
+                        + "compris.\n"
+                        + "• Correction visuelle : écran net, "
                         + "barre de navigation recentrée en bas.\n"
                         + "• Nettoyage intelligent : photos "
                         + "similaires visuelles, photos floues à "
@@ -4316,6 +4350,9 @@ public class MainActivity extends Activity {
     }
 
     private View buildSessionScreen() {
+        // Nouvelle carte (décision, annulation, entrée) : l'ancien
+        // lecteur est libéré avant d'en créer un autre.
+        releaseSwipeVideo();
         LinearLayout layout = column();
         layout.setBackgroundColor(Color.BLACK);
         if (session == null || session.isFinished()) {
@@ -4366,7 +4403,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         MediaItem next = session.next();
         if (next != null) {
-            FrameLayout nextCard = makeSwipeCard(next);
+            FrameLayout nextCard = makeSwipeCard(next, false);
             nextCard.setScaleX(0.96f);
             nextCard.setScaleY(0.96f);
             nextCard.setAlpha(0.85f);
@@ -4376,7 +4413,7 @@ public class MainActivity extends Activity {
             nextParams.setMargins(dp(14), dp(4), dp(14), dp(8));
             stack.addView(nextCard, nextParams);
         }
-        FrameLayout card = makeSwipeCard(session.current());
+        FrameLayout card = makeSwipeCard(session.current(), true);
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT);
@@ -4451,8 +4488,18 @@ public class MainActivity extends Activity {
      * photo NETTE au centre à la résolution de l'écran (jamais la
      * miniature de grille étirée — c'était le flou signalé), voile,
      * rond central, pastille date/taille.
+     *
+     * Vidéo (0.5.2, signalé par l'utilisateur : « je ne peux pas
+     * voir les vidéos sur le swipe & clean ») : avant, la carte ne
+     * contenait que deux ImageView, aucun lecteur — au mieux un
+     * poster figé, au pire noir. Carte courante : poster net
+     * immédiat dessous, lecture muette en boucle par-dessus
+     * (TextureView, qui suit translation/rotation/clip de la carte
+     * pendant le geste, contrairement à une SurfaceView), tap =
+     * pause/lecture. Carte suivante : poster préchargé seulement,
+     * aucun second lecteur.
      */
-    private FrameLayout makeSwipeCard(MediaItem item) {
+    private FrameLayout makeSwipeCard(MediaItem item, boolean current) {
         FrameLayout card = new FrameLayout(this);
         card.setBackgroundColor(0xFF1C1C22);
         clipRounded(card, 28);
@@ -4481,13 +4528,24 @@ public class MainActivity extends Activity {
                 getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
 
+        if (item.isVideo && current) {
+            TextureView texture = new TextureView(this);
+            texture.setAlpha(0f); // poster visible jusqu'à la 1re image
+            card.addView(texture, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            startSwipeVideo(item, texture);
+        }
+
         View veil = new View(this);
+        veil.setTag("swipeVeil");
         veil.setAlpha(0f);
         card.addView(veil, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         FrameLayout centerBadge = new FrameLayout(this);
+        centerBadge.setTag("swipeBadge");
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setShape(GradientDrawable.OVAL);
         badgeBg.setColor(Color.WHITE);
@@ -4498,11 +4556,27 @@ public class MainActivity extends Activity {
         badgeParams.gravity = Gravity.CENTER;
         card.addView(centerBadge, badgeParams);
 
+        if (item.isVideo && current) {
+            TextView playBadge = text("▶", 30, Color.WHITE, true);
+            playBadge.setGravity(Gravity.CENTER);
+            GradientDrawable playBg = new GradientDrawable();
+            playBg.setShape(GradientDrawable.OVAL);
+            playBg.setColor(0x99000000);
+            playBadge.setBackground(playBg);
+            playBadge.setVisibility(View.GONE);
+            FrameLayout.LayoutParams playParams =
+                    new FrameLayout.LayoutParams(dp(76), dp(76));
+            playParams.gravity = Gravity.CENTER;
+            card.addView(playBadge, playParams);
+            swipePlayBadge = playBadge;
+        }
+
         String date = new SimpleDateFormat(store.datePattern(), Locale.FRENCH)
                 .format(new Date(item.dateMillis));
         TextView pill = text(date + " · " + MediaLogic.formatSize(item.sizeBytes)
                         + (item.isVideo
-                        ? " · ▶ " + MediaLogic.formatDuration(item.durationMs) : ""),
+                        ? " · ▶ " + MediaLogic.formatDuration(item.durationMs)
+                                + (current ? " · sans son" : "") : ""),
                 13, Color.WHITE, false);
         pill.setBackground(rounded(0x99000000, 16));
         pill.setPadding(dp(13), dp(6), dp(13), dp(6));
@@ -4515,10 +4589,213 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    /**
+     * Lecture muette en boucle dans la carte courante. Un seul
+     * lecteur à la fois ; tout rappel asynchrone vérifie la
+     * génération pour ne jamais agir sur une carte déjà décidée.
+     */
+    private void startSwipeVideo(MediaItem item, TextureView texture) {
+        releaseSwipeVideo();
+        swipeTexture = texture;
+        swipeVideoUri = item.uri;
+        swipeVideoUserPaused = false;
+        swipeVideoPrepared = false;
+        final int gen = ++swipeVideoGen;
+        texture.setSurfaceTextureListener(
+                new TextureView.SurfaceTextureListener() {
+                    @Override
+                    public void onSurfaceTextureAvailable(
+                            SurfaceTexture surface, int width, int height) {
+                        if (gen != swipeVideoGen) return;
+                        new Thread(() -> {
+                            int rotation = 0;
+                            android.media.MediaMetadataRetriever retriever =
+                                    new android.media.MediaMetadataRetriever();
+                            try {
+                                retriever.setDataSource(MainActivity.this,
+                                        Uri.parse(item.uri));
+                                String raw = retriever.extractMetadata(
+                                        android.media.MediaMetadataRetriever
+                                                .METADATA_KEY_VIDEO_ROTATION);
+                                if (raw != null) {
+                                    rotation = Integer.parseInt(raw);
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                try { retriever.release(); }
+                                catch (Exception ignored) { }
+                            }
+                            final int found = rotation;
+                            handler.post(() -> {
+                                if (gen != swipeVideoGen) return;
+                                swipeVideoRotation = found;
+                                createSwipePlayer(item, surface, gen);
+                            });
+                        }).start();
+                    }
+
+                    private void createSwipePlayer(MediaItem item,
+                            SurfaceTexture surface, int gen) {
+                        try {
+                            MediaPlayer player = new MediaPlayer();
+                            swipePlayer = player;
+                            player.setSurface(new Surface(surface));
+                            player.setDataSource(MainActivity.this,
+                                    Uri.parse(item.uri));
+                            player.setLooping(true);
+                            player.setVolume(0f, 0f); // muet, prudent
+                            player.setOnVideoSizeChangedListener(
+                                    (mp, w, h) -> fitSwipeTexture(w, h));
+                            player.setOnInfoListener((mp, what, extra) -> {
+                                if (what == MediaPlayer
+                                        .MEDIA_INFO_VIDEO_RENDERING_START
+                                        && gen == swipeVideoGen
+                                        && swipeTexture != null) {
+                                    swipeTexture.setAlpha(1f);
+                                }
+                                return false;
+                            });
+                            player.setOnPreparedListener(mp -> {
+                                if (gen != swipeVideoGen) return;
+                                swipeVideoPrepared = true;
+                                fitSwipeTexture(mp.getVideoWidth(),
+                                        mp.getVideoHeight());
+                                if (!swipeVideoUserPaused
+                                        && activityResumed
+                                        && screen == SCR_SESSION
+                                        && !decisionInFlight) {
+                                    mp.start();
+                                    // Filet si l'info de 1re image
+                                    // n'arrive pas : révéler quand même.
+                                    handler.postDelayed(() -> {
+                                        if (gen == swipeVideoGen
+                                                && swipeTexture != null) {
+                                            swipeTexture.setAlpha(1f);
+                                        }
+                                    }, 400);
+                                } else if (swipePlayBadge != null) {
+                                    swipePlayBadge.setVisibility(View.VISIBLE);
+                                }
+                            });
+                            player.setOnErrorListener((mp, what, extra) -> {
+                                if (gen == swipeVideoGen) {
+                                    releaseSwipeVideo();
+                                    toast("Vidéo illisible ici : "
+                                            + "poster affiché");
+                                }
+                                return true;
+                            });
+                            player.prepareAsync();
+                        } catch (Exception e) {
+                            if (gen == swipeVideoGen) {
+                                releaseSwipeVideo();
+                                toast("Vidéo illisible ici : poster affiché");
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onSurfaceTextureSizeChanged(
+                            SurfaceTexture surface, int width, int height) {
+                        if (gen == swipeVideoGen && swipePlayer != null) {
+                            try {
+                                fitSwipeTexture(swipePlayer.getVideoWidth(),
+                                        swipePlayer.getVideoHeight());
+                            } catch (Exception ignored) { }
+                        }
+                    }
+
+                    @Override
+                    public boolean onSurfaceTextureDestroyed(
+                            SurfaceTexture surface) {
+                        if (gen == swipeVideoGen) releaseSwipeVideo();
+                        return true;
+                    }
+
+                    @Override
+                    public void onSurfaceTextureUpdated(
+                            SurfaceTexture surface) {
+                    }
+                });
+    }
+
+    /**
+     * Cadre la vidéo en « tenir dans la carte », sans déformation,
+     * rotation métadonnée comprise (vidéo portrait de téléphone).
+     */
+    private void fitSwipeTexture(int videoW, int videoH) {
+        TextureView texture = swipeTexture;
+        if (texture == null || videoW <= 0 || videoH <= 0) return;
+        int viewW = texture.getWidth();
+        int viewH = texture.getHeight();
+        if (viewW <= 0 || viewH <= 0) {
+            final int gen = swipeVideoGen;
+            texture.post(() -> {
+                if (gen == swipeVideoGen) fitSwipeTexture(videoW, videoH);
+            });
+            return;
+        }
+        int rotation = ((swipeVideoRotation % 360) + 360) % 360;
+        boolean swapped = rotation == 90 || rotation == 270;
+        // Après rotation d'un quart de tour, l'empreinte affichée
+        // échange largeur et hauteur : borner en conséquence.
+        float scale = swapped
+                ? Math.min((float) viewW / videoH, (float) viewH / videoW)
+                : Math.min((float) viewW / videoW, (float) viewH / videoH);
+        float sx = videoW * scale / viewW;
+        float sy = videoH * scale / viewH;
+        Matrix matrix = new Matrix();
+        matrix.setScale(sx, sy, viewW / 2f, viewH / 2f);
+        if (rotation != 0) {
+            matrix.postRotate(rotation, viewW / 2f, viewH / 2f);
+        }
+        texture.setTransform(matrix);
+    }
+
+    /** Libère le lecteur de la carte ; sans effet s'il n'y en a pas. */
+    private void releaseSwipeVideo() {
+        swipeVideoGen++;
+        MediaPlayer player = swipePlayer;
+        swipePlayer = null;
+        swipeTexture = null;
+        swipePlayBadge = null;
+        swipeVideoUri = null;
+        swipeVideoPrepared = false;
+        swipeVideoUserPaused = false;
+        swipeVideoRotation = 0;
+        if (player != null) {
+            try { player.stop(); } catch (Exception ignored) { }
+            try { player.release(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Tap sur la carte vidéo : pause / lecture. */
+    private void toggleSwipeVideo() {
+        if (swipePlayer == null || !swipeVideoPrepared) return;
+        try {
+            if (swipePlayer.isPlaying()) {
+                swipePlayer.pause();
+                swipeVideoUserPaused = true;
+                if (swipePlayBadge != null) {
+                    swipePlayBadge.setVisibility(View.VISIBLE);
+                }
+            } else {
+                swipePlayer.start();
+                swipeVideoUserPaused = false;
+                if (swipePlayBadge != null) {
+                    swipePlayBadge.setVisibility(View.GONE);
+                }
+                if (swipeTexture != null) swipeTexture.setAlpha(1f);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void setCardFeedback(FrameLayout card, SwipeSession.Decision decision,
                                  float strength) {
-        View veil = card.getChildAt(3);
-        FrameLayout badge = (FrameLayout) card.getChildAt(4);
+        View veil = card.findViewWithTag("swipeVeil");
+        FrameLayout badge = (FrameLayout) card.findViewWithTag("swipeBadge");
+        if (veil == null || badge == null) return;
         float s = Math.max(0f, Math.min(1f, strength));
         if (decision == null || s <= 0.01f) {
             veil.setAlpha(0f);
@@ -4550,6 +4827,7 @@ public class MainActivity extends Activity {
 
     private void installSwipe(FrameLayout card) {
         final float[] down = new float[2];
+        final long[] downAt = new long[1];
         final boolean[] dragging = {false};
         final VelocityTracker[] tracker = new VelocityTracker[1];
         card.setOnTouchListener((view, event) -> {
@@ -4560,6 +4838,7 @@ public class MainActivity extends Activity {
                     tracker[0].addMovement(event);
                     down[0] = event.getRawX();
                     down[1] = event.getRawY();
+                    downAt[0] = event.getEventTime();
                     dragging[0] = true;
                     return true;
                 case MotionEvent.ACTION_MOVE: {
@@ -4600,7 +4879,13 @@ public class MainActivity extends Activity {
                         tracker[0] = null;
                     }
                     boolean up = event.getActionMasked() == MotionEvent.ACTION_UP;
-                    if (up && (dy < -dp(105) || (dy < -dp(40) && vy < -1400))
+                    if (up && SwipeVideoLogic.isTap(dx, dy,
+                            event.getEventTime() - downAt[0], dp(14))) {
+                        // Tap : pause/lecture de la vidéo de la carte,
+                        // aucun effet sur une photo.
+                        setCardFeedback(card, null, 0f);
+                        toggleSwipeVideo();
+                    } else if (up && (dy < -dp(105) || (dy < -dp(40) && vy < -1400))
                             && Math.abs(dy) > Math.abs(dx)) {
                         animateDecision(card, SwipeSession.Decision.FAVORITE);
                     } else if (up && (dx < -dp(100)
@@ -4629,6 +4914,13 @@ public class MainActivity extends Activity {
     private void animateDecision(FrameLayout card, SwipeSession.Decision decision) {
         if (decisionInFlight) return;
         decisionInFlight = true;
+        // Figer la vidéo pendant la sortie de la carte ; le lecteur
+        // est libéré à la reconstruction de l'écran (applyDecision).
+        if (swipePlayer != null) {
+            try {
+                if (swipePlayer.isPlaying()) swipePlayer.pause();
+            } catch (Exception ignored) { }
+        }
         if (decision == SwipeSession.Decision.DELETE) playDeleteSound();
         setCardFeedback(card, decision, 1f);
         float width = Math.max(card.getWidth(), dp(360));
@@ -4814,7 +5106,13 @@ public class MainActivity extends Activity {
                     View overlay = cell.getChildAt(2);
                     View check = cell.getChildAt(3);
                     ThumbLoader.get(MainActivity.this).load(item.uri, image, 360);
-                    badge.setVisibility(View.GONE);
+                    if (item.isVideo) {
+                        badge.setVisibility(View.VISIBLE);
+                        badge.setText("▶ "
+                                + MediaLogic.formatDuration(item.durationMs));
+                    } else {
+                        badge.setVisibility(View.GONE);
+                    }
                     boolean kept = reviewKept.contains(item.uri);
                     overlay.setBackgroundColor(kept ? 0x6600A651 : Color.TRANSPARENT);
                     TextView mark = (TextView) check;
@@ -5252,6 +5550,20 @@ public class MainActivity extends Activity {
                     thumbBox.addView(thumb, new FrameLayout.LayoutParams(
                             dp(84), dp(84)));
                     ThumbLoader.get(this).load(item.uri, thumb, 240);
+                    if (item.isVideo) {
+                        TextView durationBadge = text("▶ "
+                                + MediaLogic.formatDuration(item.durationMs),
+                                10, Color.WHITE, true);
+                        durationBadge.setBackground(rounded(0x88000000, 8));
+                        durationBadge.setPadding(dp(5), dp(1), dp(5), dp(1));
+                        FrameLayout.LayoutParams durationParams =
+                                new FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                                        FrameLayout.LayoutParams.WRAP_CONTENT);
+                        durationParams.gravity = Gravity.BOTTOM | Gravity.END;
+                        durationParams.setMargins(0, 0, dp(4), dp(4));
+                        thumbBox.addView(durationBadge, durationParams);
+                    }
                     if (i == 0) {
                         TextView keepBadge = text("Gardé", 11, Color.WHITE, true);
                         keepBadge.setBackground(rounded(GREEN, 10));
