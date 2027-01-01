@@ -66,6 +66,6 @@ jobs:
       - name: Publier l'APK en artefact
         uses: actions/upload-artifact@v4
         with:
-          name: Super-Gallery-APK
-          path: build/Super-Gallery-0_5_2.apk
+          name: Pixelle-APK
+          path: build/Pixelle-0_5_3.apk
           if-no-files-found: error
