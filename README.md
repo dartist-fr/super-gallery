@@ -13,6 +13,31 @@ ML Kit Subject Segmentation pour le détourage du sticker (dépendances
 épinglées et vérifiées, voir `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.6.2 — sticker réparé (initialisation ML Kit du processus isolé)
+
+Retour terrain 0.6.1 : plus de crash, mais encadré
+« Détourage indisponible — Les services Google nécessaires au
+détourage ne répondent pas sur cet appareil. » Cause prouvée
+dans le code et le bytecode des AAR : `MlKitInitProvider` est
+déclaré sans `android:process`, il ne tourne donc que dans le
+processus principal. Dans le processus `:sticker` ajouté en
+0.6.1, ML Kit n'était jamais initialisé et
+`SubjectSegmentation.getClient()` levait « MlKitContext has
+not been initialized », rattrapé en encadré générique.
+La valeur `subject_segment` de la méta-donnée
+`com.google.mlkit.vision.DEPENDENCIES` est bien celle de la
+documentation officielle.
+
+Correction : `MlKit.initialize(context)` (API publique,
+idempotente) dans `StickerService.onCreate` et avant la
+création du segmenter, isolation `:sticker` conservée.
+Codes d'erreur exacts (`ApiException` statusCode,
+`MlKitException` errorCode, état ModuleInstall) journalisés
+et affichés en petit « Détail technique » dans l'encadré,
+sans nom de photo ni URI. Insets système appliqués à
+l'écran sticker (titre et bouton fermer sous la barre de
+statut). Tests JVM 419.
+
 ## Version 0.6.1 — correction du crash de détourage et du journal
 
 Retour terrain 0.6.0 : l'application crashait pendant
@@ -594,7 +619,7 @@ Prérequis : JDK 17 et SDK Android (plateforme + build-tools récents).
 export JAVA_HOME=/chemin/vers/jdk17
 export ANDROID_HOME=/chemin/vers/android-sdk
 ./build.sh
-# -> build/Pixelle-0_6_1.apk
+# -> build/Pixelle-0_6_2.apk
 ```
 
 Le script compile avec `aapt2`, `javac`, `d8`, `zipalign` et `apksigner`

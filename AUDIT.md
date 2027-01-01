@@ -1,4 +1,4 @@
-# Audit complet Pixelle (anciennement Super Gallery) — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3, sticker appui long 0.6.0, correction crash détourage/journal 0.6.1
+# Audit complet Pixelle (anciennement Super Gallery) — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6, cinq vagues 0.5.0, correction visuelle 0.5.1, vidéos swipe & clean 0.5.2, nouveau nom et logo 0.5.3, sticker appui long 0.6.0, correction crash détourage/journal 0.6.1, sticker réparé 0.6.2
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -471,3 +471,42 @@ Google (jamais les photos) ; modèle beta ; téléchargement du
 modèle, qualité du détourage, gestes et rendu non testés sur
 l'appareil côté développement. Tests JVM 405 (logique sticker :
 alpha, dilatation, bornes, fraction, dimensions, nommage, choix).
+
+## 0.6.2 — « Détourage indisponible » : cause prouvée et correction
+
+Capture terrain 0.6.1 : encadré « Détourage indisponible —
+Les services Google nécessaires au détourage ne répondent pas
+sur cet appareil. » Ce texte exact ne vient que des `catch`
+de `ensureModelThenSegment`/`downloadModel` de
+`StickerService`, autour de `segmenter()` =
+`SubjectSegmentation.getClient(options)`. Bytecode vérifié
+(javap sur les AAR épinglés) : `getClient` appelle
+`MlKitContext.getInstance()`, qui lève
+`IllegalStateException: MlKitContext has not been
+initialized` si le contexte n'a pas été initialisé.
+L'initialisation automatique passe par `MlKitInitProvider`,
+déclaré sans `android:process` dans le manifeste fusionné
+(comme dans l'AAR common) : un ContentProvider ne tourne que
+dans le processus principal, jamais dans `:sticker`. En
+0.6.0 (processus principal) l'init avait lieu ; l'isolation
+0.6.1 l'a cassée. Méta-donnée DEPENDENCIES vérifiée sur la
+documentation officielle : `subject_segment` est la bonne
+valeur. Registrars, GoogleApiActivity, version Play
+services, `<queries>` déjà présents depuis 0.6.0/0.6.1.
+
+Correction : `MlKit.initialize(this)` (API publique
+`com.google.mlkit.common.MlKit`, idempotente) dans
+`StickerService.onCreate` et avant `getClient`, isolation
+`:sticker` et marqueur conservés. Codes exacts journalisés
+et affichés en petit dans l'encadré (`ApiException`
+statusCode, `MlKitException` errorCode, état ModuleInstall
+nommé), logique pure testée (`StickerLogic.errorDetail`,
+`installStateName`). Insets système écran sticker (titre
+« Sticker » et bouton fermer chevauchaient la barre de
+statut sur la capture). Tests JVM 419, build propre prouvé
+(cache deps supprimé, retéléchargé, vérifié), aucune
+permission nouvelle. Non testé sur l'appareil côté
+développement : téléchargement du modèle via
+ModuleInstallClient depuis `:sticker` et détourage réel
+restent à confirmer sur le Pixel ; si échec, le « Détail
+technique » affiché donne le code exact à rapporter.

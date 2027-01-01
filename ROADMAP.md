@@ -45,6 +45,18 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.6.2
+
+- « Détourage indisponible » 0.6.1 : cause prouvée,
+  `MlKitInitProvider` processus principal seulement, ML Kit
+  non initialisé dans `:sticker`, `getClient()` levait
+  « MlKitContext has not been initialized ». Correction
+  `MlKit.initialize()` dans le service, isolation conservée.
+  Codes d'erreur exacts journalisés + affichés en petit dans
+  l'encadré. Insets système écran sticker. Tests JVM 419.
+  À tester : même photo, le modèle doit se télécharger puis
+  détourer ; sinon rapporter le « Détail technique » affiché.
+
 ## Fait en 0.6.1
 
 - Crash détourage 0.6.0 + journal vide : analyse statique de

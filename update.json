@@ -1,7 +1,7 @@
 {
-  "version": "0.6.1",
-  "versionCode": 19,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.1/Pixelle-0_6_1.apk",
-  "sha256": "e85e5d7f810dfa80c4e0405971e614514df79b720b17ca695f67ab7b6cb78e90",
-  "notes": "Correction du crash de détourage : le modèle tourne maintenant dans un processus séparé. S'il s'arrête sur une photo, Pixelle reste ouverte, propose de réessayer et inscrit l'incident au journal des crashs, qui fonctionne dès le démarrage. Sticker en appui long, enregistrement PNG transparent et partage inchangés. Tout reste débloqué, sans publicité."
+  "version": "0.6.2",
+  "versionCode": 20,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.2/Pixelle-0_6_2.apk",
+  "sha256": "08be56043bfd47e723f9923dafde84423899a3c25a81813117e4f7a78d338280",
+  "notes": "Sticker réparé : le détourage démarre maintenant correctement dans son processus isolé (initialisation ML Kit manquante dans ce processus en 0.6.1, d'où « Détourage indisponible »). Si un détourage échoue, le code d'erreur exact s'affiche en petit dans l'encadré et part au journal des crashs. Titre et bouton fermer de l'écran sticker replacés sous la barre de statut. Tout reste débloqué, sans publicité."
 }
