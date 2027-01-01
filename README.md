@@ -9,6 +9,29 @@ Application écrite de zéro en Java, uniquement avec le framework Android
 (aucune dépendance externe). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.4.6 — glisser vers le bas pour retourner à la galerie
+
+Sur une photo ou une vidéo, glisser vers le bas suit le doigt : la
+photo descend, le fond noir s'éclaircit sur la galerie derrière
+(fenêtre visionneuse translucide), léger rétrécissement. Relâcher
+au-delà d'environ 120 dp (plafonné au quart de la hauteur) ou lancer
+rapidement vers le bas ferme vers la galerie à la position conservée
+(0.4.5) ; en dessous, retour élastique en place. Lancer vers le haut
+rejette la fermeture. Animations Android désactivées respectées.
+
+Conflits gérés : l'axe dominant verrouille le geste (horizontal =
+pager, vertical descendant = fermeture, diagonale sans axe tant
+qu'aucun ne domine) ; zoomée, panoramique d'abord, fermeture
+seulement quand le haut de l'image est atteint et qu'on continue
+vers le bas ; pincement annule proprement ; double tap et tap
+simple (interface) inchangés ; bande de miniatures, pilule
+d'actions, en-tête et contrôles vidéo (lecture, curseur) ne
+déclenchent pas la fermeture. Vidéo en lecture : poster figé
+pendant le geste, pause et position sauvée à la fermeture comme
+avec Retour, reprise si retour élastique. Coordonnées brutes écran
+pour le suivi (la vue bouge sous le doigt). Logique DismissLogic
+testée sur JVM : 305 vérifications.
+
 ## Version 0.4.5 — position conservée après chaque action
 
 Retour appareil : certaines pages renvoyaient en haut après une

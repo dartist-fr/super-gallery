@@ -1,6 +1,6 @@
 # Feuille de route Super Gallery
 
-État au 31 décembre 2026 : **0.1.0** vague 1, **0.1.1** mise à jour
+État au 1er janvier 2027 : **0.1.0** vague 1, **0.1.1** mise à jour
 directe depuis GitHub, **0.2.0** interface refaite et Super Delete,
 **0.3.0** cartes de tri nettes à fond flouté, visionneuse et éditeur
 complets, coffre privé réel, IA locale v1, écrans de scan et
@@ -22,8 +22,28 @@ blanche, panneau bas flottant, glisser en plage), **0.4.4**
 favori retiré corrigé (cache partagé) et test complet avec
 corrections (voir TESTS.md), **0.4.5** position de défilement
 conservée après toute action sur tous les écrans (ancrage par
-élément visible, voisin si l'élément disparaît). Tout est débloqué, sans
-publicité ni badge « Pro ».
+élément visible, voisin si l'élément disparaît), **0.4.6** glisser
+vers le bas dans la visionneuse pour retourner à la galerie (photo
+et vidéo, fond éclairci, retour élastique sous le seuil). Tout est
+débloqué, sans publicité ni badge « Pro ».
+
+## Fait en 0.4.6
+
+- Visionneuse photo et vidéo : glisser vers le bas suit le doigt
+  (descente, fond noir éclairci sur la galerie derrière via fenêtre
+  translucide, léger rétrécissement), seuil ~120 dp plafonné au
+  quart de la hauteur ou lancer rapide = fermeture animée vers la
+  galerie à la position conservée, sinon retour élastique ; lancer
+  vers le haut rejette ; animations désactivées respectées.
+- Axe dominant verrouillé (pager vs fermeture, pas de diagonale
+  cassée) ; zoomée = panoramique d'abord, fermeture au haut de
+  l'image atteint ; pincement annule ; tap/double tap inchangés ;
+  miniatures, pilule, en-tête, contrôles vidéo hors geste.
+- Vidéo : poster figé pendant le geste, pause + position sauvée à
+  la fermeture, reprise si retour élastique. Suivi en coordonnées
+  brutes écran. DismissLogic testée, tests JVM 305 vérifications.
+- Workflow GitHub : compilation manuelle uniquement (inchangé),
+  DismissLogic ajoutée à la liste des tests CI.
 
 ## Fait en 0.4.5
 

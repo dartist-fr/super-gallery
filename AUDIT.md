@@ -1,4 +1,4 @@
-# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5
+# Audit complet Super Gallery — 0.4.0, pager 0.4.1, anti-crash 0.4.2, sélection 0.4.3, test complet 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6
 
 Audit réalisé le 30 décembre 2026 sur la version 0.3.2, à partir des
 captures et des deux vidéos de l'application de référence, puis
@@ -253,3 +253,21 @@ feuille d'infos de la visionneuse ne défilent toujours pas (paysage
 à vérifier sur l'appareil) ; mort du processus = positions des
 écrans principaux et des éditeurs sauvegardées, état d'édition
 complet non restauré. Aucun test sur l'appareil côté développement.
+
+## 0.4.6 — glisser vers le bas pour retourner à la galerie
+
+Ajout demandé sur l'appareil, photo et vidéo : descente suivie au
+doigt, fond noir éclairci révélant la galerie à sa position
+conservée (fenêtre visionneuse translucide, contenu plein écran au
+repos), léger rétrécissement, seuil ~120 dp (quart de hauteur max)
+ou lancer rapide, retour élastique sinon, rejet au lancer vers le
+haut. Axe dominant verrouillé contre le pager, zoomée =
+panoramique d'abord puis dépassement au haut de l'image,
+pincement annulant, contrôles et chrome hors geste, vidéo pausée
+position sauvée comme Retour. DismissLogic pure testée (305
+vérifications JVM au total).
+
+Limites honnêtes : aucun test sur l'appareil côté développement
+(sensation, seuil, translucidité réelle, vidéo glissée, paysage) ;
+la galerie derrière n'est révélée que pendant le geste, pas de
+miniature cible animée vers la cellule d'origine.

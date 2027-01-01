@@ -1,4 +1,4 @@
-# Test complet Super Gallery — 0.4.4, position conservée 0.4.5
+# Test complet Super Gallery — 0.4.4, position conservée 0.4.5, glisser pour fermer 0.4.6
 
 Test demandé après le retour appareil : « quand j'enlève un favori, il
 ne s'enleve pas du fichier favori, teste l'entièreté de l'App et
@@ -183,3 +183,33 @@ visible, section de retouche repliée (Y borné, pas d'ancrage par
 section), menu ⋮/infos visionneuse en paysage (ne défilent pas),
 mort du processus pendant une édition (positions sauvegardées,
 état d'édition non restauré).
+
+## 0.4.6 — glisser vers le bas pour retourner à la galerie
+
+Demande appareil : sur une photo, scroll vers le bas = retour au
+menu de galerie. Implémenté photo et vidéo : suivi au doigt
+(coordonnées brutes écran, la vue bouge sous le doigt), fond noir
+éclairci sur la galerie derrière (thème visionneuse translucide),
+léger rétrécissement, interface effacée avec le fond. Seuil
+~120 dp plafonné au quart de la hauteur, lancer rapide vers le bas
+(≥ 900 px/s, déplacement ≥ 24 px), lancer vers le haut = rejet,
+retour élastique sinon, animations désactivées = immédiat.
+
+Conflits vérifiés par le code : axe dominant verrouillé (facteur
+1,2 ; diagonale franche sans geste), zoomée = panoramique puis
+dépassement au bord (haut de l'image pour fermer, bord horizontal
+pour le pager, dominance entre dépassements), pincement annule
+pager et fermeture, double tap/tap simple inchangés, miniatures/
+pilule/en-tête/contrôles vidéo consomment leurs touchers, vidéo en
+lecture = poster figé + pause + position sauvée, reprise si retour
+élastique, fermeture sans transition système par-dessus.
+
+Tests JVM : 305 vérifications (38 nouvelles sur DismissLogic : axe
+dominant et diagonales, haut jamais fermant, seuil portrait/
+paysage, distance/lancer/rejet, fond et échelle bornés, zoom bord,
+dépassement dominant, durées et animations désactivées).
+
+Non testé sur l'appareil côté développement : sensation réelle du
+geste (seuil, suivi, révélation de la galerie derrière la fenêtre
+translucide), vidéo en lecture glissée, photo zoomée au bord,
+paysage, animations désactivées sur l'appareil.
