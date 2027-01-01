@@ -1,0 +1,35 @@
+# Dépendances ML Kit Subject Segmentation (sticker, 0.6.0), versions épinglées.
+# Format : groupe artefact version type dépôt sha256
+# Récupérées par tools/fetch-deps.sh dans libs/cache/ (non versionné),
+# somme SHA-256 vérifiée à chaque compilation. Voir libs/README.md.
+com.google.android.gms play-services-mlkit-subject-segmentation 16.0.0-beta1 aar google cc0445171a49127b7227add77d17260fe32baf79a117c5d6760e2956eeb188bb
+com.google.mlkit vision-common 17.3.0 aar google c0085ca5fba00f11529c0a83b12851ea6c599bbcc8affd927e914b29a743459f
+com.google.mlkit vision-interfaces 16.3.0 aar google 8f0192a26d01b728a01a15a620d829fff7095822822694438a93127c04cb16fb
+com.google.mlkit common 18.10.0 aar google 20b9f23e5f804cbc9f6239f0cf0b8a79a7a280dd5b8e68ff225b22bd765aaf23
+com.google.android.odml image 1.0.0-beta1 aar google 2e71aa31f83a9415277f119de67195726f07d1760e9542c111778c320e3aa1f2
+com.google.android.gms play-services-base 18.1.0 aar google 4eca56ceecd4325a376cd843af56377e2376ce284d0c6f05a5d0a82f4c1bf8cd
+com.google.android.gms play-services-basement 18.1.0 aar google 03ba15f386cf260bde72fc4010fb89a820c47d51ce63bc09297eabe6cce09bdd
+com.google.android.gms play-services-tasks 18.0.2 aar google 03465cf53680da23d3d4a3995c0329b7f73b211d38791ecb36e591febb896664
+com.google.android.datatransport transport-api 2.2.1 aar google e62f73ba1c7f5d15f5d86d8e9a298c42ccd0648e7ce60b9e312f2ecd123b5ed0
+com.google.android.datatransport transport-backend-cct 2.3.3 aar google b22a14d560a590dc875e902424b29a13a02d1faf297b7c39a9007967ffadccbd
+com.google.android.datatransport transport-runtime 2.2.6 aar google d83ad23c134429691161c92476a3c83df236cd1f8badbfd4f00723b4eccd741c
+com.google.firebase firebase-components 16.1.0 aar google 82e91aa5ed186eedaf1f2210f5d241ba6e4456cf0c32949d5cdbe152b0e2e88b
+com.google.firebase firebase-encoders 16.1.0 jar google 8f89a74298bbccc2c543385208a2f0c67f603ce67e6ec21cc772e98e688f7cf5
+com.google.firebase firebase-encoders-json 17.1.0 aar google 8295c755bcadc87a2aaee5b9e568f27fd138fd45ff1159a8ee747cf4c3a38d85
+com.google.firebase firebase-annotations 16.0.0 jar google 8830f2e8a5e434cbc5e4bd18133073b6e8518a8ce8ec2ce6f3b273c91d9664c2
+androidx.annotation annotation 1.1.0 jar google d38d63edb30f1467818d50aaf05f8a692dea8b31392a049bfa991b159ad5b692
+androidx.collection collection 1.0.0 jar google 9c8d117b5c2bc120a1cdfeb857e05b495b16c36013570372a708f7827e3ac9f9
+androidx.core core 1.2.0 aar google 524b8b88ceb6a74a7e44e6b567a135660f211799904cb218bfee5be1166820b2
+androidx.fragment fragment 1.0.0 aar google 65dd32d71fe65a32e77989a6cfb1ad09307038927f82a740c7611162d0b518f8
+androidx.exifinterface exifinterface 1.0.0 aar google ee48be10aab8f54efff4c14b77d11e10b9eeee4379d5ef6bf297a2923c55cc11
+androidx.lifecycle lifecycle-common 2.0.0 jar google 7bad7a188804adea6fa1f35d5ef99b705f20bd93ecadde484760ff86b535fefc
+androidx.lifecycle lifecycle-runtime 2.0.0 aar google e4afc9e636183f6f3e0edf1cf46121a492ffd2c673075bb07f55c7a99dd43cfb
+androidx.lifecycle lifecycle-livedata 2.0.0 aar google c82609ced8c498f0a701a30fb6771bb7480860daee84d82e0a81ee86edf7ba39
+androidx.lifecycle lifecycle-livedata-core 2.0.0 aar google fde334ec7e22744c0f5bfe7caf1a84c9d717327044400577bdf9bd921ec4f7bc
+androidx.lifecycle lifecycle-viewmodel 2.0.0 aar google d6460aea1b6bad80ab14cf88297e9e43bfde8d87c3e5c28f2c508233ffbcc062
+androidx.loader loader 1.0.0 aar google 11f735cb3b55c458d470bed9e25254375b518b4b1bad6926783a7026db0f5025
+androidx.viewpager viewpager 1.0.0 aar google 147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682
+androidx.versionedparcelable versionedparcelable 1.1.0 aar google 9a1d77140ac222b7866b5054ee7d159bc1800987ed2d46dd6afdd145abb710c1
+androidx.arch.core core-common 2.0.0 jar google 4b80b337779b526e64b0ee0ca9e0df43b808344d145f8e9b1c42a134dac57ad8
+androidx.arch.core core-runtime 2.0.0 aar google 87e65fc767c712b437649c7cee2431ebb4bed6daef82e501d4125b3ed3f65f8e
+javax.inject javax.inject 1 jar central 91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff
