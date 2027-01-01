@@ -1,4 +1,4 @@
-# Dépendances ML Kit (sticker, depuis la 0.6.0)
+# Dépendances du sticker (ML Kit depuis la 0.6.0, U²-Netp embarqué depuis la 0.6.5)
 
 Le détourage du sujet en appui long utilise **ML Kit Subject
 Segmentation** (`play-services-mlkit-subject-segmentation`
@@ -58,3 +58,45 @@ bibliothèques auraient gonflé l'APK de plusieurs Mo pour rien.
 - Play services, Firebase, DataTransport, AndroidX, javax.inject :
   Apache License 2.0 (texte complet dans `LICENSE-APACHE-2.0.txt` à la
   racine du dépôt).
+
+## Moteur de secours embarqué U²-Netp + ONNX Runtime (0.6.5)
+
+Retour terrain 0.6.4 : ML Kit Subject (beta1) crashé en natif
+pendant `process()` sur photo d'objet, deux fois, processus
+`:sticker` isolé (application épargnée, journal renseigné).
+Diagnostic : notre appel combinait masque premier plan +
+masques multi-sujets à 1600 px, combinaison qu'aucun exemple
+officiel n'utilise (`android/androidify` : bitmap premier plan
+seul ; `googlesamples/mlkit` : multi-sujets seul). La 0.6.5
+simplifie ML Kit façon Androidify (bitmap premier plan seul,
+image 1024 px copiée ARGB_8888) ET ajoute un secours
+automatique généraliste, car un moteur personnes-uniquement
+(selfie) ne détourerait pas les objets.
+
+- Modèle : **U²-Netp** (objet saillant : personnes, animaux,
+  objets), Xuebin Qin et al., **Apache License 2.0**
+  (https://github.com/xuebinqin/U-2-Net). Fichier source :
+  `u2netp.onnx` de la release v0.0.0 de rembg
+  (https://github.com/danielgatis/rembg, MIT), 4 574 861
+  octets, SHA-256
+  `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`.
+  Converti localement au format ORT mobile (ONNX Runtime
+  1.17.3, `convert_onnx_models_to_ort`, style Runtime) :
+  `app/src/main/assets/u2netp.ort`, 4 836 224 octets, SHA-256
+  `fbe995caa468f3ec0a9d9833607d177a1ee6bc850f7056b732985ff09f6c2df2`.
+  Sortie vérifiée identique à l'ONNX d'origine sur image test.
+  Entrée 320×320, pré-traitement ImageNet comme rembg, sortie
+  sigmoïde d0 normalisée min-max. Qualité inférieure à ML Kit
+  (entrée 320, bords plus doux, un seul sujet saillant, pas de
+  sélecteur multi-sujets) mais hors ligne et sans Play services.
+- Runtime : `com.microsoft.onnxruntime:onnxruntime-mobile`
+  1.17.3 (Maven Central, **MIT**, télémétrie désactivée dans le
+  code), épinglé SHA-256 dans `deps.txt` comme les autres.
+  Bibliothèques natives arm64-v8a, armeabi-v7a et x86_64
+  copiées dans l'APK par `build.sh` (x86 32 bits écarté).
+  Coût total : APK 1,73 Mo (0.6.4) → ~11,2 Mo (0.6.5).
+- Alternatives écartées : ML Kit Selfie bundled et MediaPipe
+  selfie_segmenter (personnes uniquement, photo de test =
+  objet) ; ISNet/BiRefNet (90–200 Mo, trop lourds) ; U²-Net
+  complet (176 Mo) ; ONNX Runtime complet (28 Mo d'AAR contre
+  7,2 Mo pour le mobile).
