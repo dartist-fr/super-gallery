@@ -74,5 +74,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Pixelle-APK
-          path: build/Pixelle-0_7_1.apk
+          path: build/Pixelle-0_7_3.apk
           if-no-files-found: error
