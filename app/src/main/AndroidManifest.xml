@@ -15,7 +15,8 @@
 
     <!-- Internet : mise à jour directe depuis GitHub (update.json + APK
          de release) et, pour le sticker, téléchargement unique du modèle
-         de détourage ML Kit par Google Play services. La galerie
+         de détourage ML Kit par Google Play services (le moteur de
+         secours U²-Netp embarqué, lui, est hors ligne). La galerie
          fonctionne hors ligne, aucune photo n'est jamais envoyée. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -49,6 +50,7 @@
         android:largeHeap="true"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true"
+        android:extractNativeLibs="true"
         android:appComponentFactory="androidx.core.app.CoreComponentFactory">
 
         <!-- ML Kit Subject Segmentation (sticker, 0.6.0) : modèle
@@ -152,8 +154,9 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <!-- Détourage ML Kit isolé (0.6.1) : un crash natif du modèle
-             ne tue que ce processus, pas l'application. -->
+        <!-- Détourage isolé (0.6.1) : un crash natif du modèle
+             (ML Kit ou ONNX Runtime) ne tue que ce processus,
+             pas l'application. -->
         <service
             android:name=".StickerService"
             android:exported="false"
