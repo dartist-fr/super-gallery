@@ -565,3 +565,19 @@ prouvés, sans correction au hasard : import sans ré-auth PIN
 (ajoute sans lire), clair de migration non supprimable par le
 système de fichiers (index déjà chiffré), DEK illisible =
 lecture impossible hors export de secours (déjà dit).
+
+## 0.6.5 — sticker : échelle ML Kit simplifié + U²-Netp
+
+Tests JVM 443 (8 nouveaux : échelle des moteurs et bascule
+bornée, image ML Kit 1024, normalisation U²-Netp ImageNet,
+masque min-max et plat, redimensionnement bilinéaire du
+masque, entrées invalides). Modèle U²-Netp converti ONNX →
+ORT vérifié hors appareil : sortie identique à l'ONNX
+d'origine sur image d'objet synthétique (fraction masque,
+centre et coin identiques). Build propre prouvé (cache deps
+et build/ supprimés), APK inspecté : modèle asset, .so
+arm64/armeabi-v7a/x86_64, 10 permissions inchangées,
+signature même clé. Non testable ici : crash natif ML Kit
+réel, bascule sur mort de processus, qualité U²-Netp sur
+photos réelles, durée sur Pixel — à confirmer sur l'appareil
+(même photo d'objet, puis personne et animal).

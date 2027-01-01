@@ -623,3 +623,43 @@ prouvés, sans correction au hasard : import sans ré-auth PIN
 (ajoute sans lire), clair de migration non supprimable par le
 système de fichiers (index déjà chiffré), DEK illisible =
 lecture impossible hors export de secours (déjà dit).
+
+## 0.6.5 — sticker : crash natif ML Kit, échelle de moteurs
+
+Retour terrain 0.6.4 (journal partagé, 18:19:05 et 18:19:15) :
+« processus de détourage interrompu — crash natif du modèle
+ML Kit probable, l'application n'a pas crashé », sur une photo
+d'objet. Init et disponibilité du modèle étaient donc OK ; la
+mort survient pendant `process()` dans `:sticker`. Même crash
+probable en 0.6.0 en processus principal (journal vide alors).
+
+Diagnostic par comparaison (lecture seule, aucun code copié) :
+`android/androidify` n'active que `enableForegroundBitmap()` ;
+`googlesamples/mlkit` n'active que les masques multi-sujets.
+Notre 0.6.4 combinait masque premier plan + masques
+multi-sujets, image 1600 px au format d'origine — combinaison
+non couverte par les exemples, sur une API beta1. Impossible
+de prouver hors appareil que la combinaison seule tue le
+natif ; la réponse n'est donc pas un correctif unique mais une
+échelle : ML Kit simplifié façon Androidify (bitmap premier
+plan seul, 1024 px, copie ARGB_8888 logicielle), puis secours
+automatique U²-Netp embarqué (généraliste
+personnes/animaux/objets, Apache 2.0, ONNX Runtime mobile
+MIT, télémétrie désactivée, hors ligne) sur échec, aucun
+sujet, timeout ou mort du processus. Le sélecteur
+multi-sujets est abandonné (un sujet combiné) : perte
+assumée contre la fiabilité.
+
+Voies écartées : ML Kit en processus principal (crash 0.6.0) ;
+ML Kit Selfie bundled (~4,5 Mo) et MediaPipe selfie_segmenter
+(~0,25 Mo + runtime ~5,8 Mo) — personnes uniquement, la photo
+de test est un objet ; ISNet/BiRefNet lite (90–200 Mo) ;
+U²-Net complet (176 Mo) ; ONNX Runtime complet (AAR 28 Mo
+contre 7,2 Mo mobile). U²-Netp : entrée 320, bords plus doux
+que ML Kit, un seul sujet saillant, groupes fusionnés.
+Conversion ONNX officiel rembg → ORT vérifiée à sortie
+identique sur image test ; provenance et SHA-256 dans
+`libs/README.md`. APK 1,73 → ~11,2 Mo, aucune permission
+nouvelle, tests JVM 443, build propre prouvé. Reste à
+confirmer sur l'appareil : même photo d'objet (sticker par
+l'un ou l'autre moteur), personne, animal, durée du secours.

@@ -45,6 +45,23 @@ marqueur persisté converti en entrée de journal, journal
 installé au démarrage du processus). Tout est
 débloqué, sans publicité ni badge « Pro ».
 
+## Fait en 0.6.5
+
+- Sticker crash natif ML Kit (0.6.4, photo d'objet, journal
+  « processus de détourage interrompu » ×2) : combinaison
+  masque premier plan + multi-sujets à 1600 px, absente des
+  exemples officiels. Échelle de moteurs : ML Kit simplifié
+  façon Androidify (bitmap premier plan seul, 1024 px ARGB),
+  secours automatique U²-Netp embarqué (généraliste
+  objet/animal/personne, Apache 2.0, ORT mobile MIT,
+  hors ligne) sur échec/aucun sujet/timeout/mort native.
+  Selfie personnes-uniquement écarté (photo test = objet),
+  ISNet/BiRefNet trop lourds. Sélecteur multi-sujets
+  abandonné, APK ~11,2 Mo, tests 443. À tester : même photo
+  d'objet en appui long (sticker attendu, par l'un ou l'autre
+  moteur), puis personne et animal, Enregistrer album
+  Stickers ; si échec, capture + journal.
+
 ## Fait en 0.6.4
 
 - Sticker « already initialized » 0.6.2 : `MlKit.initialize()`

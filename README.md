@@ -9,9 +9,30 @@ le sticker, au téléchargement unique du modèle de détourage ML Kit par
 Google Play services (voir plus bas). Aucune photo n'est jamais envoyée.
 
 Application écrite de zéro en Java avec le framework Android, plus
-ML Kit Subject Segmentation pour le détourage du sticker (dépendances
-épinglées et vérifiées, voir `libs/README.md`). Interface en français.
+ML Kit Subject Segmentation et un moteur U²-Netp embarqué pour le
+détourage du sticker (dépendances épinglées et vérifiées, voir
+`libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
+
+## Version 0.6.5 — sticker : ML Kit simplifié + secours U²-Netp embarqué
+
+Retour terrain 0.6.4 : crash natif ML Kit pendant le détourage
+d'une photo d'objet, deux fois (journal : « processus de
+détourage interrompu », application épargnée par l'isolation
+`:sticker`). Diagnostic : combinaison masque premier plan +
+masques multi-sujets à 1600 px, utilisée par aucun exemple
+officiel (Androidify : bitmap premier plan seul ;
+googlesamples : multi seul). Correction en échelle : ML Kit
+façon Androidify (bitmap premier plan seul, 1024 px, copie
+ARGB_8888), et si ML Kit échoue, ne trouve rien, expire ou
+meurt, bascule automatique sur **U²-Netp embarqué**
+(généraliste personnes/animaux/objets, Apache 2.0, ONNX
+Runtime mobile MIT, hors ligne, aucun Play services).
+Un moteur selfie personnes-uniquement a été écarté : la photo
+de test est un objet. Pertes assumées : sélecteur
+multi-sujets abandonné (un sujet combiné), qualité du secours
+inférieure (entrée 320), APK 1,73 → ~11,2 Mo. Tests JVM 443.
+Provenance et empreintes du modèle : `libs/README.md`.
 
 ## Version 0.6.4 — sticker (init ML Kit une fois) + coffre (suppression sans crash)
 

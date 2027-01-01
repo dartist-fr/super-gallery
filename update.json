@@ -1,7 +1,7 @@
 {
-  "version": "0.6.4",
-  "versionCode": 22,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.4/Pixelle-0_6_4.apk",
-  "sha256": "e802c6aa033c6a6aaca02020fdb23b8c0071d39dedb5bc2bc0ee342bc86ef0ea",
-  "notes": "Sticker : initialisation ML Kit exactement une fois. En 0.6.2, le modèle était initialisé deux fois dans le processus de détourage, et la deuxième fois levait « MlKitContext is already initialized », d'où l'encadré « Détourage indisponible » avant même le téléchargement du modèle. Comparaison faite avec les applis open source de référence (Androidify, exemples officiels ML Kit) : même enchaînement vérification du modèle, téléchargement avec progression, détourage. Réessayer et les stickers suivants ne replantent plus sur cette étape. Coffre : supprimer le dernier élément depuis la visionneuse ne renvoie plus sur l'écran d'accueil, et réanalyse complète du coffre (suppression sans perte si l'index échoue, import tout-ou-rien, export pré-contrôlé). Tout reste débloqué, sans publicité."
+  "version": "0.6.5",
+  "versionCode": 23,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.6.5/Pixelle-0_6_5.apk",
+  "sha256": "2f9160efec83848b84574e4f126dc52d2d0ace39e900871c2236474dbdb50709",
+  "notes": "Sticker : deux moteurs de détourage. Le modèle ML Kit s'arrêtait en plein détourage sur une photo d'objet ; il est maintenant simplifié comme dans les applis de référence (une seule sortie, image réduite à 1024 px). Et si il échoue, ne trouve aucun sujet ou s'arrête encore, un second moteur généraliste embarqué dans l'application (U²-Netp : personnes, animaux et objets, entièrement hors ligne, sans services Google) prend automatiquement le relais, sans encadré d'erreur. Le choix entre plusieurs sujets disparaît au profit d'un seul sujet combiné, plus fiable. L'application passe d'environ 1,7 à 11 Mo à cause du moteur et du modèle embarqués. Tout reste débloqué, sans publicité."
 }
