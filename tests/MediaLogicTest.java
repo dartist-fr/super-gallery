@@ -899,6 +899,78 @@ public class MediaLogicTest {
         check(ScrollLogic.restoreRowForItem(10, 3, 4, 0) == -1,
                 "aucune rangée : aucun index");
 
+        // Défilement rapide glissable (0.7.2) : fraction du rail
+        // proportionnelle à la position dans la liste.
+        check(ScrollLogic.indexForFraction(0, 11000) == 0,
+                "poignée en haut : premier élément");
+        check(ScrollLogic.indexForFraction(1, 11000) == 10999,
+                "poignée en bas : dernier élément");
+        check(ScrollLogic.indexForFraction(0.5, 11000) == 5500,
+                "poignée au milieu : élément médian (arrondi)");
+        check(ScrollLogic.indexForFraction(-0.3, 100) == 0,
+                "fraction négative bornée");
+        check(ScrollLogic.indexForFraction(1.4, 100) == 99,
+                "fraction > 1 bornée");
+        check(ScrollLogic.indexForFraction(Double.NaN, 100) == 0,
+                "fraction NaN traitée comme 0");
+        check(ScrollLogic.indexForFraction(0.5, 0) == -1,
+                "liste vide : aucun index");
+        check(ScrollLogic.indexForFraction(0.5, 1) == 0,
+                "un seul élément : index 0");
+        check(Math.abs(ScrollLogic.fractionForIndex(0, 11000)) < 1e-9,
+                "premier élément : fraction 0");
+        check(Math.abs(ScrollLogic.fractionForIndex(10999, 11000) - 1)
+                < 1e-9, "dernier élément : fraction 1");
+        check(ScrollLogic.indexForFraction(
+                ScrollLogic.fractionForIndex(4321, 11000), 11000) == 4321,
+                "aller-retour index/fraction stable");
+        check(ScrollLogic.fractionForIndex(5, 1) == 0,
+                "un seul élément : fraction 0");
+        check(ScrollLogic.scrollForFraction(0.25, 4000) == 1000,
+                "ScrollView : quart du contenu");
+        check(ScrollLogic.scrollForFraction(1, 4000) == 4000,
+                "ScrollView : bas du contenu");
+        check(Math.abs(ScrollLogic.fractionForScroll(1000, 4000) - 0.25)
+                < 1e-9, "ScrollView : fraction du scrollY");
+        check(ScrollLogic.fractionForScroll(100, 0) == 0,
+                "ScrollView non défilable : fraction 0");
+
+        // Bulle mois + articles : plage du mois dans la timeline
+        // décroissante et graduations d'années du rail.
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        long[] dates = new long[7];
+        int[][] ymd = {{2026, 11, 30}, {2026, 11, 15}, {2026, 11, 2},
+                {2026, 10, 20}, {2025, 11, 5}, {2025, 0, 10},
+                {2024, 5, 1}};
+        for (int i = 0; i < ymd.length; i++) {
+            cal.clear();
+            cal.set(ymd[i][0], ymd[i][1], ymd[i][2], 12, 0, 0);
+            dates[i] = cal.getTimeInMillis();
+        }
+        int[] dec = ScrollLogic.monthRange(dates, 1);
+        check(dec != null && dec[0] == 0 && dec[1] == 3
+                && dec[2] == 2026 && dec[3] == 11,
+                "décembre 2026 : 3 articles, plage 0-3");
+        int[] nov = ScrollLogic.monthRange(dates, 3);
+        check(nov != null && nov[0] == 3 && nov[1] == 4
+                && nov[3] == 10, "novembre 2026 : 1 article");
+        int[] dec25 = ScrollLogic.monthRange(dates, 4);
+        check(dec25 != null && dec25[2] == 2025 && dec25[3] == 11
+                && dec25[1] - dec25[0] == 1,
+                "même mois autre année : pas de fusion");
+        check(ScrollLogic.monthRange(dates, 99)[0] == 6,
+                "index hors liste borné au dernier mois");
+        check(ScrollLogic.monthRange(new long[0], 0) == null,
+                "timeline vide : pas de mois");
+        List<int[]> ticks = ScrollLogic.yearTicks(dates);
+        check(ticks.size() == 3 && ticks.get(0)[0] == 2026
+                && ticks.get(0)[1] == 0 && ticks.get(1)[0] == 2025
+                && ticks.get(1)[1] == 4 && ticks.get(2)[0] == 2024
+                && ticks.get(2)[1] == 6,
+                "années du rail : 2026, 2025, 2024 à leur premier index");
+        check(ScrollLogic.yearTicks(new long[0]).isEmpty(),
+                "timeline vide : aucune année");
+
 
         // ---- 0.5.0 vague 1 : nettoyage intelligent -------------------------
         int[] checker = new int[64 * 64];
@@ -1409,19 +1481,8 @@ public class MediaLogicTest {
         check(MemoriesLogic.OCR_HONESTY.contains("Captures éphémères"),
                 "0.7.0 : OCR captures annoncé honnêtement");
 
-        // 0.7.1 : flèches de défilement rapide.
-        check(ScrollLogic.fastScrollOffset(true, 1000, 120) == 850
-                        && ScrollLogic.fastScrollOffset(false, 1000, 120)
-                                == -850,
-                "0.7.1 : saut flèche = 85 % de l'écran");
-        check(ScrollLogic.fastScrollOffset(true, 100, 120) == 120
-                        && ScrollLogic.fastScrollOffset(false, 0, 120)
-                                == -120,
-                "0.7.1 : saut flèche minimum garanti");
-        check(ScrollLogic.fastScrollTarget(true, 500) == 499
-                        && ScrollLogic.fastScrollTarget(false, 500) == 0
-                        && ScrollLogic.fastScrollTarget(true, 0) == -1,
-                "0.7.1 : appui long flèche haut/bas borné");
+        // 0.7.1 flèches remplacées en 0.7.2 par la poignée
+        // glissable : tests proportionnels plus haut.
 
         // 0.7.1 lot 1 : verrou d'application.
         check(!AppLockLogic.expired(true, true, 1000L, 1000L + 30_000L)
