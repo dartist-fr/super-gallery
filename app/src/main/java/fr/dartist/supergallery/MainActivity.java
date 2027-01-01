@@ -663,46 +663,6 @@ public class MainActivity extends Activity {
         showScreen(screen, false);
     }
 
-    /** Fond flouté de la pilule : copie de la zone d'écran dessous. */
-    private final class GlassBackdrop extends View {
-        private boolean drawing = false;
-
-        GlassBackdrop() {
-            super(MainActivity.this);
-            if (Build.VERSION.SDK_INT >= 31) {
-                setRenderEffect(RenderEffect.createBlurEffect(
-                        dp(20), dp(20), Shader.TileMode.CLAMP));
-            }
-            getViewTreeObserver().addOnDrawListener(() -> {
-                if (!drawing && getVisibility() == VISIBLE) invalidate();
-            });
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (screensBox == null || drawing) return;
-            int[] mine = new int[2];
-            int[] theirs = new int[2];
-            getLocationOnScreen(mine);
-            screensBox.getLocationOnScreen(theirs);
-            canvas.save();
-            android.graphics.Path clip = new android.graphics.Path();
-            clip.addRoundRect(new RectF(0, 0, getWidth(), getHeight()),
-                    dp(36), dp(36), android.graphics.Path.Direction.CW);
-            canvas.clipPath(clip);
-            canvas.translate(theirs[0] - mine[0], theirs[1] - mine[1]);
-            drawing = true;
-            try {
-                screensBox.draw(canvas);
-            } catch (Exception ignored) {
-            } finally {
-                drawing = false;
-            }
-            canvas.restore();
-        }
-    }
-
     private void buildBottomNav(FrameLayout root) {
         // Groupe unique centré : pilule + espace + corbeille, marges
         // gauche/droite égales par construction (CENTER_HORIZONTAL).
@@ -714,28 +674,24 @@ public class MainActivity extends Activity {
                         (theme.accent & 0x00FFFFFF) | 0x55000000});
         haloBg.setCornerRadius(dp(40));
         halo.setBackground(haloBg);
+        // Largeur fixe (groupe 322 dp) : un MATCH_PARENT ici
+        // gonflerait bottomBar (wrap_content) à tout l'écran.
         FrameLayout.LayoutParams haloParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(46));
-        haloParams.gravity = Gravity.BOTTOM;
+                dp(322), dp(46));
+        haloParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         haloParams.setMargins(dp(6), 0, dp(6), -dp(10));
         bottomBar.addView(halo, haloParams);
 
         bottomGroup = row();
         bottomGroup.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout pillBox = new FrameLayout(this);
-        if (Build.VERSION.SDK_INT >= 31) {
-            // Verre dépoli (0.5.0) : couche arrière redessinant le
-            // contenu sous la pilule, floutée par RenderEffect, teinte
-            // translucide par-dessus, icônes au-dessus non floutées.
-            pillBox.setBackground(rounded(
-                    theme.dark ? 0x8C1C1C22 : 0x8CFFFFFF, 36));
-            GlassBackdrop backdrop = new GlassBackdrop();
-            pillBox.addView(backdrop, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT));
-        } else {
-            pillBox.setBackground(rounded(theme.nav, 36));
-        }
+        // Pilule opaque nette, centrée en bas (retour 0.4.6).
+        // Le verre dépoli 0.5.0 redessinait screensBox dans une
+        // couche MATCH_PARENT d'un parent wrap_content : la barre
+        // gonflait à tout l'écran, icônes au milieu, galerie
+        // floutée par-dessus (capture Pixel du 2027-01-01).
+        // Aucun redraw de contenu, aucun flou hors carte de tri.
+        pillBox.setBackground(rounded(theme.nav, 36));
         navIndicator = new View(this);
         GradientDrawable indBg = new GradientDrawable();
         indBg.setShape(GradientDrawable.OVAL);
@@ -3693,13 +3649,15 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.5.0", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.5.1", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.5.0")
-                .setMessage("• Nettoyage intelligent : photos "
+                .setTitle("Nouveautés 0.5.1")
+                .setMessage("• Correction visuelle : écran net, "
+                        + "barre de navigation recentrée en bas.\n"
+                        + "• Nettoyage intelligent : photos "
                         + "similaires visuelles, photos floues à "
                         + "vérifier, espace récupérable.\n"
                         + "• Coffre chiffré AES-GCM, schéma 3x3 en "
@@ -3710,7 +3668,7 @@ public class MainActivity extends Activity {
                         + "• Recadrage vidéo, masque pinceau, collages "
                         + "de 2 à 9 photos.\n"
                         + "• La photo grandit depuis sa miniature, "
-                        + "pilule verre dépoli, police arrondie.\n"
+                        + "police arrondie.\n"
                         + "• Tout reste débloqué, sans publicité.")
                 .setPositiveButton("OK", null)
                 .show());
