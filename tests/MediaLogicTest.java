@@ -210,6 +210,62 @@ public class MediaLogicTest {
                 "grosses photos seulement");
         check("11 048".equals(CleanLogic.formatCount(11048)), "compteur formaté");
 
+        // ---- Périmètre swipe & clean (0.6.6) ----
+        MediaItem photo = new MediaItem("content://x/p", "PXL_1.jpg", "b",
+                "Camera", "DCIM/Camera/", "image/jpeg", nowMs, 1000,
+                1080, 2400, 0, false, false);
+        MediaItem shotPath = new MediaItem("content://x/s1", "image.png", "b",
+                "Screenshots", "Pictures/Screenshots/", "image/png", nowMs,
+                1000, 1080, 2400, 0, false, false);
+        MediaItem shotName = new MediaItem("content://x/s2",
+                "Screenshot_20270101.png", "b", "Download", "Download/",
+                "image/png", nowMs, 1000, 800, 600, 0, false, false);
+        MediaItem shotDims = new MediaItem("content://x/s3", "recu.png", "b",
+                "Download", "Download/", "image/png", nowMs, 1000,
+                1080, 2400, 0, false, false);
+        MediaItem scopeVideo = new MediaItem("content://x/v", "VID_1.mp4", "b",
+                "Camera", "DCIM/Camera/", "video/mp4", nowMs, 1000,
+                1080, 2400, 5000, true, false);
+        check(!CleanLogic.isScreenshot(photo, 1080, 2400),
+                "photo appareil aux dimensions écran : pas une capture");
+        check(CleanLogic.isScreenshot(shotPath, 1080, 2400),
+                "capture par dossier Screenshots");
+        check(CleanLogic.isScreenshot(shotName, 1080, 2400),
+                "capture par nom Screenshot_");
+        check(CleanLogic.isScreenshot(shotDims, 1080, 2400),
+                "capture par dimensions écran hors appareil");
+        check(!CleanLogic.isScreenshot(scopeVideo, 1080, 2400),
+                "vidéo jamais capture");
+        List<MediaItem> scopeItems = java.util.Arrays.asList(
+                photo, shotPath, shotName, shotDims, scopeVideo);
+        check(CleanLogic.filterScope(scopeItems, CleanLogic.SCOPE_ALL,
+                1080, 2400).size() == 5, "périmètre tout confondu");
+        check(CleanLogic.filterScope(scopeItems, CleanLogic.SCOPE_PHOTOS,
+                1080, 2400).size() == 1, "périmètre photos hors captures");
+        check(CleanLogic.filterScope(scopeItems, CleanLogic.SCOPE_SCREENSHOTS,
+                1080, 2400).size() == 3, "périmètre captures");
+        check(CleanLogic.filterScope(scopeItems, CleanLogic.SCOPE_VIDEOS,
+                1080, 2400).size() == 1, "périmètre vidéos");
+        check(CleanLogic.normalizeScope(99) == CleanLogic.SCOPE_ALL,
+                "périmètre inconnu retombe sur tout");
+        check(!CleanLogic.scopeAllowsImages(CleanLogic.SCOPE_VIDEOS)
+                && CleanLogic.scopeAllowsImages(CleanLogic.SCOPE_SCREENSHOTS),
+                "similaires/rafales refusés en vidéos");
+        check(!CleanLogic.scopeAllowsBlur(CleanLogic.SCOPE_SCREENSHOTS)
+                && !CleanLogic.scopeAllowsBlur(CleanLogic.SCOPE_VIDEOS)
+                && CleanLogic.scopeAllowsBlur(CleanLogic.SCOPE_PHOTOS),
+                "photos floues hors captures et vidéos");
+        check(CleanLogic.scopeEmptyMessage(CleanLogic.SCOPE_SCREENSHOTS)
+                .contains("capture"), "message session vide captures");
+        check(StickerLogic.canOpenSticker(true, false, false, false),
+                "sticker photo courante autorisé");
+        check(!StickerLogic.canOpenSticker(false, false, false, false),
+                "sticker page voisine refusé");
+        check(!StickerLogic.canOpenSticker(true, true, false, false)
+                && !StickerLogic.canOpenSticker(true, false, true, false)
+                && !StickerLogic.canOpenSticker(true, false, false, true),
+                "sticker refusé vidéo/coffre/corbeille");
+
         // ---- Doublons : candidats par taille, puis empreinte ----
         List<MediaItem> dupItems = new ArrayList<>();
         dupItems.add(at("d1.jpg", 2026, Calendar.DECEMBER, 1, 9, 1000, false));
