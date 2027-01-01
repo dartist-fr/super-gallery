@@ -96,6 +96,9 @@ public class MainActivity extends Activity {
     private static final int REQ_MEDIA_LOCATION = 8;
     private static final int REQ_VAULT_EXPORT = 9;
     private static final int REQ_VAULT_IMPORT = 10;
+    private static final int REQ_EPHEMERAL_FOLDER = 11;
+    private static final int REQ_EPHEMERAL_TRASH = 12;
+    private static final int REQ_POST_NOTIFICATIONS = 13;
 
     private static final int SCR_PHOTOS = 0;
     private static final int SCR_ALBUMS = 1;
@@ -107,6 +110,7 @@ public class MainActivity extends Activity {
     private static final int SCR_REVIEW = 7;
     private static final int SCR_GROUPS = 8;
     private static final int SCR_VAULT = 9;
+    private static final int SCR_EPHEMERAL = 10;
 
     private static final int LIST_FAVORITES = 0;
     private static final int LIST_VIDEOS = 1;
@@ -120,6 +124,16 @@ public class MainActivity extends Activity {
     private static final int PINK = 0xFFFF4D8D;
 
     private Store store;
+    private EphemeralStore ephemeral;
+    private int ephemeralTab = 0; // 0 accueil, 1 programmées, 2 grille, 3 collections, 4 réglages
+    private int ephemeralFilter = EphemeralLogic.FILTER_ALL;
+    private String ephemeralQuery = "";
+    private String ephemeralCollection = null;
+    private final Set<String> ephemeralSelection = new LinkedHashSet<>();
+    private List<MediaItem> pendingEphemeralTrash = new ArrayList<>();
+    private boolean ephemeralSession = false;
+    private boolean ocrRunning = false;
+    private final boolean[] ocrCancelled = {false};
     private Theme theme;
     private VaultStore vault;
     private AiIndex aiIndex;
@@ -278,6 +292,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         CrashLog.install(this);
         store = new Store(this);
+        ephemeral = new EphemeralStore(this);
         theme = Theme.from(this, store);
         vault = new VaultStore(this);
         aiIndex = new AiIndex(this);
@@ -297,6 +312,11 @@ public class MainActivity extends Activity {
             scrollKeeper.restoreFrom(savedInstanceState, "scrollPositions");
         }
         buildUi();
+        handleEphemeralIntent(getIntent());
+        if (ephemeral.enabled()) {
+            ScreenshotWatcherService.start(this);
+            EphemeralEngine.processDue(this);
+        }
         if (store.appLock() && store.hasPin()) {
             showAppLock();
         } else {
@@ -309,6 +329,23 @@ public class MainActivity extends Activity {
             requestMediaPermissions();
             refresh();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleEphemeralIntent(intent);
+    }
+
+    /** Notification Captures éphémères : ouvrir le bon onglet. */
+    private void handleEphemeralIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra(EphemeralEngine.EXTRA_OPEN_TAB)) {
+            return;
+        }
+        ephemeralTab = Math.max(0, Math.min(4,
+                intent.getIntExtra(EphemeralEngine.EXTRA_OPEN_TAB, 0)));
+        showScreen(SCR_EPHEMERAL, true);
     }
 
     @Override
@@ -502,6 +539,8 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_PERMISSIONS) {
             if (hasAnyMediaPermission()) loadMedia();
             refresh();
+        } else if (requestCode == REQ_POST_NOTIFICATIONS) {
+            if (screen == SCR_EPHEMERAL) showScreen(SCR_EPHEMERAL, false);
         } else if (requestCode == REQ_MEDIA_LOCATION) {
             if (grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -867,7 +906,8 @@ public class MainActivity extends Activity {
     private void updateNav() {
         boolean showNav = screen == SCR_PHOTOS || screen == SCR_ALBUMS
                 || screen == SCR_SEARCH || screen == SCR_SETTINGS
-                || screen == SCR_LIST || screen == SCR_CLEAN;
+                || screen == SCR_LIST || screen == SCR_CLEAN
+                || screen == SCR_EPHEMERAL;
         // Pendant la sélection, le panneau bas remplace la navigation,
         // comme sur la capture de référence.
         bottomBar.setVisibility(showNav && !selectionPanelVisible()
@@ -929,10 +969,12 @@ public class MainActivity extends Activity {
             scrollKeeper.reset("groups-thumbs");
         }
         if (target == SCR_ALBUMS || target == SCR_SEARCH
-                || target == SCR_CLEAN || target == SCR_LIST) {
+                || target == SCR_CLEAN || target == SCR_LIST
+                || target == SCR_EPHEMERAL) {
             ensureFullMedia();
         }
         if (target == SCR_SEARCH || target == SCR_SETTINGS || target == SCR_CLEAN
+                || target == SCR_EPHEMERAL
                 || target == SCR_SESSION || target == SCR_REVIEW || target == SCR_GROUPS
                 || target == SCR_VAULT) {
             View old = screenViews.remove(target);
@@ -945,6 +987,7 @@ public class MainActivity extends Activity {
                 case SCR_SESSION: built = buildSessionScreen(); break;
                 case SCR_REVIEW: built = buildReviewScreen(); break;
                 case SCR_VAULT: built = buildVaultScreen(); break;
+                case SCR_EPHEMERAL: built = buildEphemeralScreen(); break;
                 default: built = buildGroupsScreen(); break;
             }
             screenViews.put(target, built);
@@ -2100,7 +2143,8 @@ public class MainActivity extends Activity {
                 refresh();
                 updateLoading();
                 // Écrans reconstruits avec les compteurs complets.
-                if (screen == SCR_SEARCH || screen == SCR_CLEAN) {
+                if (screen == SCR_SEARCH || screen == SCR_CLEAN
+                        || screen == SCR_EPHEMERAL) {
                     showScreen(screen, false);
                 }
                 maybeStartAi();
@@ -2913,6 +2957,57 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EPHEMERAL_FOLDER) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    ephemeral.setFolderUri(tree.toString());
+                    toast("Dossier accordé : les suppressions programmées "
+                            + "se feront sans dialogue");
+                    new Thread(() -> {
+                        EphemeralEngine.processDue(this);
+                        runOnUiThread(() -> {
+                            loadMedia();
+                            if (screen == SCR_EPHEMERAL) {
+                                showScreen(SCR_EPHEMERAL, false);
+                            }
+                        });
+                    }).start();
+                } catch (Exception e) {
+                    toast("Accès au dossier refusé, rien n'a changé");
+                }
+            } else {
+                toast("Aucun dossier choisi, suppressions via la "
+                        + "corbeille système avec votre accord");
+            }
+            if (screen == SCR_EPHEMERAL) showScreen(SCR_EPHEMERAL, false);
+            return;
+        }
+        if (requestCode == REQ_EPHEMERAL_TRASH) {
+            if (resultCode == RESULT_OK) {
+                long bytes = 0;
+                for (MediaItem item : pendingEphemeralTrash) {
+                    ephemeral.unschedule(item.uri);
+                    ephemeral.recordTrashed(item.sizeBytes);
+                    bytes += Math.max(0, item.sizeBytes);
+                }
+                toast(pendingEphemeralTrash.size()
+                        + " capture(s) à la corbeille · "
+                        + MediaLogic.formatSize(bytes)
+                        + " (récupérables 30 jours)");
+                pendingEphemeralTrash = new ArrayList<>();
+                ephemeralSelection.clear();
+                loadMedia();
+            } else {
+                toast("Suppression annulée, rien n'a été effacé");
+            }
+            if (screen == SCR_EPHEMERAL) showScreen(SCR_EPHEMERAL, false);
+            return;
+        }
         if (requestCode == REQ_CLEAN_TRASH) {
             if (resultCode == RESULT_OK) {
                 // Suppressions confirmées : marquer triés, vider la vérification.
@@ -3156,6 +3251,20 @@ public class MainActivity extends Activity {
         }
 
         body.addView(buildMemoriesPlacesCard());
+        body.addView(searchButtonRow(
+                searchButton(IconView.CALENDAR, "Captures éphémères",
+                        ephemeral.enabled() ? "actif" : null, true,
+                        v -> {
+                            ephemeralTab = 0;
+                            showScreen(SCR_EPHEMERAL, true);
+                        }),
+                searchButton(IconView.TRASH, "Programmées",
+                        String.valueOf(EphemeralLogic.pendingCount(
+                                ephemeral.scheduled())), true,
+                        v -> {
+                            ephemeralTab = 1;
+                            showScreen(SCR_EPHEMERAL, true);
+                        })));
         if (!store.aiEnabled()) {
             // État « IA désactivée », comme la vidéo : aucune analyse,
             // aucune batterie utilisée, recherche nom/album/date active.
@@ -3714,13 +3823,28 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.6.6", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.0", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.6.6")
-                .setMessage("• Sticker : les stickers "
+                .setTitle("Nouveautés 0.7.0")
+                .setMessage("• Captures éphémères : nouvelle section "
+                        + "(Super Delete, Recherche, Réglages). À chaque "
+                        + "capture d'écran, une fenêtre propose de la "
+                        + "supprimer dans 45 minutes, 2 heures ou 3 jours "
+                        + "(durées modifiables, toutes débloquées), de la "
+                        + "conserver, de la partager puis la supprimer, "
+                        + "de la modifier. Programmées avec compte à "
+                        + "rebours et annulation, collections illimitées, "
+                        + "grille par jour, tri en glissant, recherche "
+                        + "par le texte des captures (OCR sur l'appareil, "
+                        + "rien n'est envoyé), mode silencieux, rappel "
+                        + "mensuel. Suppression sans dialogue si vous "
+                        + "accordez le dossier Screenshots, sinon "
+                        + "corbeille système avec votre accord : Android "
+                        + "l'impose.\n"
+                        + "• Sticker : les stickers "
                         + "s'enchaînent. Après en avoir fermé un, "
                         + "l'appui long sur une autre photo relance "
                         + "le détourage (la page voisine promue par "
@@ -3989,6 +4113,15 @@ public class MainActivity extends Activity {
         featCard.addView(settingRow(IconView.TRASH, "Super Delete",
                 "Glisser pour nettoyer photos et vidéos", null, true,
                 v -> showScreen(SCR_CLEAN, true)));
+        featCard.addView(divider());
+        featCard.addView(settingRow(IconView.CALENDAR, "Captures éphémères",
+                ephemeral.enabled()
+                        ? "Actif : fenêtre après chaque capture"
+                        : "Suppression programmée des captures d'écran",
+                null, true, v -> {
+                    ephemeralTab = 0;
+                    showScreen(SCR_EPHEMERAL, true);
+                }));
         featCard.addView(divider());
         featCard.addView(settingRow(IconView.FILTER, "Filtrer les médias", null,
                 filterLabel(store.mediaFilter()), true, v -> chooseFilter()));
@@ -4267,6 +4400,1226 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    // ---- Captures éphémères (0.7.0) ------------------------------------------
+    // Intégration de l'application de référence « Mark » en
+    // réimplémentation originale : fenêtre après capture, délais tous
+    // débloqués, programmées, collections illimitées, recherche OCR
+    // sur l'appareil, mode silencieux. Aucun abonnement, aucune pub.
+
+    private View ephemeralEntryCard() {
+        LinearLayout card = column();
+        card.setBackground(rounded(theme.card, 22));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams params = matchWrap();
+        params.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(params);
+        LinearLayout top = row();
+        top.addView(new IconView(this, IconView.CALENDAR, theme.accent),
+                new LinearLayout.LayoutParams(dp(26), dp(26)));
+        LinearLayout texts = column();
+        texts.setPadding(dp(12), 0, dp(8), 0);
+        texts.setLayoutParams(weight(1f));
+        texts.addView(text("Captures éphémères", 16, theme.text, true));
+        int pending = EphemeralLogic.pendingCount(ephemeral.scheduled());
+        texts.addView(text(ephemeral.enabled()
+                        ? "Actif · " + pending + " en attente · "
+                                + EphemeralLogic.statsLabel(
+                                        ephemeral.deletedCount(),
+                                        ephemeral.freedBytes(),
+                                        ephemeral.trashBytes())
+                        : "Suppression programmée des captures d'écran, "
+                                + "tout débloqué",
+                12, theme.muted, false));
+        top.addView(texts);
+        top.addView(new IconView(this, IconView.CHEVRON, theme.muted),
+                new LinearLayout.LayoutParams(dp(18), dp(18)));
+        card.addView(top);
+        card.setOnClickListener(v -> {
+            ephemeralTab = 0;
+            showScreen(SCR_EPHEMERAL, true);
+        });
+        return card;
+    }
+
+    private List<MediaItem> ephemeralScreenshots() {
+        return EphemeralEngine.screenshotsOf(this, allMedia);
+    }
+
+    private View buildEphemeralScreen() {
+        LinearLayout layout = column();
+        LinearLayout header = row();
+        header.setPadding(dp(12), dp(14), dp(16), dp(6));
+        FrameLayout back = circleButton(IconView.BACK, theme.text,
+                theme.card, 46, v -> onBackPressed());
+        header.addView(back);
+        LinearLayout titles = column();
+        titles.setPadding(dp(12), 0, 0, 0);
+        titles.setLayoutParams(weight(1f));
+        titles.addView(text("Captures éphémères", 24, theme.text, true));
+        List<MediaItem> shots = ephemeralScreenshots();
+        titles.addView(text(CleanLogic.formatCount(shots.size())
+                        + " captures · "
+                        + EphemeralLogic.pendingCount(ephemeral.scheduled())
+                        + " programmée(s)",
+                12, theme.muted, false));
+        header.addView(titles);
+        FrameLayout gear = circleButton(IconView.SETTINGS, theme.text,
+                theme.card, 46, v -> {
+                    ephemeralTab = 4;
+                    showScreen(SCR_EPHEMERAL, false);
+                });
+        header.addView(gear);
+        layout.addView(header);
+
+        // Onglets : Accueil / Programmées / Captures / Collections.
+        LinearLayout tabs = row();
+        tabs.setPadding(dp(16), dp(4), dp(16), dp(10));
+        String[] labels = {"Accueil", "Programmées", "Captures", "Collections"};
+        for (int i = 0; i < labels.length; i++) {
+            final int tab = i;
+            boolean selected = ephemeralTab == tab;
+            Button pill = pillButton(labels[i],
+                    selected ? theme.accent : theme.card,
+                    selected ? theme.onAccent : theme.text,
+                    v -> {
+                        ephemeralTab = tab;
+                        showScreen(SCR_EPHEMERAL, false);
+                    });
+            pill.setTextSize(13);
+            LinearLayout.LayoutParams pillParams = weight(1f);
+            pillParams.setMargins(i == 0 ? 0 : dp(3), 0,
+                    i == labels.length - 1 ? 0 : dp(3), 0);
+            pill.setLayoutParams(pillParams);
+            tabs.addView(pill);
+        }
+        layout.addView(tabs);
+
+        ScrollView scroll = new ScrollView(this);
+        scrollKeeper.register(scroll, "ephemeral-" + ephemeralTab);
+        LinearLayout body = column();
+        body.setPadding(dp(16), 0, dp(16), dp(112));
+        scroll.addView(body);
+        layout.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        switch (ephemeralTab) {
+            case 1:
+                buildEphemeralProgrammed(body);
+                break;
+            case 2:
+                buildEphemeralGrid(body, shots);
+                break;
+            case 3:
+                buildEphemeralCollections(body, shots);
+                break;
+            case 4:
+                buildEphemeralSettings(body);
+                break;
+            default:
+                buildEphemeralHome(body, shots);
+                break;
+        }
+        return layout;
+    }
+
+    private LinearLayout ephemeralCard(LinearLayout body) {
+        LinearLayout card = column();
+        card.setBackground(rounded(theme.card, 22));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams params = matchWrap();
+        params.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(params);
+        body.addView(card);
+        return card;
+    }
+
+    private void buildEphemeralHome(LinearLayout body, List<MediaItem> shots) {
+        // Activation.
+        LinearLayout activation = ephemeralCard(body);
+        activation.addView(switchRow(IconView.CALENDAR,
+                "Fenêtre après chaque capture",
+                ephemeral.enabled()
+                        ? "Actif : Pixelle surveille les nouvelles captures"
+                        : "À chaque capture, choisir dans combien de temps "
+                                + "elle sera supprimée",
+                ephemeral.enabled(),
+                (button, isChecked) -> setEphemeralEnabled(isChecked)));
+        if (ephemeral.enabled()
+                && Build.VERSION.SDK_INT >= 23
+                && !Settings.canDrawOverlays(this)) {
+            TextView warn = text("Fenêtre flottante non autorisée : "
+                    + "vous recevrez une notification avec les mêmes "
+                    + "délais à la place.", 12, theme.muted, false);
+            warn.setPadding(dp(38), dp(4), 0, dp(8));
+            activation.addView(warn);
+            Button allow = pillButton("Autoriser la fenêtre flottante",
+                    theme.accent, theme.onAccent,
+                    v -> requestOverlayPermission());
+            activation.addView(allow, matchWrap());
+        }
+        if (!EphemeralEngine.folderGranted(this, ephemeral)) {
+            TextView folderNote = text("Pour supprimer sans dialogue à "
+                    + "l'échéance, choisissez le dossier Screenshots "
+                    + "une fois. Sinon Android demandera votre accord "
+                    + "dans la corbeille système.", 12, theme.muted, false);
+            folderNote.setPadding(dp(38), dp(8), 0, dp(8));
+            activation.addView(folderNote);
+            Button choose = pillButton("Choisir le dossier Screenshots",
+                    theme.surface, theme.text, v -> chooseEphemeralFolder());
+            activation.addView(choose, matchWrap());
+        }
+
+        // Durées affichées, modifiables, toutes débloquées.
+        LinearLayout durations = ephemeralCard(body);
+        durations.addView(text("Supprimer les captures après",
+                16, theme.text, true));
+        TextView durationsNote = text("Votre fenêtre affiche ces durées. "
+                + "Touchez-en une pour la modifier. Toutes débloquées, "
+                + "sans abonnement.", 12, theme.muted, false);
+        durationsNote.setPadding(0, dp(4), 0, dp(12));
+        durations.addView(durationsNote);
+        LinearLayout durationRow = row();
+        for (int slot = 0; slot < 3; slot++) {
+            final int s = slot;
+            String[] parts = EphemeralLogic.delayParts(
+                    ephemeral.delayMinutes(slot));
+            LinearLayout tile = column();
+            tile.setGravity(Gravity.CENTER);
+            tile.setBackground(rounded(slot == 0 ? theme.accent : theme.surface,
+                    20));
+            tile.setPadding(dp(6), dp(14), dp(6), dp(12));
+            TextView number = text(parts[0], 26,
+                    slot == 0 ? theme.onAccent : theme.text, true);
+            number.setGravity(Gravity.CENTER);
+            tile.addView(number);
+            TextView unit = text(parts[1], 12,
+                    slot == 0 ? theme.onAccent : theme.muted, false);
+            unit.setGravity(Gravity.CENTER);
+            tile.addView(unit);
+            LinearLayout.LayoutParams tileParams = weight(1f);
+            tileParams.setMargins(slot == 0 ? 0 : dp(4), 0,
+                    slot == 2 ? 0 : dp(4), 0);
+            tile.setLayoutParams(tileParams);
+            tile.setContentDescription("Durée " + (slot + 1) + " : "
+                    + EphemeralLogic.delayLabel(ephemeral.delayMinutes(slot))
+                    + ", toucher pour modifier");
+            tile.setOnClickListener(v -> chooseEphemeralDelay(
+                    "Durée " + (s + 1), ephemeral.delayMinutes(s),
+                    minutes -> {
+                        ephemeral.setDelayMinutes(s, minutes);
+                        showScreen(SCR_EPHEMERAL, false);
+                    }));
+            durationRow.addView(tile);
+        }
+        durations.addView(durationRow);
+
+        // En attente + statistiques.
+        LinearLayout statsRow = row();
+        int pending = EphemeralLogic.pendingCount(ephemeral.scheduled());
+        LinearLayout pendingCard = column();
+        pendingCard.setBackground(rounded(theme.card, 22));
+        pendingCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        pendingCard.addView(text("🕐 " + pending + " en attente",
+                17, theme.text, true));
+        pendingCard.addView(text("Pas encore supprimée(s) · "
+                        + MediaLogic.formatSize(EphemeralLogic.pendingBytes(
+                                ephemeral.scheduled())),
+                12, theme.muted, false));
+        pendingCard.setOnClickListener(v -> {
+            ephemeralTab = 1;
+            showScreen(SCR_EPHEMERAL, false);
+        });
+        LinearLayout.LayoutParams pendingParams = weight(1f);
+        pendingParams.setMargins(0, 0, dp(6), 0);
+        pendingCard.setLayoutParams(pendingParams);
+        statsRow.addView(pendingCard);
+        LinearLayout statsCard = column();
+        statsCard.setBackground(rounded(theme.accent, 22));
+        statsCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        statsCard.addView(text(
+                CleanLogic.formatCount(ephemeral.deletedCount())
+                        + " supprimée(s)", 17, theme.onAccent, true));
+        statsCard.addView(text(MediaLogic.formatSize(ephemeral.freedBytes())
+                        + " libérés · "
+                        + MediaLogic.formatSize(ephemeral.trashBytes())
+                        + " en corbeille",
+                12, theme.onAccent, false));
+        LinearLayout.LayoutParams statsParams = weight(1f);
+        statsParams.setMargins(dp(6), 0, 0, 0);
+        statsCard.setLayoutParams(statsParams);
+        statsRow.addView(statsCard);
+        LinearLayout.LayoutParams statsRowParams = matchWrap();
+        statsRowParams.setMargins(0, 0, 0, dp(12));
+        statsRow.setLayoutParams(statsRowParams);
+        body.addView(statsRow);
+
+        // Accès rapides.
+        LinearLayout access = ephemeralCard(body);
+        access.addView(settingRow(IconView.CALENDAR, "Programmées",
+                pending + " suppression(s) planifiée(s)", null, true,
+                v -> {
+                    ephemeralTab = 1;
+                    showScreen(SCR_EPHEMERAL, false);
+                }));
+        access.addView(divider());
+        access.addView(settingRow(IconView.PHOTO, "Captures d'écran",
+                CleanLogic.formatCount(shots.size())
+                        + " captures · grille, recherche, tri en glissant",
+                null, true, v -> {
+                    ephemeralTab = 2;
+                    showScreen(SCR_EPHEMERAL, false);
+                }));
+        access.addView(divider());
+        access.addView(settingRow(IconView.ALBUMS, "Collections",
+                ephemeral.collections().size()
+                        + " collection(s), illimitées", null, true,
+                v -> {
+                    ephemeralTab = 3;
+                    showScreen(SCR_EPHEMERAL, false);
+                }));
+        access.addView(divider());
+        access.addView(settingRow(IconView.SPARKLES,
+                "Plus de fonctionnalités",
+                "Mode silencieux, partager et supprimer, rappel "
+                        + "mensuel : tout débloqué", null, true,
+                v -> {
+                    ephemeralTab = 4;
+                    showScreen(SCR_EPHEMERAL, false);
+                }));
+    }
+
+    private void setEphemeralEnabled(boolean enabled) {
+        if (!enabled) {
+            ephemeral.setEnabled(false);
+            ScreenshotWatcherService.stop(this);
+            toast("Captures éphémères désactivé, programmations conservées");
+            showScreen(SCR_EPHEMERAL, false);
+            return;
+        }
+        new NiceDialog.Builder(this)
+                .setTitle("Activer les Captures éphémères ?")
+                .setMessage("Pixelle surveillera les nouvelles captures "
+                        + "d'écran et affichera une fenêtre pour choisir "
+                        + "dans combien de temps les supprimer (ou les "
+                        + "conserver). Un service de premier plan avec "
+                        + "notification permanente est nécessaire, et "
+                        + "la fenêtre flottante demande l'autorisation "
+                        + "« afficher par-dessus les autres applications » "
+                        + "(sinon, notification de repli). Rien n'est "
+                        + "supprimé sans votre choix.")
+                .setNegativeButton("Annuler", (d, w) ->
+                        showScreen(SCR_EPHEMERAL, false))
+                .setPositiveButton("Activer", (d, w) -> {
+                    ephemeral.setEnabled(true);
+                    if (ephemeral.lastSeenMillis() == 0L) {
+                        ephemeral.setLastSeen("",
+                                System.currentTimeMillis());
+                    }
+                    if (Build.VERSION.SDK_INT >= 33
+                            && !granted("android.permission.POST_NOTIFICATIONS")) {
+                        requestPermissions(new String[]{
+                                "android.permission.POST_NOTIFICATIONS"},
+                                REQ_POST_NOTIFICATIONS);
+                    }
+                    ScreenshotWatcherService.start(this);
+                    if (Build.VERSION.SDK_INT >= 23
+                            && !Settings.canDrawOverlays(this)) {
+                        requestOverlayPermission();
+                    }
+                    showScreen(SCR_EPHEMERAL, false);
+                })
+                .show();
+    }
+
+    private void requestOverlayPermission() {
+        try {
+            Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            toast("Réglage de fenêtre flottante indisponible, "
+                    + "notification de repli utilisée");
+        }
+    }
+
+    private void chooseEphemeralFolder() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, REQ_EPHEMERAL_FOLDER);
+        } catch (Exception e) {
+            toast("Sélecteur de dossier indisponible");
+        }
+    }
+
+    private interface DelayChoice {
+        void onChosen(long minutes);
+    }
+
+    private void chooseEphemeralDelay(String title, long currentMinutes,
+                                      DelayChoice choice) {
+        long[] presets = {15, 45, 60, 2 * 60, 6 * 60, 24 * 60,
+                3 * 24 * 60, 7 * 24 * 60, 30 * 24 * 60};
+        String[] labels = new String[presets.length + 1];
+        int selected = -1;
+        for (int i = 0; i < presets.length; i++) {
+            labels[i] = EphemeralLogic.delayLabel(presets[i]);
+            if (presets[i] == currentMinutes) selected = i;
+        }
+        labels[presets.length] = "Personnalisé…";
+        new NiceDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which < presets.length) {
+                        choice.onChosen(presets[which]);
+                    } else {
+                        askCustomDelay(currentMinutes, choice);
+                    }
+                })
+                .show();
+    }
+
+    private void askCustomDelay(long currentMinutes, DelayChoice choice) {
+        EditText input = new EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(currentMinutes));
+        input.setSelection(input.getText().length());
+        input.setHint("Minutes");
+        input.setTextColor(theme.text);
+        input.setHintTextColor(theme.muted);
+        input.setBackground(rounded(theme.surface, 18));
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        box.addView(text("Durée en minutes (1 à 525 600)",
+                13, theme.muted, false));
+        box.addView(input, matchWrap());
+        new NiceDialog.Builder(this)
+                .setTitle("Durée personnalisée")
+                .setView(box)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Valider", (d, w) -> {
+                    try {
+                        long minutes = Long.parseLong(
+                                input.getText().toString().trim());
+                        choice.onChosen(
+                                EphemeralLogic.clampDelayMinutes(minutes));
+                    } catch (NumberFormatException e) {
+                        toast("Durée invalide, rien n'a changé");
+                    }
+                })
+                .show();
+    }
+
+    // ---- Programmées -----------------------------------------------------------
+
+    private void buildEphemeralProgrammed(LinearLayout body) {
+        List<EphemeralLogic.Scheduled> scheduled = ephemeral.scheduled();
+        long now = System.currentTimeMillis();
+        if (!EphemeralEngine.folderGranted(this, ephemeral)) {
+            LinearLayout folder = ephemeralCard(body);
+            folder.addView(text("Dossier à choisir", 16, theme.text, true));
+            TextView note = text("Sans le dossier Screenshots accordé, "
+                    + "Android demande votre accord à chaque échéance "
+                    + "(corbeille système). Choisissez le dossier une "
+                    + "fois pour des suppressions sans dialogue.",
+                    12, theme.muted, false);
+            note.setPadding(0, dp(4), 0, dp(10));
+            folder.addView(note);
+            folder.addView(pillButton("Choisir le dossier Screenshots",
+                    theme.accent, theme.onAccent,
+                    v -> chooseEphemeralFolder()), matchWrap());
+        }
+        if (scheduled.isEmpty()) {
+            LinearLayout empty = ephemeralCard(body);
+            empty.addView(text("Aucune suppression programmée",
+                    16, theme.text, true));
+            TextView note = text("Choisissez un délai dans la fenêtre "
+                    + "après capture, ou sélectionnez des captures dans "
+                    + "l'onglet Captures.", 12, theme.muted, false);
+            note.setPadding(0, dp(4), 0, 0);
+            empty.addView(note);
+            return;
+        }
+        List<MediaItem> needsTrash = new ArrayList<>();
+        for (EphemeralLogic.Scheduled item : scheduled) {
+            boolean exists = EphemeralEngine.mediaExists(this, item.uri);
+            LinearLayout card = ephemeralCard(body);
+            LinearLayout top = row();
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackground(rounded(theme.surface, 14));
+            if (exists) {
+                ThumbLoader.get(this).load(item.uri, thumb, 240);
+            }
+            top.addView(thumb, new LinearLayout.LayoutParams(dp(56), dp(96)));
+            LinearLayout texts = column();
+            texts.setPadding(dp(12), 0, 0, 0);
+            texts.setLayoutParams(weight(1f));
+            texts.addView(text(item.name, 14, theme.text, true));
+            String state;
+            if (!exists || item.state == EphemeralLogic.STATE_GONE) {
+                state = "Déjà supprimée manuellement";
+            } else if (item.state == EphemeralLogic.STATE_NEEDS_ACTION) {
+                state = "Échéance atteinte : accord Android requis "
+                        + "(corbeille) ou dossier à choisir";
+            } else {
+                state = "Suppression "
+                        + EphemeralLogic.countdownLabel(item.dueMillis, now)
+                        + " · " + EphemeralLogic.formatDueDate(item.dueMillis);
+            }
+            texts.addView(text(state, 12, theme.muted, false));
+            texts.addView(text(MediaLogic.formatSize(item.sizeBytes),
+                    12, theme.muted, false));
+            top.addView(texts);
+            card.addView(top);
+            LinearLayout actions = row();
+            LinearLayout.LayoutParams actionsParams = matchWrap();
+            actionsParams.setMargins(0, dp(10), 0, 0);
+            actions.setLayoutParams(actionsParams);
+            if (!exists || item.state == EphemeralLogic.STATE_GONE) {
+                Button forget = pillButton("Retirer de la liste",
+                        theme.surface, theme.text, v -> {
+                            ephemeral.unschedule(item.uri);
+                            showScreen(SCR_EPHEMERAL, false);
+                        });
+                forget.setLayoutParams(weight(1f));
+                actions.addView(forget);
+            } else {
+                Button keep = pillButton("Conserver", theme.surface,
+                        theme.text, v -> {
+                            EphemeralEngine.cancel(this, item.uri);
+                            toast("Capture conservée, suppression annulée");
+                            showScreen(SCR_EPHEMERAL, false);
+                        });
+                keep.setLayoutParams(weight(1f));
+                actions.addView(keep);
+                Button nowButton = pillButton("Supprimer maintenant",
+                        RED, Color.WHITE, v -> deleteEphemeralNow(item));
+                LinearLayout.LayoutParams nowParams = weight(1f);
+                nowParams.setMargins(dp(8), 0, 0, 0);
+                nowButton.setLayoutParams(nowParams);
+                actions.addView(nowButton);
+                if (item.state == EphemeralLogic.STATE_NEEDS_ACTION) {
+                    needsTrash.add(new MediaItem(item.uri, item.name, "",
+                            "Screenshots", "Pictures/Screenshots/",
+                            "image/png", item.createdMillis, item.sizeBytes,
+                            0, 0, 0, false, false));
+                }
+            }
+            card.addView(actions);
+        }
+        if (!needsTrash.isEmpty()) {
+            Button trashAll = pillButton(
+                    "Mettre à la corbeille (" + needsTrash.size()
+                            + ", accord Android groupé)",
+                    theme.accent, theme.onAccent,
+                    v -> trashEphemeral(needsTrash));
+            LinearLayout.LayoutParams params = matchWrap();
+            params.setMargins(0, dp(4), 0, dp(12));
+            trashAll.setLayoutParams(params);
+            body.addView(trashAll);
+        }
+    }
+
+    private void deleteEphemeralNow(EphemeralLogic.Scheduled item) {
+        new Thread(() -> {
+            boolean deleted = EphemeralEngine.deleteViaFolder(
+                    this, ephemeral, item);
+            runOnUiThread(() -> {
+                if (deleted) {
+                    ephemeral.recordDeleted(item.sizeBytes);
+                    ephemeral.unschedule(item.uri);
+                    toast("Capture supprimée · "
+                            + MediaLogic.formatSize(item.sizeBytes)
+                            + " libérés");
+                    loadMedia();
+                    showScreen(SCR_EPHEMERAL, false);
+                } else {
+                    trashEphemeral(Collections.singletonList(new MediaItem(
+                            item.uri, item.name, "", "Screenshots",
+                            "Pictures/Screenshots/", "image/png",
+                            item.createdMillis, item.sizeBytes,
+                            0, 0, 0, false, false)));
+                }
+            });
+        }).start();
+    }
+
+    private void trashEphemeral(List<MediaItem> items) {
+        if (items.isEmpty()) return;
+        pendingEphemeralTrash = new ArrayList<>(items);
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!MediaOps.requestTrash(this, items, true,
+                    REQ_EPHEMERAL_TRASH)) {
+                pendingEphemeralTrash = new ArrayList<>();
+                toast("Corbeille système indisponible pour ces captures");
+            }
+        } else {
+            int deleted = MediaOps.deleteDirect(this, items);
+            if (deleted > 0) {
+                for (MediaItem item : items) {
+                    ephemeral.unschedule(item.uri);
+                    ephemeral.recordDeleted(item.sizeBytes);
+                }
+                toast(deleted + " capture(s) supprimée(s)");
+                loadMedia();
+            } else {
+                toast("Suppression impossible sans accord Android");
+            }
+            pendingEphemeralTrash = new ArrayList<>();
+            showScreen(SCR_EPHEMERAL, false);
+        }
+    }
+
+    // ---- Grille captures + recherche OCR ----------------------------------------
+
+    private void buildEphemeralGrid(LinearLayout body, List<MediaItem> shots) {
+        // Recherche texte (OCR sur l'appareil) + nom/date/collection.
+        EditText search = new EditText(this);
+        search.setHint("Rechercher dans vos captures…");
+        search.setText(ephemeralQuery);
+        search.setSelection(ephemeralQuery.length());
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.muted);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setBackground(rounded(theme.card, 26));
+        search.setPadding(dp(18), dp(12), dp(18), dp(12));
+        LinearLayout.LayoutParams searchParams = matchWrap();
+        searchParams.setMargins(0, 0, 0, dp(10));
+        search.setLayoutParams(searchParams);
+        body.addView(search);
+        final Runnable[] pending = new Runnable[1];
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                ephemeralQuery = s.toString();
+                if (pending[0] != null) handler.removeCallbacks(pending[0]);
+                pending[0] = () -> showScreen(SCR_EPHEMERAL, false);
+                handler.postDelayed(pending[0], 400);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        int indexed = ephemeral.ocrCount();
+        LinearLayout ocrCard = ephemeralCard(body);
+        ocrCard.addView(text("Recherche par le texte des captures",
+                15, theme.text, true));
+        TextView ocrNote = text("Les mots, noms, codes et prix sont lus "
+                + "sur votre téléphone (OCR ML Kit, modèle téléchargé "
+                + "une fois par Google Play services). Rien n'est "
+                + "envoyé. " + indexed + " capture(s) déjà lue(s) sur "
+                + shots.size() + ". Étiquettes auto type véhicule/"
+                + "sport : absentes, aucun modèle local fiable ne les "
+                + "distingue honnêtement.", 12, theme.muted, false);
+        ocrNote.setPadding(0, dp(4), 0, dp(10));
+        ocrCard.addView(ocrNote);
+        if (ocrRunning) {
+            Button cancel = pillButton("Annuler la lecture du texte",
+                    theme.surface, theme.text, v -> ocrCancelled[0] = true);
+            ocrCard.addView(cancel, matchWrap());
+        } else if (indexed < shots.size()) {
+            Button index = pillButton("Lire le texte des captures",
+                    theme.accent, theme.onAccent,
+                    v -> startOcrIndex(shots));
+            ocrCard.addView(index, matchWrap());
+        }
+
+        // Filtres + tri en glissant.
+        LinearLayout filterRow = row();
+        String[] filterLabels = {"Toutes", "Programmées", "Conservées"};
+        for (int i = 0; i < filterLabels.length; i++) {
+            final int filter = i;
+            boolean selected = ephemeralFilter == filter;
+            Button pill = pillButton(filterLabels[i],
+                    selected ? theme.accent : theme.card,
+                    selected ? theme.onAccent : theme.text,
+                    v -> {
+                        ephemeralFilter = filter;
+                        showScreen(SCR_EPHEMERAL, false);
+                    });
+            pill.setTextSize(13);
+            LinearLayout.LayoutParams pillParams = weight(1f);
+            pillParams.setMargins(i == 0 ? 0 : dp(3), 0,
+                    i == filterLabels.length - 1 ? 0 : dp(3), 0);
+            pill.setLayoutParams(pillParams);
+            filterRow.addView(pill);
+        }
+        LinearLayout.LayoutParams filterParams = matchWrap();
+        filterParams.setMargins(0, 0, 0, dp(10));
+        filterRow.setLayoutParams(filterParams);
+        body.addView(filterRow);
+
+        List<EphemeralLogic.Scheduled> scheduled = ephemeral.scheduled();
+        List<EphemeralLogic.Collection> collections = ephemeral.collections();
+        List<MediaItem> visible = new ArrayList<>();
+        for (MediaItem item : shots) {
+            if (ephemeralCollection != null) {
+                EphemeralLogic.Collection collection =
+                        EphemeralLogic.findCollection(collections,
+                                ephemeralCollection);
+                if (collection == null
+                        || !collection.uris.contains(item.uri)) continue;
+            }
+            if (!EphemeralLogic.inFilter(item, ephemeralFilter, scheduled)) {
+                continue;
+            }
+            List<String> names = new ArrayList<>();
+            for (EphemeralLogic.Collection collection : collections) {
+                if (collection.uris.contains(item.uri)) {
+                    names.add(collection.name);
+                }
+            }
+            if (!EphemeralLogic.matchesSearch(item, ephemeralQuery,
+                    ephemeral.ocrText(item.uri), names)) {
+                continue;
+            }
+            visible.add(item);
+        }
+
+        Button swipe = pillButton("Glisser et trier ("
+                        + visible.size() + ")",
+                theme.accent, theme.onAccent, v -> {
+                    if (visible.isEmpty()) {
+                        toast("Aucune capture à trier ici");
+                        return;
+                    }
+                    ephemeralSession = true;
+                    store.setCleanScope(CleanLogic.SCOPE_SCREENSHOTS);
+                    startSession("Captures éphémères",
+                            new ArrayList<>(visible));
+                });
+        LinearLayout.LayoutParams swipeParams = matchWrap();
+        swipeParams.setMargins(0, 0, 0, dp(6));
+        swipe.setLayoutParams(swipeParams);
+        body.addView(swipe);
+        TextView swipeNote = text("Dans le tri : glisser à gauche "
+                + "supprime, à droite conserve, vers le haut programme "
+                + "la suppression dans "
+                + EphemeralLogic.delayLabel(ephemeral.defaultDelayMinutes())
+                + ". Annuler possible à chaque carte.",
+                12, theme.muted, false);
+        swipeNote.setPadding(dp(4), 0, dp(4), dp(12));
+        body.addView(swipeNote);
+
+        if (!ephemeralSelection.isEmpty()) {
+            body.addView(ephemeralSelectionBar(visible));
+        }
+        if (ephemeralCollection != null) {
+            LinearLayout collectionBar = row();
+            TextView label = text("Collection « " + ephemeralCollection
+                    + " »", 15, theme.text, true);
+            label.setLayoutParams(weight(1f));
+            collectionBar.addView(label);
+            Button all = pillButton("Toutes", theme.surface, theme.text,
+                    v -> {
+                        ephemeralCollection = null;
+                        showScreen(SCR_EPHEMERAL, false);
+                    });
+            collectionBar.addView(all);
+            LinearLayout.LayoutParams barParams = matchWrap();
+            barParams.setMargins(0, 0, 0, dp(10));
+            collectionBar.setLayoutParams(barParams);
+            body.addView(collectionBar);
+        }
+
+        if (visible.isEmpty()) {
+            LinearLayout empty = ephemeralCard(body);
+            empty.addView(text(shots.isEmpty()
+                    ? "Aucune capture d'écran trouvée"
+                    : "Aucune capture ne correspond",
+                    16, theme.text, true));
+            return;
+        }
+        // Grille groupée par jour, appui long = sélection.
+        int columns = 3;
+        int cellSize = Math.max(dp(90),
+                (getResources().getDisplayMetrics().widthPixels
+                        - dp(32)) / columns);
+        for (CleanLogic.DayGroup group : CleanLogic.groupByDay(
+                visible, System.currentTimeMillis())) {
+            TextView dayTitle = text(group.title + " · " + group.weekday
+                            + " · " + group.items.size(),
+                    15, theme.text, true);
+            dayTitle.setPadding(dp(2), dp(14), 0, dp(8));
+            body.addView(dayTitle);
+            for (int start = 0; start < group.items.size(); start += columns) {
+                LinearLayout rowLayout = row();
+                for (int col = 0; col < columns; col++) {
+                    int index = start + col;
+                    if (index >= group.items.size()) {
+                        View spacer = new View(this);
+                        spacer.setLayoutParams(weight(1f));
+                        rowLayout.addView(spacer);
+                        continue;
+                    }
+                    MediaItem item = group.items.get(index);
+                    FrameLayout cell = new FrameLayout(this);
+                    ImageView image = new ImageView(this);
+                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    image.setBackgroundColor(theme.card);
+                    cell.addView(image, new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+                    ThumbLoader.get(this).load(item.uri, image, 360);
+                    boolean selected = ephemeralSelection.contains(item.uri);
+                    boolean isScheduled = EphemeralLogic.find(
+                            scheduled, item.uri) != null;
+                    if (selected || isScheduled) {
+                        TextView badge = text(selected ? "✓" : "🕐",
+                                13, Color.WHITE, true);
+                        badge.setGravity(Gravity.CENTER);
+                        GradientDrawable badgeBg = new GradientDrawable();
+                        badgeBg.setShape(GradientDrawable.OVAL);
+                        badgeBg.setColor(selected ? theme.accent : RED);
+                        badge.setBackground(badgeBg);
+                        FrameLayout.LayoutParams badgeParams =
+                                new FrameLayout.LayoutParams(dp(26), dp(26));
+                        badgeParams.gravity = Gravity.TOP | Gravity.END;
+                        badgeParams.setMargins(0, dp(6), dp(6), 0);
+                        cell.addView(badge, badgeParams);
+                    }
+                    LinearLayout.LayoutParams cellParams =
+                            new LinearLayout.LayoutParams(0, cellSize, 1f);
+                    cellParams.setMargins(col == 0 ? 0 : dp(1), 0,
+                            col == columns - 1 ? 0 : dp(1), dp(2));
+                    cell.setLayoutParams(cellParams);
+                    cell.setContentDescription(item.name);
+                    cell.setOnClickListener(v -> {
+                        if (!ephemeralSelection.isEmpty()) {
+                            toggleEphemeralSelection(item.uri);
+                            return;
+                        }
+                        MediaHolder.items = new ArrayList<>(visible);
+                        MediaHolder.index = visible.indexOf(item);
+                        MediaHolder.trashed = false;
+                        openViewer(cell);
+                    });
+                    cell.setOnLongClickListener(v -> {
+                        toggleEphemeralSelection(item.uri);
+                        return true;
+                    });
+                    rowLayout.addView(cell);
+                }
+                body.addView(rowLayout);
+            }
+        }
+    }
+
+    private void toggleEphemeralSelection(String uri) {
+        if (!ephemeralSelection.remove(uri)) ephemeralSelection.add(uri);
+        showScreen(SCR_EPHEMERAL, false);
+    }
+
+    private List<MediaItem> ephemeralSelectedItems(List<MediaItem> visible) {
+        List<MediaItem> out = new ArrayList<>();
+        for (MediaItem item : visible) {
+            if (ephemeralSelection.contains(item.uri)) out.add(item);
+        }
+        return out;
+    }
+
+    private View ephemeralSelectionBar(List<MediaItem> visible) {
+        LinearLayout bar = column();
+        bar.setBackground(rounded(theme.accent, 22));
+        bar.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams params = matchWrap();
+        params.setMargins(0, 0, 0, dp(12));
+        bar.setLayoutParams(params);
+        bar.addView(text(ephemeralSelection.size() + " sélectionnée(s)",
+                15, theme.onAccent, true));
+        LinearLayout actions = row();
+        LinearLayout.LayoutParams actionsParams = matchWrap();
+        actionsParams.setMargins(0, dp(10), 0, 0);
+        actions.setLayoutParams(actionsParams);
+        Button schedule = pillButton("Programmer", theme.background,
+                theme.text, v -> chooseEphemeralDelay(
+                        "Supprimer la sélection dans",
+                        ephemeral.defaultDelayMinutes(), minutes -> {
+                            for (MediaItem item
+                                    : ephemeralSelectedItems(visible)) {
+                                EphemeralEngine.schedule(this, item, minutes);
+                            }
+                            ephemeralSelection.clear();
+                            toast("Suppression programmée dans "
+                                    + EphemeralLogic.delayLabel(minutes));
+                            showScreen(SCR_EPHEMERAL, false);
+                        }));
+        schedule.setTextSize(13);
+        schedule.setLayoutParams(weight(1f));
+        actions.addView(schedule);
+        Button collection = pillButton("Collection", theme.background,
+                theme.text, v -> chooseCollectionForSelection(visible));
+        collection.setTextSize(13);
+        LinearLayout.LayoutParams collectionParams = weight(1f);
+        collectionParams.setMargins(dp(6), 0, dp(6), 0);
+        collection.setLayoutParams(collectionParams);
+        actions.addView(collection);
+        Button delete = pillButton("Supprimer", RED, Color.WHITE,
+                v -> trashEphemeral(ephemeralSelectedItems(visible)));
+        delete.setTextSize(13);
+        delete.setLayoutParams(weight(1f));
+        actions.addView(delete);
+        bar.addView(actions);
+        Button cancel = pillButton("Annuler la sélection",
+                theme.accent, theme.onAccent, v -> {
+                    ephemeralSelection.clear();
+                    showScreen(SCR_EPHEMERAL, false);
+                });
+        LinearLayout.LayoutParams cancelParams = matchWrap();
+        cancelParams.setMargins(0, dp(8), 0, 0);
+        cancel.setLayoutParams(cancelParams);
+        bar.addView(cancel);
+        return bar;
+    }
+
+    private void chooseCollectionForSelection(List<MediaItem> visible) {
+        List<EphemeralLogic.Collection> collections = ephemeral.collections();
+        String[] labels = new String[collections.size() + 1];
+        for (int i = 0; i < collections.size(); i++) {
+            labels[i] = collections.get(i).name;
+        }
+        labels[collections.size()] = "Nouvelle collection…";
+        new NiceDialog.Builder(this)
+                .setTitle("Ajouter à une collection")
+                .setItems(labels, (dialog, which) -> {
+                    if (which < collections.size()) {
+                        EphemeralLogic.Collection collection =
+                                collections.get(which);
+                        for (String uri : ephemeralSelection) {
+                            if (!collection.uris.contains(uri)) {
+                                collection.uris.add(uri);
+                            }
+                        }
+                        ephemeral.saveCollections(collections);
+                        ephemeralSelection.clear();
+                        toast("Ajouté à « " + collection.name + " »");
+                        showScreen(SCR_EPHEMERAL, false);
+                    } else {
+                        askCollectionName(name -> {
+                            EphemeralLogic.Collection collection =
+                                    new EphemeralLogic.Collection(name);
+                            collection.uris.addAll(ephemeralSelection);
+                            collections.add(collection);
+                            ephemeral.saveCollections(collections);
+                            ephemeralSelection.clear();
+                            showScreen(SCR_EPHEMERAL, false);
+                        });
+                    }
+                })
+                .show();
+    }
+
+    private interface NameChoice {
+        void onChosen(String name);
+    }
+
+    private void askCollectionName(NameChoice choice) {
+        EditText input = new EditText(this);
+        input.setHint("Nom de la collection");
+        input.setTextColor(theme.text);
+        input.setHintTextColor(theme.muted);
+        input.setBackground(rounded(theme.surface, 18));
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        box.addView(input, matchWrap());
+        new NiceDialog.Builder(this)
+                .setTitle("Nouvelle collection")
+                .setView(box)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Créer", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        toast("Nom vide, collection non créée");
+                        return;
+                    }
+                    if (EphemeralLogic.findCollection(
+                            ephemeral.collections(), name) != null) {
+                        toast("Cette collection existe déjà");
+                        return;
+                    }
+                    choice.onChosen(name);
+                })
+                .show();
+    }
+
+    private void startOcrIndex(List<MediaItem> shots) {
+        ocrRunning = true;
+        ocrCancelled[0] = false;
+        showScreen(SCR_EPHEMERAL, false);
+        OcrIndex.indexScreenshots(this, shots, ocrCancelled,
+                (done, total, finished, error) -> runOnUiThread(() -> {
+                    if (finished) {
+                        ocrRunning = false;
+                        toast(error != null
+                                ? "Lecture du texte indisponible (modèle "
+                                        + "OCR pas encore téléchargé ?)"
+                                : "Texte lu sur " + done + " capture(s), "
+                                        + "recherche active");
+                        if (screen == SCR_EPHEMERAL) {
+                            showScreen(SCR_EPHEMERAL, false);
+                        }
+                    }
+                }));
+    }
+
+    // ---- Collections ---------------------------------------------------------------
+
+    private void buildEphemeralCollections(LinearLayout body,
+                                           List<MediaItem> shots) {
+        List<EphemeralLogic.Collection> collections = ephemeral.collections();
+        LinearLayout intro = ephemeralCard(body);
+        intro.addView(text("Collections illimitées", 16, theme.text, true));
+        TextView note = text("Regroupez vos captures par sujet. "
+                + "Ajout depuis l'onglet Captures : appui long, puis "
+                + "Collection. Tout est débloqué.", 12, theme.muted, false);
+        note.setPadding(0, dp(4), 0, dp(10));
+        intro.addView(note);
+        intro.addView(pillButton("Nouvelle collection", theme.accent,
+                theme.onAccent, v -> askCollectionName(name -> {
+                    List<EphemeralLogic.Collection> all =
+                            ephemeral.collections();
+                    all.add(new EphemeralLogic.Collection(name));
+                    ephemeral.saveCollections(all);
+                    showScreen(SCR_EPHEMERAL, false);
+                })), matchWrap());
+        Map<String, MediaItem> byUri = new HashMap<>();
+        for (MediaItem item : shots) byUri.put(item.uri, item);
+        for (EphemeralLogic.Collection collection : collections) {
+            List<MediaItem> items = new ArrayList<>();
+            for (String uri : collection.uris) {
+                MediaItem item = byUri.get(uri);
+                if (item != null) items.add(item);
+            }
+            LinearLayout card = ephemeralCard(body);
+            LinearLayout top = row();
+            LinearLayout texts = column();
+            texts.setLayoutParams(weight(1f));
+            texts.addView(text(collection.name, 16, theme.text, true));
+            texts.addView(text(items.size() + " capture(s)",
+                    12, theme.muted, false));
+            top.addView(texts);
+            addOverlapThumbs(top, items);
+            card.addView(top);
+            LinearLayout actions = row();
+            LinearLayout.LayoutParams actionsParams = matchWrap();
+            actionsParams.setMargins(0, dp(10), 0, 0);
+            actions.setLayoutParams(actionsParams);
+            Button open = pillButton("Ouvrir", theme.accent, theme.onAccent,
+                    v -> {
+                        ephemeralCollection = collection.name;
+                        ephemeralTab = 2;
+                        showScreen(SCR_EPHEMERAL, false);
+                    });
+            open.setLayoutParams(weight(1f));
+            actions.addView(open);
+            Button delete = pillButton("Supprimer la collection",
+                    theme.surface, theme.text, v ->
+                            new NiceDialog.Builder(this)
+                                    .setTitle("Supprimer « "
+                                            + collection.name + " » ?")
+                                    .setMessage("Les captures elles-mêmes "
+                                            + "ne sont pas touchées.")
+                                    .setNegativeButton("Annuler", null)
+                                    .setPositiveButton("Supprimer",
+                                            (d, w) -> {
+                                                List<EphemeralLogic.Collection>
+                                                        all = ephemeral
+                                                        .collections();
+                                                all.removeIf(c -> c.name
+                                                        .equals(collection
+                                                                .name));
+                                                ephemeral.saveCollections(all);
+                                                if (collection.name.equals(
+                                                        ephemeralCollection)) {
+                                                    ephemeralCollection = null;
+                                                }
+                                                showScreen(SCR_EPHEMERAL,
+                                                        false);
+                                            })
+                                    .show());
+            LinearLayout.LayoutParams deleteParams = weight(1f);
+            deleteParams.setMargins(dp(8), 0, 0, 0);
+            delete.setLayoutParams(deleteParams);
+            actions.addView(delete);
+            card.addView(actions);
+        }
+    }
+
+    // ---- Réglages de la section -------------------------------------------------------
+
+    private void buildEphemeralSettings(LinearLayout body) {
+        LinearLayout service = ephemeralCard(body);
+        service.addView(text("Service", 16, theme.text, true));
+        service.addView(switchRow(IconView.CALENDAR,
+                "Fenêtre après chaque capture",
+                ephemeral.enabled() ? "Actif" : "Désactivé",
+                ephemeral.enabled(),
+                (button, isChecked) -> setEphemeralEnabled(isChecked)));
+        service.addView(divider());
+        service.addView(settingRow(IconView.CALENDAR,
+                "Fenêtre retardée",
+                "Attendre avant d'afficher la fenêtre",
+                ephemeral.windowDelaySec() + " s", true,
+                v -> chooseWindowDelay()));
+        service.addView(divider());
+        service.addView(settingRow(IconView.CLOSE,
+                "Fermeture sans choix",
+                "Bouton ✕ ou « Capturer plus »",
+                ephemeral.closeBehavior()
+                        == EphemeralLogic.CLOSE_DEFAULT_DELAY
+                        ? "Délai par défaut" : "Conserver", true,
+                v -> chooseCloseBehavior()));
+        service.addView(divider());
+        boolean overlayOk = Build.VERSION.SDK_INT < 23
+                || Settings.canDrawOverlays(this);
+        service.addView(settingRow(IconView.EXPAND,
+                "Fenêtre flottante",
+                overlayOk ? "Autorisée"
+                        : "Non autorisée : notification de repli",
+                overlayOk ? "OK" : "Autoriser", true,
+                v -> {
+                    if (!overlayOk) requestOverlayPermission();
+                }));
+
+        LinearLayout silent = ephemeralCard(body);
+        silent.addView(text("Plus de fonctionnalités — tout débloqué",
+                16, theme.text, true));
+        silent.addView(switchRow(IconView.EYE_OFF,
+                "Mode de suppression automatique silencieuse",
+                "Chaque nouvelle capture se supprime toute seule après "
+                        + "ce délai, sans fenêtre. Annulable depuis "
+                        + "Programmées.",
+                ephemeral.silentEnabled(),
+                (button, isChecked) -> {
+                    ephemeral.setSilentEnabled(isChecked);
+                    toast(isChecked
+                            ? "Mode silencieux activé : suppression dans "
+                                    + EphemeralLogic.delayLabel(
+                                            ephemeral.silentDelayMinutes())
+                            : "Mode silencieux désactivé");
+                    showScreen(SCR_EPHEMERAL, false);
+                }));
+        silent.addView(divider());
+        silent.addView(settingRow(IconView.CALENDAR,
+                "Supprimer après (silencieux)", null,
+                EphemeralLogic.delayLabel(ephemeral.silentDelayMinutes()),
+                true, v -> chooseEphemeralDelay("Délai silencieux",
+                        ephemeral.silentDelayMinutes(), minutes -> {
+                            ephemeral.setSilentDelayMinutes(minutes);
+                            showScreen(SCR_EPHEMERAL, false);
+                        })));
+        silent.addView(divider());
+        silent.addView(settingRow(IconView.SHARE,
+                "Partager et supprimer",
+                "La capture se supprime toute seule ce délai après "
+                        + "le partage",
+                EphemeralLogic.delayLabel(ephemeral.shareDelayMinutes()),
+                true, v -> chooseEphemeralDelay("Délai après partage",
+                        ephemeral.shareDelayMinutes(), minutes -> {
+                            ephemeral.setShareDelayMinutes(minutes);
+                            showScreen(SCR_EPHEMERAL, false);
+                        })));
+        silent.addView(divider());
+        silent.addView(switchRow(IconView.CALENDAR,
+                "Rappel mensuel de nettoyage",
+                "Le 1er du mois à 10 h, notification pour trier",
+                ephemeral.monthlyReminder(),
+                (button, isChecked) -> {
+                    ephemeral.setMonthlyReminder(isChecked);
+                    EphemeralEngine.armMonthlyReminder(this);
+                    if (isChecked && Build.VERSION.SDK_INT >= 33
+                            && !granted(
+                                    "android.permission.POST_NOTIFICATIONS")) {
+                        requestPermissions(new String[]{
+                                "android.permission.POST_NOTIFICATIONS"},
+                                REQ_POST_NOTIFICATIONS);
+                    }
+                }));
+
+        LinearLayout deletion = ephemeralCard(body);
+        deletion.addView(text("Suppression", 16, theme.text, true));
+        boolean folderOk = EphemeralEngine.folderGranted(this, ephemeral);
+        deletion.addView(settingRow(IconView.ALBUMS,
+                "Dossier Screenshots",
+                folderOk
+                        ? "Accordé : suppressions sans dialogue à l'échéance"
+                        : "Non accordé : corbeille système avec votre "
+                                + "accord à chaque échéance",
+                folderOk ? "OK" : "Choisir", true,
+                v -> chooseEphemeralFolder()));
+        deletion.addView(divider());
+        deletion.addView(settingRow(IconView.TRASH, "Corbeille",
+                "Récupérer les captures supprimées (30 jours)",
+                null, true, v -> openList(LIST_TRASH, null, null)));
+        TextView honesty = text("Android interdit de supprimer "
+                + "silencieusement un média créé par une autre "
+                + "application : sans le dossier accordé, l'accord "
+                + "dans la corbeille système est obligatoire. "
+                + "Alarmes exactes refusées : l'échéance peut glisser "
+                + "de quelques minutes. Widgets d'écran d'accueil : "
+                + "absents pour l'instant. Le texte OCR indexé reste "
+                + "sur l'appareil et peut être effacé ci-dessous.",
+                12, theme.muted, false);
+        honesty.setPadding(0, dp(8), 0, dp(10));
+        deletion.addView(honesty);
+        deletion.addView(pillButton("Effacer le texte OCR indexé ("
+                        + ephemeral.ocrCount() + ")",
+                theme.surface, theme.text, v -> {
+                    ephemeral.clearOcrIndex();
+                    toast("Texte OCR effacé");
+                    showScreen(SCR_EPHEMERAL, false);
+                }), matchWrap());
+    }
+
+    private void chooseWindowDelay() {
+        int[] values = {0, 2, 4, 8, 15};
+        String[] labels = new String[values.length];
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = values[i] + " seconde(s)";
+            if (values[i] == ephemeral.windowDelaySec()) selected = i;
+        }
+        new NiceDialog.Builder(this)
+                .setTitle("Fenêtre retardée")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    ephemeral.setWindowDelaySec(values[which]);
+                    dialog.dismiss();
+                    showScreen(SCR_EPHEMERAL, false);
+                })
+                .show();
+    }
+
+    private void chooseCloseBehavior() {
+        String[] labels = {"Conserver la capture",
+                "Programmer au délai par défaut ("
+                        + EphemeralLogic.delayLabel(
+                                ephemeral.defaultDelayMinutes()) + ")"};
+        new NiceDialog.Builder(this)
+                .setTitle("Fermeture sans choix")
+                .setSingleChoiceItems(labels, ephemeral.closeBehavior(),
+                        (dialog, which) -> {
+                            ephemeral.setCloseBehavior(which);
+                            dialog.dismiss();
+                            showScreen(SCR_EPHEMERAL, false);
+                        })
+                .show();
+    }
+
+
     // ---- Super Delete : accueil ---------------------------------------------------
     private View buildCleanScreen() {
         LinearLayout layout = column();
@@ -4280,6 +5633,7 @@ public class MainActivity extends Activity {
         layout.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        body.addView(ephemeralEntryCard());
         body.addView(cleanScopeSelector());
         final List<MediaItem> scoped = scopedCleanMedia();
         Set<String> done = store.cleanDone();
@@ -5169,7 +6523,13 @@ public class MainActivity extends Activity {
                 || decision == SwipeSession.Decision.FAVORITE) {
             store.setCleanDone(Collections.singleton(item.uri), true);
         }
-        if (decision == SwipeSession.Decision.FAVORITE) {
+        if (decision == SwipeSession.Decision.FAVORITE && ephemeralSession) {
+            EphemeralEngine.schedule(this, item,
+                    ephemeral.defaultDelayMinutes());
+            toast("Suppression programmée dans "
+                    + EphemeralLogic.delayLabel(
+                            ephemeral.defaultDelayMinutes()));
+        } else if (decision == SwipeSession.Decision.FAVORITE) {
             store.setFavorites(Collections.singleton(item.uri), true);
             toast("Ajouté aux favoris");
         }
@@ -5193,7 +6553,9 @@ public class MainActivity extends Activity {
             store.setCleanDone(Collections.singleton(item.uri), false);
         }
         Boolean prevFav = sessionPrevFavorite.get(item.uri);
-        if (decision == SwipeSession.Decision.FAVORITE
+        if (decision == SwipeSession.Decision.FAVORITE && ephemeralSession) {
+            EphemeralEngine.cancel(this, item.uri);
+        } else if (decision == SwipeSession.Decision.FAVORITE
                 && prevFav != null && !prevFav) {
             store.setFavorites(Collections.singleton(item.uri), false);
         }
@@ -5206,7 +6568,14 @@ public class MainActivity extends Activity {
             openReviewFromSession();
         } else {
             session = null;
-            showScreen(SCR_CLEAN, true);
+            boolean backEphemeral = ephemeralSession;
+            ephemeralSession = false;
+            if (backEphemeral) {
+                ephemeralTab = 2;
+                showScreen(SCR_EPHEMERAL, true);
+            } else {
+                showScreen(SCR_CLEAN, true);
+            }
         }
     }
 
@@ -7109,6 +8478,14 @@ public class MainActivity extends Activity {
             } else {
                 showScreen(SCR_GROUPS, false);
             }
+        } else if (screen == SCR_EPHEMERAL && !ephemeralSelection.isEmpty()) {
+            ephemeralSelection.clear();
+            showScreen(SCR_EPHEMERAL, false);
+        } else if (screen == SCR_EPHEMERAL && ephemeralTab != 0) {
+            ephemeralTab = 0;
+            showScreen(SCR_EPHEMERAL, false);
+        } else if (screen == SCR_EPHEMERAL) {
+            showScreen(SCR_CLEAN, true);
         } else if (screen == SCR_GROUPS || screen == SCR_CLEAN) {
             showScreen(SCR_PHOTOS, true);
         } else if (screen == SCR_LIST) {

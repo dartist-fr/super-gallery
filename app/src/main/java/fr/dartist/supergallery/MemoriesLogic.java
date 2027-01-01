@@ -63,13 +63,14 @@ public final class MemoriesLogic {
                     + "n'est interrogé, rien ne quitte l'appareil. Les "
                     + "photos sans GPS et les vidéos n'ont pas de lieu.";
     public static final String OCR_HONESTY =
-            "Le texte visible dans les photos n'est pas recherchable : "
-                    + "Android ne fournit pas de reconnaissance de texte "
-                    + "(OCR) dans son framework, et Pixelle n'ajoute "
-                    + "aucune bibliothèque externe. La recherche couvre le "
-                    + "nom, l'album, la date et les catégories locales. "
-                    + "Pour une photo précise, Google Lens reste "
-                    + "disponible depuis la visionneuse, à votre demande.";
+            "Le texte des captures d'écran est recherchable depuis "
+                    + "Captures éphémères (OCR ML Kit sur l'appareil, "
+                    + "modèle téléchargé une fois par Google Play "
+                    + "services, rien n'est envoyé). Pour les autres "
+                    + "photos, la recherche couvre le nom, l'album, la "
+                    + "date et les catégories locales ; Google Lens "
+                    + "reste disponible depuis la visionneuse, à "
+                    + "votre demande.";
 
     // ---- Souvenirs -------------------------------------------------------
 
