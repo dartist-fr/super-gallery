@@ -433,3 +433,7 @@ Son + lecteur vidéo swipe & clean : bouton haut-parleur mémorisé,
 focus audio transitoire, barre glissable seek temps écoulé/total,
 pause pendant scrub puis reprise, boucle conservée, même carte
 Glisser et trier. Icônes verre volume/volume-off (86 par thème).
+
+## 0.7.8 (local, non publiée)
+
+Transitions galerie ↔ visionneuse fluides : overlay plein écran dessiné en une passe (aucun relayout par image), miniature du cache dès la première image, recadrage interpolé sans déformation, fond noir en fondu, chrome/photo masqués pendant l'animation puis fondu, bande de miniatures et voisins différés, relecture au retour différée. Tests 556/556.

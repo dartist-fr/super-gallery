@@ -14,6 +14,27 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.8 — Transitions fluides galerie ↔ photo
+
+Retour de l'utilisateur, vidéo d'écran à l'appui : « Ce n'est pas très
+fluide, regarde, il y a des latences et des mises en forme qui sont
+vraiment pas bien faites. » Causes : l'animation miniature modifiait
+les LayoutParams à chaque image (relayout complet de la racine, chrome
+et bande de 81 miniatures compris), l'overlay était posé après le
+premier dessin par-dessus la photo déjà pleine et l'interface visible
+(double image, en-tête superposé), la bande de miniatures et le
+préchargement des voisins concurrençaient la transition dans
+`onCreate`, et le retour reconstruisait la grille pendant la
+transition. Correction : overlay plein écran en place dès `onCreate`
+avec la miniature déjà en cache, une seule vue redessinée par image
+(rectangles source/destination interpolés, recadrage sans
+déformation, coins arrondis interpolés), fond noir en fondu depuis/vers
+la galerie translucide (aucun flash), photo et interface masquées
+pendant l'animation puis révélées en fondu, bande de miniatures et
+voisins différés après la transition, relecture MediaStore au retour
+différée de 700 ms. Glisser-bas, pager et position conservée inchangés,
+animations système désactivées respectées.
+
 ## Version 0.7.7 — Son et lecteur vidéo dans le swipe & clean
 
 Demande de l'utilisateur : « Quand je suis sur le swipe and clean et

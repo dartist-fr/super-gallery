@@ -861,3 +861,7 @@ reprise si lecture avant, tick 250 ms arrêté à la libération.
 Carte suivante : poster seul, aucun lecteur. Glisser et trier :
 même carte. Visionneuse déjà complète, vérifiée, inchangée.
 Non testé sur appareil.
+
+## 0.7.8 — Fluidité des transitions miniature
+
+Vidéo d'écran de l'utilisateur : ouverture/retour saccadés, miniature incrustée, déformations, double image, flashs, en-tête superposé, bande et pilule brutales. Causes prouvées dans le code : `animateTransition` modifiait `LayoutParams.width/height` à chaque image (relayout racine complet à chaque frame), overlay ajouté via `root.post` après le premier dessin par-dessus contenu et chrome visibles, `buildFilmstrip` (81 vues + chargements) et `preloadNeighbors` dans `onCreate` pendant la transition, `loadMedia` immédiat au `onResume` reconstruisant la grille pendant le retour. Correction : état de transition décidé avant le premier dessin, overlay plein écran taille fixe redessiné seul (source recadrée au ratio du rectangle interpolé, `TransitionLogic.cropRect` testée), miniature synchrone du cache (`ThumbLoader.cachedPlaceholder`), fond noir en fondu, contenu/chrome alpha 0 pendant l'animation puis révélation en fondu, filmstrip/voisins différés, relecture différée 700 ms. Éditeurs vérifiés : fond de fenêtre sombre `#101418` déjà, aucun flash blanc. Non testé sur appareil : fluidité réelle à valider sur le Pixel.

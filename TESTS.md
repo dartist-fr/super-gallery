@@ -693,3 +693,7 @@ Pixel non testés côté développement.
 4 nouveaux tests JVM SwipeVideoLogic seek, 552/552 (fraction début/
 milieu/fin, bornes, position seek, fraction écoulée). Son, focus audio,
 scrub au doigt et reprise non testés sur appareil.
+
+## 0.7.8 — Transitions miniature
+
+4 nouveaux tests JVM TransitionLogic cropRect/aspectOf, 556/556 (recadrage carré centré paysage et portrait, ratio natif sans recadrage, bornes). Fluidité réelle, absence de flash et de double image au doigt non testées sur appareil.

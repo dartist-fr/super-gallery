@@ -1,7 +1,7 @@
 {
-  "version": "0.7.7",
-  "versionCode": 32,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.7/Pixelle-0_7_7.apk",
-  "sha256": "d0f626aeb85afbbefff4b5cca30fcd2a89a3a43feafaa2f004522532571869f6",
-  "notes": "Swipe & clean vidéo : le son et le lecteur arrivent sur la carte. Bouton haut-parleur en haut à droite de la vidéo pour activer ou couper le son (état mémorisé d'une carte à l'autre, volume du téléphone respecté, son coupé dès qu'on quitte la carte, la session ou l'application, jamais de son sur la carte suivante). Barre de lecture en bas de la carte : glissez pour avancer ou reculer, temps écoulé et total affichés, la barre suit la lecture, pause pendant le glissement puis reprise, boucle et tap pause/lecture conservés, sans conflit avec les gestes garder/supprimer/favori. Même chose dans Glisser et trier les captures. Tout reste débloqué, sans publicité."
+  "version": "0.7.8",
+  "versionCode": 33,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.8/Pixelle-0_7_8.apk",
+  "sha256": "363f0c9d386192c49df0fbcf2e76bbc03d13eef57a6a2b949462b80e36502200",
+  "notes": "Transitions fluides entre la galerie et la photo. Ouvrir une photo depuis la grille et revenir ne saccade plus : la miniature grandit et retourne dans sa cellule en une animation nette, sans double image, sans déformation, sans flash blanc ou gris et sans en-tête superposé ; l'interface et la bande de miniatures entrent en fondu une fois la photo en place, la photo nette se charge en arrière-plan avec la miniature en attendant. Le retour dans la galerie ne reconstruit plus la grille pendant la transition, et votre position est conservée. Glisser vers le bas et balayage entre photos inchangés. Tout reste débloqué, sans publicité."
 }
