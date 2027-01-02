@@ -14,6 +14,43 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.10 — Sélection en glissant réparée, sticker sans bandes blanches
+
+Retour de l'utilisateur sur la 0.7.9 : « Ça ne marche quasiment
+pas. Revérifie dans l'intégralité et trouve la cause. » Causes
+prouvées dans le code : (1) seul le listener de la grille recevait
+les MOVE, après interception par l'AbsListView qui n'intercepte que
+sur déplacement vertical — un glisser surtout horizontal ne
+sélectionnait rien ; (2) la zone de bord basse (76 dp) était
+mesurée au bas physique de la grille, entièrement cachée sous le
+panneau de sélection flottant : doigt au bas visible = vitesse
+nulle ; (3) chaque cellule traversée reconstruisait tout le panneau
+de sélection et `collageSelection()` balayait toute la bibliothèque
+par élément sélectionné, plus notification des trois adaptateurs et
+rechargement des miniatures visibles ; (4) la pagination reconstruit
+`displayedPhotos`, les cellules visibles portaient l'ancienne liste
+et étaient rejetées par comparaison d'identité, et le ré-ancrage de
+position luttait contre le geste ; (5) doigt sur un en-tête de jour
+= sélection calée. Correction : la cellule d'origine transmet
+MOVE/UP dès l'appui long (interception bloquée pendant le geste),
+zone de bord mesurée au-dessus du panneau (84 dp), tenue du doigt au
+bord suffisante dès l'appui long, cellule la plus proche sur
+en-tête/interstice, panneau mis à jour en place, table uri en cache,
+seul l'adaptateur du geste notifié, rebind léger des cellules
+inchangées, contexte adopté seulement si l'ancre est stable,
+cellules validées par uri à l'index, pas de ré-ancrage pendant le
+geste, pincement nourri de tous les événements. Surfaces : Photos,
+album ouvert, Favoris, Vidéos, Corbeille, Recherche, Coffre.
+
+Sticker, demande du même jour : « Lorsque j'enregistre un sticker,
+je veux uniquement la photo détourée, pas les bandes blanches
+autour. » Le contour blanc dilaté est retiré à la composition :
+aperçu, enregistrement (album Stickers inchangé) et partage
+contiennent uniquement le sujet sur transparence, bord antialiasé
+par l'alpha du masque, quel que soit le moteur (ML Kit ou U²-Netp).
+L'ombre de soulèvement reste un effet d'écran, jamais dans le
+fichier.
+
 ## Version 0.7.9 — Salutation alternée et sélection qui défile
 
 Demandes de l'utilisateur : « alterne avec un peu de tout » pour la

@@ -447,3 +447,13 @@ souvenirs jour/lendemain rempli aux chargements complets) +
 défilement automatique de la sélection par glisser (bords 76 dp,
 vitesse proportionnelle bornée, sélection suit, pagination Photos
 pendant l'auto-défilement). Tests 570/570.
+
+## 0.7.10 (local, non publiée)
+
+Sélection en glissant réparée après retour « ça ne marche
+quasiment pas » : cellule d'origine transmettant le geste dès
+l'appui long, zone de bord au-dessus du panneau de sélection,
+mises à jour légères (panneau en place, adaptateur du geste seul,
+rebind léger), contexte pagination stable, cellule proche sur
+en-tête. Sticker sans contour blanc : sujet seul sur transparence
+aperçu/enregistrement/partage, deux moteurs. Tests 575/575.

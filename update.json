@@ -1,7 +1,7 @@
 {
-  "version": "0.7.9",
-  "versionCode": 34,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.9/Pixelle-0_7_9.apk",
-  "sha256": "432bcdb67b85f952e8f4d4e50136eb3e25faea2b0860ed99d68efc62042d59e7",
-  "notes": "Salutation alternée et sélection qui défile toute seule. La pilule d'ouverture alterne à chaque fois, sans répéter la précédente : salut selon l'heure (Bonjour, Bel après-midi, Bonsoir, Bonne nuit), souvenirs du jour (±3 jours), lieu récent (« Bonsoir depuis Cannes », si les lieux sont activés), nombre de souvenirs et phrases courtes (Salut !, Belle journée !, Bonne soirée !). Aucun retard d'ouverture : que des données déjà en mémoire ou en cache, variante sans donnée sautée. Sélection par glisser : doigt près du bord bas, la grille défile automatiquement en continuant de sélectionner, près du bord haut elle remonte, vitesse proportionnelle à la proximité du bord, arrêt net au centre ou au relâcher, compteur à jour et pages suivantes chargées pendant le défilement dans Photos. Tout reste débloqué, sans publicité."
+  "version": "0.7.10",
+  "versionCode": 35,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.10/Pixelle-0_7_10.apk",
+  "sha256": "092340a290a66f69a90bcc01e3cf1bae77e11faece979d6ce7009cb7eb1045af",
+  "notes": "Sélection en glissant réparée. Appui long puis glisser sélectionne maintenant en continu dans toutes les directions, y compris en traversant une rangée, sans caler sur les en-têtes de jour. Près du bas visible de la grille, au-dessus du panneau de sélection, elle défile automatiquement en continuant de sélectionner ; près du haut, elle remonte ; tenir le doigt au bord suffit, vitesse selon la proximité, arrêt net au centre ou au relâcher. Le compteur suit sans saccade, les pages suivantes se chargent pendant le défilement et la sélection s'y étend. Même correction dans les albums, Favoris, Vidéos, Corbeille, Recherche et le Coffre. Sticker : l'enregistrement et le partage contiennent uniquement le sujet détouré sur transparence, sans bandes blanches autour, bord propre antialiasé, comme l'aperçu. Tout reste débloqué, sans publicité."
 }

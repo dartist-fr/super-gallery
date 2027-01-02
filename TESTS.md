@@ -708,3 +708,18 @@ bornes, invalides), 570/570. Rendu réel de la pilule, rotation
 d'une ouverture à l'autre, lieu récent, vitesse au doigt,
 pagination pendant l'auto-défilement et arrêt net non testés sur
 appareil.
+
+## 0.7.10 — Sélection en glissant et sticker sans contour
+
+14 nouveaux tests JVM, 9 anciens tests de dilatation retirés (575/575) : zone visible au-dessus du panneau
+(bas visible dans la zone alors qu'il était au centre), sans
+panneau/invalide/panneau très haut, direction de bord aux limites,
+petit viewport sans chevauchement, cellule validée par uri à
+l'index, adoption de contexte pagination (ancre stable, indices
+décalés refusés), plage étendue aux pages adoptées, cellule la plus
+proche ; sticker sujet seul (fond blanc transparent, bord partiel
+sans mélange de blanc, bornes, entrées invalides), anciens tests de
+dilatation retirés avec la fonctionnalité. Le chemin tactile
+Android (interception, cellule cible, panneau) n'est pas
+reproductible en JVM : correction par construction, geste réel,
+vitesse au doigt et rendu sticker à valider sur le Pixel.

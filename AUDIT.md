@@ -892,3 +892,29 @@ même mécanisme : Photos, liste (album/Favoris/Vidéos/Corbeille),
 Recherche, Coffre. Captures éphémères exclues : grille manuelle en
 ScrollView reconstruite à chaque bascule, pas de glisser de
 sélection existant. Non testé sur appareil.
+
+## 0.7.10 — Sélection en glissant cassée, sticker sans bandes blanches
+
+Retour 0.7.9 « ça ne marche quasiment pas ». Relecture intégrale du
+chemin : appui long cellule, interception AbsListView (verticale
+seulement, donc glisser horizontal perdu), listener de grille,
+panneau flottant couvrant la zone de bord basse mesurée au bas de la
+grille, reconstruction du panneau + balayage bibliothèque complet
+par élément à chaque cellule (collageSelection O(sélection x
+bibliothèque)), notification de trois adaptateurs + rechargement
+miniatures à chaque index, identité de liste cassée par la
+pagination (cellules rejetées en silence), ré-ancrage ScrollKeeper
+pendant le geste, en-têtes de jour sans cellule, pincement jamais
+nourri du DOWN. Signe scrollListBy vérifié dans le code source
+Android (positif = éléments suivants) : il était correct, pas
+touché. Correction par construction sur chaque cause (voir README
+0.7.10), logique pure SelectionLogic étendue et testée
+(effectiveViewportHeight, edgeDirection, tagMatchesContext,
+canAdoptContext, isCloserCell).
+
+Sticker : contour blanc = dilatation du masque dans composeSticker,
+commun aperçu/enregistrement/partage et aux deux moteurs. Retiré :
+StickerLogic.composeSubjectPixels (pure, testée) ne garde que le
+sujet, alpha du masque, fond transparent même si le fond d'origine
+est blanc. Ombre écran inchangée, album Stickers inchangé. Non
+testé sur appareil.

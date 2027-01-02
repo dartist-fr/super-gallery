@@ -19,7 +19,7 @@
 # ANDROID_SDK_ROOT) avec une plateforme et des build-tools récents,
 # et curl ou wget + unzip pour la première récupération des
 # dépendances (ensuite libs/cache/ suffit, hors ligne).
-# Produit : build/Pixelle-0_7_9.apk
+# Produit : build/Pixelle-0_7_10.apk
 #
 # Signature : clé stable conservée HORS du dépôt pour que chaque version
 # s'installe par-dessus la précédente. Emplacement choisi par
@@ -30,12 +30,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="0.7.9"
-VERSION_CODE=34
+VERSION_NAME="0.7.10"
+VERSION_CODE=35
 MIN_SDK=26
 TARGET_SDK=35
 PACKAGE="fr.dartist.supergallery"
-APK_NAME="Pixelle-0_7_9.apk"
+APK_NAME="Pixelle-0_7_10.apk"
 
 JAVA_HOME="${JAVA_HOME:?Définis JAVA_HOME vers un JDK 17}"
 export PATH="$JAVA_HOME/bin:$PATH"
