@@ -2017,6 +2017,36 @@ public class MediaLogicTest {
                 && !SelectionLogic.isCloserCell(0, 9, 0, 9),
                 "0.7.10 : plus proche, verticale puis horizontale");
 
+        // 0.7.11 : cellule résolue par uri, index périmé toléré.
+        // Cas du retour terrain : l'index porté ne désigne plus
+        // la même photo (liste reconstruite/regroupée), la cellule
+        // était rejetée et le glisser restait sur une seule photo.
+        check(SelectionLogic.resolveTagIndex(ctxNew, 1,
+                        ctxOld.get(1).uri) == 1
+                && SelectionLogic.resolveTagIndex(ctxShifted, 0,
+                        ctxOld.get(0).uri) == 1
+                && SelectionLogic.resolveTagIndex(ctxShifted, 0,
+                        ctxOld.get(1).uri) == 2
+                && SelectionLogic.resolveTagIndex(ctxNew, 9,
+                        ctxOld.get(0).uri) == 0,
+                "0.7.11 : index réel retrouvé par uri");
+        check(SelectionLogic.resolveTagIndex(ctxNew, 0, "absente")
+                        == -1
+                && SelectionLogic.resolveTagIndex(null, 0, "x") == -1
+                && SelectionLogic.resolveTagIndex(ctxNew, 0, null)
+                        == -1
+                && SelectionLogic.indexOfUri(ctxNew, null) == -1,
+                "0.7.11 : uri absente ou invalide = -1");
+        // Plage continue depuis une ancre résolue par uri, dans
+        // les deux sens, comme un glisser traversant une rangée.
+        Set<String> dragRow = new LinkedHashSet<>();
+        int anchorResolved = SelectionLogic.resolveTagIndex(
+                ctxShifted, 0, ctxOld.get(1).uri);
+        SelectionLogic.applyRange(dragRow, ctxShifted,
+                anchorResolved, 0, true);
+        check(dragRow.size() == 3,
+                "0.7.11 : plage continue depuis ancre résolue");
+
         System.out.println("OK — " + checks + " vérifications réussies");
     }
 
