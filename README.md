@@ -14,6 +14,28 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.12 — Liste 2.1 vérifiée point par point
+
+Audit de la capture « Super Gallery 2.1 » contre le code 0.7.11 :
+la quasi-totalité était déjà présente et débloquée (Super Delete
+gauche/droite/haut favori + vérification, doublons exacts
+SHA-256, similaires côte à côte, coffre masquable/renommable,
+12 couleurs clair/sombre, pincement, éditeur 30 filtres +
+19 curseurs + annoter, coffre empreinte et masquage en masse,
+albums IA + visages + interrupteur, albums recherche/tri/
+épingler/copier-déplacer en masse, reprise et répétition vidéo,
+IA incrémentale nouvelles photos seulement, Retour efface la
+sélection, rotation sauvée, son coupé entre vidéos, plein écran,
+verrou au retour). Manques prouvés et corrigés : vitesse
+(0,5×/1×/1,5×/2×) et muet dans le lecteur vidéo, mémorisés ;
+texte OCR des captures cherchable depuis la recherche
+principale ; suppression définitive demandée une seule fois
+(la demande système suffit sur Android 11+) ; écran partagé
+déclaré (resizeableActivity, configChanges étendus, pause
+vidéo et position conservée) ; photos éditées/pivotées en
+JPEG 98 au lieu de 95 ; cache vidé en arrière-plan sans
+bloquer l'écran. Tests 581/581.
+
 ## Version 0.7.11 — Sélection en glissant captée à l'activité
 
 Retour sur la 0.7.10 : « quand je reste appuyé sur une photo, ça

@@ -467,3 +467,7 @@ AbsListView, cellule/ancre résolues par uri, offset de racine
 corrigé. Auto-défilement bords, sticker sans bandes blanches,
 salutations alternées, son/lecteur swipe et transitions
 inchangés et revérifiés. Tests 578/578.
+
+## 0.7.12 (local, à publier directement)
+
+Liste 2.1 auditée point par point : présents prouvés conservés, manques corrigés (vitesse/muet lecteur vidéo, OCR dans la recherche principale, suppression définitive une seule demande, écran partagé, JPEG 98, cache en arrière-plan). Tests 581/581.

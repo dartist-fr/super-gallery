@@ -1,7 +1,7 @@
 {
-  "version": "0.7.11",
-  "versionCode": 36,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.11/Pixelle-0_7_11.apk",
-  "sha256": "2c05e4e3b78fbca5fe7da866f7365e693870c3c2ad96e953144be180173eb9c3",
-  "notes": "Sélection en glissant, vraiment réparée. Appui long puis glisser sélectionne maintenant en continu toutes les photos traversées, dans toutes les directions, sans devoir toucher chaque photo une par une : le geste est suivi au niveau de l'écran entier, il ne peut plus être coupé en route par la grille. Près du bas visible, au-dessus du panneau de sélection, la grille défile automatiquement en continuant de sélectionner ; près du haut, elle remonte ; tenir le doigt au bord suffit, arrêt net au centre ou au relâcher, compteur à jour et pages suivantes chargées pendant le défilement. Même correction dans les albums, Favoris, Vidéos, Corbeille, Recherche et le Coffre. Sticker sans bandes blanches, salutations alternées, son et lecteur vidéo du swipe & clean et transitions fluides conservés. Tout reste débloqué, sans publicité."
+  "version": "0.7.12",
+  "versionCode": 37,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.12/Pixelle-0_7_12.apk",
+  "sha256": "9796112e34b838586b78d7f2a042816ad223e206b93fd3b37a85cb1d659d0b31",
+  "notes": "Liste 2.1 vérifiée point par point, tout débloqué. Déjà présents et confirmés : Super Delete gauche supprimer, droite garder, haut favori avec vérification avant suppression ; doublons exacts, similaires côte à côte ; coffre masquable, renommable, empreinte et masquage en masse ; 12 couleurs clair et sombre ; pincement de la grille ; éditeur 30 filtres, 19 curseurs, recadrage, texte, néon, formes, emoji et flou ; albums IA avec visages et interrupteur, analyse seulement des nouvelles photos ; albums recherche, tri, épingler, copier et déplacer en masse ; reprise et répétition vidéo ; Retour efface d'abord la sélection ; rotation sauvée ; son coupé entre vidéos ; plein écran ; verrou au retour dans l'application. Ajoutés ou corrigés : lecteur vidéo avec vitesse 0,5×, 1×, 1,5×, 2× et bouton muet, mémorisés ; recherche du texte dans les captures depuis la recherche principale, en plus du nom, de l'album et du mois ; suppression définitive demandée une seule fois ; écran partagé correct, position conservée et vidéo en pause ; photos éditées en meilleure qualité ; cache vidé en arrière-plan sans bloquer l'écran. Tout reste débloqué, sans publicité."
 }

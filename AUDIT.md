@@ -937,3 +937,7 @@ par uri pure et testée, offset racine annulé. Demandes récentes
 revérifiées présentes : auto-défilement bords 0.7.9/0.7.10,
 sticker sujet seul 0.7.10, salutations 0.7.9, son/lecteur
 swipe 0.7.7, transitions 0.7.8. Non testé sur appareil.
+
+## 0.7.12 — Audit liste Super Gallery 2.1
+
+Présents prouvés dans le code 0.7.11 : Super Delete 3 directions + vérification, doublons SHA-256, similaires, coffre masquable/renommable/empreinte/masse, 12 couleurs, pincement, éditeur 30 filtres/19 curseurs/annoter, IA catégories/visages/interrupteur/incrémentale, recherche nom/album/mois, albums recherche/tri/épingler/masse, reprise/répétition vidéo, Retour sélection, rotation sauvée, son entre vidéos coupé (stopPlayback), plein écran immersif, verrou retour (AppLockLogic). Absents/partiels corrigés : vitesse et muet lecteur (PlaybackParams + setVolume, Store), OCR hors recherche principale (ocrIndexMap en une passe), double demande suppression définitive (encadré + système), écran partagé non déclaré, JPEG 95, cache vidé sur le fil UI. Étiquettes IA nature/animaux/nourriture toujours absentes et dites, pas de fausses étiquettes.

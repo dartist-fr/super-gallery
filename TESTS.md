@@ -732,3 +732,7 @@ invalide = -1, plage continue depuis une ancre résolue par uri
 dans le sens inverse. Le chemin tactile Android n'est pas
 reproductible en JVM : capture à l'activité par construction,
 geste réel à valider sur le Pixel.
+
+## 0.7.12 — Liste 2.1
+
+Tests JVM 581/581 (3 nouveaux : cycle vitesses, index suivant, libellés). Build propre prouvé (libs/cache + build supprimés, dépendances retéléchargées vérifiées). Non testé sur appareil : vitesse/muet réels selon codec, OCR recherche principale à grande échelle, écran partagé, suppression une demande.
