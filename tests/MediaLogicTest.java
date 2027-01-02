@@ -1249,6 +1249,27 @@ public class MediaLogicTest {
                         .equals(SwipeVideoLogic.badgeKey("DELETE", false)),
                 "rond swipe : droite et gauche ont des clés distinctes");
 
+        // ---- 0.7.7 : lecteur vidéo swipe (son + barre) -------------------
+        check(SwipeVideoLogic.seekFraction(10f, 210f, 10f) == 0f
+                && SwipeVideoLogic.seekFraction(105f, 210f, 10f) == 0.5f
+                && SwipeVideoLogic.seekFraction(210f, 210f, 10f) == 1f,
+                "barre vidéo : fraction début/milieu/fin");
+        check(SwipeVideoLogic.seekFraction(-50f, 210f, 10f) == 0f
+                && SwipeVideoLogic.seekFraction(999f, 210f, 10f) == 1f
+                && SwipeVideoLogic.seekFraction(50f, 15f, 10f) == 0f,
+                "barre vidéo : fraction bornée, largeur inutilisable");
+        check(SwipeVideoLogic.seekPositionMs(0f, 60_000) == 0
+                && SwipeVideoLogic.seekPositionMs(0.5f, 60_000) == 30_000
+                && SwipeVideoLogic.seekPositionMs(1f, 60_000) == 60_000
+                && SwipeVideoLogic.seekPositionMs(2f, 60_000) == 60_000
+                && SwipeVideoLogic.seekPositionMs(0.5f, 0) == 0,
+                "barre vidéo : position seek bornée");
+        check(SwipeVideoLogic.playedFraction(0, 60_000) == 0f
+                && SwipeVideoLogic.playedFraction(30_000, 60_000) == 0.5f
+                && SwipeVideoLogic.playedFraction(90_000, 60_000) == 1f
+                && SwipeVideoLogic.playedFraction(1_000, 0) == 0f,
+                "barre vidéo : fraction écoulée bornée");
+
         // ---- 0.7.6 : sélection visible des copies en trop ------------------
         check(CleanLogic.groupSelectionState(0, 2) == CleanLogic.GROUP_NONE
                 && CleanLogic.groupSelectionState(1, 2)
