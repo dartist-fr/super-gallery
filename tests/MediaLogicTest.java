@@ -1140,6 +1140,25 @@ public class MediaLogicTest {
         check(mid[0] == 50 && mid[2] == 200, "transition : interpolation");
         check(TransitionLogic.easeOut(0f) == 0f
                 && TransitionLogic.easeOut(1f) == 1f, "transition : adoucissement");
+        // 0.7.8 : recadrage sans déformation cellule -> photo entière.
+        float[] cropSquare = TransitionLogic.cropRect(4000, 3000, 1f);
+        check(cropSquare != null && Math.round(cropSquare[2]) == 3000
+                && Math.round(cropSquare[0]) == 500
+                && Math.round(cropSquare[3]) == 3000,
+                "transition 0.7.8 : recadrage carré centré");
+        float[] cropFull = TransitionLogic.cropRect(4000, 3000, 4f / 3f);
+        check(cropFull != null && Math.round(cropFull[0]) == 0
+                && Math.round(cropFull[2]) == 4000,
+                "transition 0.7.8 : ratio natif sans recadrage");
+        float[] cropPortrait = TransitionLogic.cropRect(3000, 4000, 1f);
+        check(cropPortrait != null && Math.round(cropPortrait[1]) == 500
+                && Math.round(cropPortrait[3]) == 3000,
+                "transition 0.7.8 : portrait recadré centré");
+        check(TransitionLogic.cropRect(0, 3000, 1f) == null
+                && TransitionLogic.aspectOf(null) == 0f
+                && Math.abs(TransitionLogic.aspectOf(
+                        new float[]{0, 0, 200, 100}) - 2f) < 0.001f,
+                "transition 0.7.8 : bornes recadrage");
 
         // ---- 0.5.2 : vidéo dans la carte swipe-and-clean -------------------
         check(SwipeVideoLogic.posterTimeUs(60_000) == 1_000_000L,
