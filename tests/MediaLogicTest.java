@@ -27,6 +27,7 @@ import fr.dartist.supergallery.VaultLogic;
 import fr.dartist.supergallery.EphemeralLogic;
 import fr.dartist.supergallery.AppLockLogic;
 import fr.dartist.supergallery.ThemeLogic;
+import fr.dartist.supergallery.GreetingLogic;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -1816,6 +1817,103 @@ public class MediaLogicTest {
                         MemoriesLogic.nearestCity(cities, 43.55, 7.02),
                         "marseille"),
                 "0.7.6 : recherche par nom de ville");
+
+        // 0.7.9 : pilule de salutation en alternance.
+        check("Bonne nuit".equals(GreetingLogic.salute(2))
+                && "Bonne nuit".equals(GreetingLogic.salute(23))
+                && "Bonjour".equals(GreetingLogic.salute(5))
+                && "Bonjour".equals(GreetingLogic.salute(11))
+                && "Bel après-midi".equals(GreetingLogic.salute(12))
+                && "Bel après-midi".equals(GreetingLogic.salute(17))
+                && "Bonsoir".equals(GreetingLogic.salute(18))
+                && "Bonsoir".equals(GreetingLogic.salute(22)),
+                "0.7.9 : salut fin selon l'heure, bornes comprises");
+        check("Belle journée !".equals(GreetingLogic.shortPhrase(9))
+                && "Salut !".equals(GreetingLogic.shortPhrase(15))
+                && "Bonne soirée !".equals(GreetingLogic.shortPhrase(20))
+                && "Bonne nuit !".equals(GreetingLogic.shortPhrase(1)),
+                "0.7.9 : phrases courtes selon l'heure");
+        boolean[] allVariants = {true, true, true, true, true};
+        int variant = -1;
+        int[] rotation = new int[6];
+        for (int i = 0; i < rotation.length; i++) {
+            variant = GreetingLogic.choose(variant, allVariants);
+            rotation[i] = variant;
+        }
+        check(rotation[0] == GreetingLogic.TIME
+                && rotation[1] == GreetingLogic.MEMORIES
+                && rotation[2] == GreetingLogic.PLACE
+                && rotation[3] == GreetingLogic.COUNT
+                && rotation[4] == GreetingLogic.SHORT
+                && rotation[5] == GreetingLogic.TIME,
+                "0.7.9 : rotation complète sans répétition");
+        boolean[] sparse = {true, false, false, false, true};
+        check(GreetingLogic.choose(GreetingLogic.TIME, sparse)
+                        == GreetingLogic.SHORT
+                && GreetingLogic.choose(GreetingLogic.SHORT, sparse)
+                        == GreetingLogic.TIME
+                && GreetingLogic.choose(GreetingLogic.MEMORIES, sparse)
+                        == GreetingLogic.SHORT,
+                "0.7.9 : variantes sans donnée sautées");
+        check(GreetingLogic.choose(GreetingLogic.TIME,
+                        new boolean[]{false, false, false, false, false})
+                        == GreetingLogic.TIME
+                && GreetingLogic.choose(99, null) == GreetingLogic.TIME,
+                "0.7.9 : aucune variante = salut simple");
+        check("Bonjour — 12 souvenirs (±3 jours)".equals(
+                        GreetingLogic.message(GreetingLogic.MEMORIES,
+                                9, 12, null, 0))
+                && "Bonsoir — 1 souvenir (±3 jours)".equals(
+                        GreetingLogic.message(GreetingLogic.MEMORIES,
+                                20, 1, null, 0)),
+                "0.7.9 : souvenirs du jour, fenêtre ±3 jours dite");
+        check("Bonsoir depuis Cannes".equals(
+                        GreetingLogic.message(GreetingLogic.PLACE,
+                                20, 0, "Cannes", 0))
+                && "Bel après-midi depuis Embrun".equals(
+                        GreetingLogic.message(GreetingLogic.PLACE,
+                                15, 0, "Près d'Embrun", 0)),
+                "0.7.9 : lieu récent, préfixe Près de retiré");
+        check("Bonjour, 11 048 souvenirs t'attendent".equals(
+                        GreetingLogic.message(GreetingLogic.COUNT,
+                                9, 0, null, 11048))
+                && "Bonjour, 1 souvenir t'attend".equals(
+                        GreetingLogic.message(GreetingLogic.COUNT,
+                                9, 0, null, 1)),
+                "0.7.9 : nombre de souvenirs groupé par milliers");
+        check("Bonjour".equals(GreetingLogic.message(
+                        GreetingLogic.MEMORIES, 9, 0, null, 0))
+                && "Bonjour".equals(GreetingLogic.message(
+                        GreetingLogic.PLACE, 9, 0,
+                        "Lieu 43,33° N, 5,13° E", 0))
+                && "Bonjour".equals(GreetingLogic.message(
+                        GreetingLogic.COUNT, 9, 0, null, 0))
+                && GreetingLogic.cleanPlaceLabel("  ") == null
+                && "Maison".equals(
+                        GreetingLogic.cleanPlaceLabel(" Maison ")),
+                "0.7.9 : donnée absente = repli salut, rien d'inventé");
+
+        // 0.7.9 : défilement automatique pendant la sélection.
+        check(SelectionLogic.autoScrollVelocity(400, 800, 100, 40) == 0
+                && SelectionLogic.autoScrollVelocity(100, 800, 100, 40) == 0
+                && SelectionLogic.autoScrollVelocity(700, 800, 100, 40) == 0,
+                "0.7.9 : auto-défilement nul au centre et aux limites");
+        check(SelectionLogic.autoScrollVelocity(50, 800, 100, 40) < 0
+                && SelectionLogic.autoScrollVelocity(750, 800, 100, 40) > 0,
+                "0.7.9 : bord haut remonte, bord bas descend");
+        check(Math.abs(SelectionLogic.autoScrollVelocity(10, 800, 100, 40))
+                        > Math.abs(SelectionLogic.autoScrollVelocity(
+                                90, 800, 100, 40))
+                && SelectionLogic.autoScrollVelocity(790, 800, 100, 40)
+                        > SelectionLogic.autoScrollVelocity(710, 800, 100, 40),
+                "0.7.9 : vitesse proportionnelle à la proximité du bord");
+        check(SelectionLogic.autoScrollVelocity(-200, 800, 100, 40) == -40
+                && SelectionLogic.autoScrollVelocity(1200, 800, 100, 40) == 40,
+                "0.7.9 : vitesse bornée au-delà des bords");
+        check(SelectionLogic.autoScrollVelocity(0, 0, 100, 40) == 0
+                && SelectionLogic.autoScrollVelocity(0, 800, 0, 40) == 0
+                && SelectionLogic.autoScrollVelocity(0, 800, 100, 0) == 0,
+                "0.7.9 : dimensions invalides = pas de défilement");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
