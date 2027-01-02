@@ -30,6 +30,16 @@ public final class CityNames {
     private CityNames() {
     }
 
+    /**
+     * Base déjà chargée en mémoire : les appelants qui ne doivent
+     * jamais attendre (pilule de salutation 0.7.9) vérifient avant
+     * nearest(), qui chargerait l'asset en synchrone sinon.
+     */
+    public static boolean isReady() {
+        List<MemoriesLogic.City> ready = cities;
+        return ready != null && !ready.isEmpty();
+    }
+
     /** Préchargement en arrière-plan (lieux activés, infos photo). */
     public static void preload(final Context context) {
         if (cities != null || loading || context == null) return;

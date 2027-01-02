@@ -103,6 +103,42 @@ public final class SelectionLogic {
         return seen.size();
     }
 
+    /**
+     * Défilement automatique pendant le glisser de sélection
+     * (0.7.9) : doigt dans la zone de bord haute = vitesse
+     * négative (remonter), zone basse = positive (descendre),
+     * proportionnelle à la proximité du bord, bornée à
+     * maxVelocity au bord et au-delà, nulle au centre. fingerY est
+     * relatif au haut de la grille visible.
+     */
+    public static int autoScrollVelocity(float fingerY,
+                                         int viewportHeight,
+                                         int edgeZonePx,
+                                         int maxVelocityPx) {
+        if (viewportHeight <= 0 || edgeZonePx <= 0
+                || maxVelocityPx <= 0) {
+            return 0;
+        }
+        int edge = Math.min(edgeZonePx, viewportHeight / 2);
+        if (edge <= 0) return 0;
+        float proximity;
+        int sign;
+        if (fingerY < edge) {
+            proximity = (edge - fingerY) / edge;
+            sign = -1;
+        } else if (fingerY > viewportHeight - edge) {
+            proximity = (fingerY - (viewportHeight - edge)) / edge;
+            sign = 1;
+        } else {
+            return 0;
+        }
+        proximity = Math.max(0f, Math.min(1f, proximity));
+        // Démarrage doux dès l'entrée dans la zone, plein régime
+        // au bord : 20 % à 100 % de la vitesse maximale.
+        float factor = 0.2f + 0.8f * proximity;
+        return sign * Math.max(1, Math.round(maxVelocityPx * factor));
+    }
+
     private static int clamp(int index, int size) {
         if (index < 0) return 0;
         if (index >= size) return size - 1;

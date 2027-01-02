@@ -295,6 +295,38 @@ public class MainActivity extends Activity {
     private boolean dragVault = false;
     private List<MediaItem> dragContext = null;
     private Set<String> dragBaseSelection = null;
+    // Défilement automatique pendant le glisser (0.7.9) : doigt près
+    // du bord haut/bas de la grille = défilement continu, sélection
+    // qui suit les cellules traversées, arrêt au centre/relâcher.
+    private AbsListView dragScrollView = null;
+    private float dragFingerRawX = 0f;
+    private float dragFingerRawY = 0f;
+    private final Runnable dragAutoScroll = new Runnable() {
+        @Override public void run() {
+            if (dragAnchorIndex < 0 || dragScrollView == null) return;
+            int velocity = dragVelocity();
+            if (velocity == 0) return;
+            dragScrollView.scrollListBy(velocity);
+            // Pagination Photos pendant l'auto-défilement : page
+            // suivante demandée avant d'atteindre le bas chargé,
+            // contexte de sélection rattaché à la liste à jour.
+            if (dragScrollView == photosList && !dragVault) {
+                if (dragContext != displayedPhotos
+                        && displayedPhotos != null
+                        && displayedPhotos.size() >= dragContext.size()) {
+                    dragContext = displayedPhotos;
+                }
+                if (velocity > 0 && hasMorePages && !fullLoaded
+                        && photosList.getLastVisiblePosition()
+                                >= photosList.getCount() - 12) {
+                    loadNextPage();
+                }
+            }
+            applyDragSelectionAt(dragScrollView,
+                    dragFingerRawX, dragFingerRawY);
+            handler.postDelayed(this, 16);
+        }
+    };
 
     /** État d'une cellule recyclée : animation de coche + cible du glisser. */
     private static final class CellTag {
@@ -867,13 +899,16 @@ public class MainActivity extends Activity {
         bottomBar.addView(bottomGroup, groupParams);
 
         // Salutation qui se morphose en navigation (2e vidéo), sans
-        // aucun message « Pro » : tout est déjà débloqué.
+        // aucun message « Pro » : tout est déjà débloqué. Le texte
+        // définitif alterne à chaque ouverture (0.7.9, voir
+        // playGreeting) ; ici un salut simple en attendant les
+        // données déjà en mémoire/cache.
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String greeting = hour < 6 ? "Bonne nuit"
-                : hour < 12 ? "Bonjour"
-                : hour < 18 ? "Bon après-midi" : "Bonsoir";
-        greetingPill = text(greeting, 17, Color.WHITE, true);
+        greetingPill = text(GreetingLogic.salute(hour), 17,
+                Color.WHITE, true);
         greetingPill.setGravity(Gravity.CENTER);
+        greetingPill.setMaxLines(2);
+        greetingPill.setPadding(dp(18), 0, dp(18), 0);
         greetingPill.setBackground(rounded(theme.accent, 36));
         greetingPill.setVisibility(View.GONE);
         FrameLayout.LayoutParams greetParams = new FrameLayout.LayoutParams(
@@ -917,11 +952,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Morphose salutation → navigation, courte et non bloquante. */
+    /**
+     * Morphose salutation → navigation, courte et non bloquante.
+     * Texte en alternance à chaque ouverture (0.7.9) : salut selon
+     * l'heure, souvenirs du jour, lieu récent, nombre de souvenirs,
+     * phrase courte, en rotation sans répéter la précédente. Que
+     * des données déjà en mémoire ou en cache (première page,
+     * index des lieux, cache rempli lors d'un chargement complet
+     * précédent) : aucun scan, aucun retard d'ouverture, variante
+     * sans donnée sautée.
+     */
     private void playGreeting() {
         if (greetingShown || greetingPill == null) return;
         greetingShown = true;
         if (!animationsEnabled()) return;
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        int memories = store.greetingMemoriesCount(dayStamp(0));
+        String place = recentPlaceLabel();
+        long total = fullLoaded ? allMedia.size()
+                : store.greetingTotalCount();
+        boolean[] available = new boolean[GreetingLogic.VARIANT_COUNT];
+        available[GreetingLogic.TIME] = true;
+        available[GreetingLogic.MEMORIES] = memories > 0;
+        available[GreetingLogic.PLACE] = place != null;
+        available[GreetingLogic.COUNT] = total > 0;
+        available[GreetingLogic.SHORT] = true;
+        int variant = GreetingLogic.choose(
+                store.greetingLastVariant(), available);
+        store.setGreetingLastVariant(variant);
+        String message = GreetingLogic.message(
+                variant, hour, memories, place, total);
+        greetingPill.setText(message);
+        greetingPill.setTextSize(message.length() > 36 ? 14
+                : message.length() > 27 ? 15 : 17);
         greetingPill.setVisibility(View.VISIBLE);
         greetingPill.setAlpha(0f);
         greetingPill.setScaleX(0.92f);
@@ -935,6 +998,77 @@ public class MainActivity extends Activity {
                             greetingPill.setVisibility(View.GONE)).start();
             bottomGroup.animate().alpha(1f).setDuration(340).start();
         }, 950);
+    }
+
+    /** Jour calendaire décalé, en yyyyMMdd (cache salutation). */
+    private static int dayStamp(int dayOffset) {
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DAY_OF_MONTH, dayOffset);
+        return cal.get(Calendar.YEAR) * 10000
+                + (cal.get(Calendar.MONTH) + 1) * 100
+                + cal.get(Calendar.DAY_OF_MONTH);
+    }
+
+    /**
+     * Lieu majoritaire des médias récents déjà en mémoire, ou null :
+     * lieux désactivés, base des villes pas encore chargée (jamais
+     * d'attente), aucun lieu connu ou coordonnées brutes. Le
+     * regroupement n'est relancé que sur la première page ; si la
+     * bibliothèque complète est chargée sans cache de lieux, on
+     * saute plutôt que regrouper 11 000 éléments à l'ouverture.
+     */
+    private String recentPlaceLabel() {
+        if (!store.placesEnabled() || !CityNames.isReady()) return null;
+        boolean cached = placeNameByUri != null
+                && placeNameCacheSize == allMedia.size();
+        if (!cached && allMedia.size() > 1000) return null;
+        Map<String, String> byUri = placeNamesByUri();
+        if (byUri == null || byUri.isEmpty()) return null;
+        Map<String, Integer> counts = new HashMap<>();
+        String best = null;
+        int bestCount = 0;
+        int limit = Math.min(60, allMedia.size());
+        for (int i = 0; i < limit; i++) {
+            String name = GreetingLogic.cleanPlaceLabel(
+                    byUri.get(allMedia.get(i).uri));
+            if (name == null) continue;
+            int count = counts.containsKey(name)
+                    ? counts.get(name) + 1 : 1;
+            counts.put(name, count);
+            if (count > bestCount) {
+                bestCount = count;
+                best = name;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Remplit le cache salutation depuis une bibliothèque complète
+     * déjà chargée (fil d'arrière-plan des chargements, jamais à
+     * l'ouverture) : total réel et souvenirs du jour et du
+     * lendemain, captures exclues comme la carte Souvenirs.
+     */
+    private void updateGreetingCache(List<MediaItem> complete) {
+        if (complete == null) return;
+        List<MediaItem> noShots = new ArrayList<>();
+        for (MediaItem item : complete) {
+            if (!CleanLogic.isScreenshot(item)) noShots.add(item);
+        }
+        long now = System.currentTimeMillis();
+        store.setGreetingCache(complete.size(),
+                dayStamp(0), memoriesCount(noShots, now),
+                dayStamp(1), memoriesCount(noShots,
+                        now + 24L * 60 * 60 * 1000));
+    }
+
+    private static int memoriesCount(List<MediaItem> items, long when) {
+        int total = 0;
+        for (MemoriesLogic.MemoryGroup group
+                : MemoriesLogic.memories(items, when)) {
+            total += group.items.size();
+        }
+        return total;
     }
 
     private void updateLoading() {
@@ -1648,27 +1782,14 @@ public class MainActivity extends Activity {
             }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE: {
-                    CellTag tag = cellTagAt(v, event.getRawX(), event.getRawY());
-                    if (tag != null && tag.context == dragContext
-                            && tag.vault == dragVault
-                            && tag.index != dragLastIndex) {
-                        dragLastIndex = tag.index;
-                        Set<String> target = dragVault
-                                ? vaultSelection : selection;
-                        target.clear();
-                        target.addAll(dragBaseSelection);
-                        SelectionLogic.applyRange(target, dragContext,
-                                dragAnchorIndex, tag.index, dragSelect);
-                        updateSelectionBar();
-                        if (dragVault) {
-                            if (vaultAdapter != null) {
-                                vaultAdapter.notifyDataSetChanged();
-                            }
-                            updateVaultSubtitle();
-                        } else {
-                            notifyCellAdapters();
-                        }
+                    dragFingerRawX = event.getRawX();
+                    dragFingerRawY = event.getRawY();
+                    if (v instanceof AbsListView) {
+                        dragScrollView = (AbsListView) v;
                     }
+                    applyDragSelectionAt(v,
+                            dragFingerRawX, dragFingerRawY);
+                    updateDragAutoScroll();
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
@@ -1693,10 +1814,103 @@ public class MainActivity extends Activity {
     }
 
     private void endDragSelection() {
+        handler.removeCallbacks(dragAutoScroll);
+        if (dragScrollView != null) {
+            scrollKeeper.capture(dragScrollView);
+        }
+        dragScrollView = null;
         dragAnchorIndex = -1;
         dragLastIndex = -1;
         dragContext = null;
         dragBaseSelection = null;
+    }
+
+    /** Vitesse d'auto-défilement selon la position du doigt. */
+    private int dragVelocity() {
+        if (dragScrollView == null) return 0;
+        int[] loc = new int[2];
+        dragScrollView.getLocationOnScreen(loc);
+        return SelectionLogic.autoScrollVelocity(
+                dragFingerRawY - loc[1], dragScrollView.getHeight(),
+                dp(76), dp(16));
+    }
+
+    /** Démarre/arrête net l'auto-défilement selon la zone du doigt. */
+    private void updateDragAutoScroll() {
+        handler.removeCallbacks(dragAutoScroll);
+        if (dragAnchorIndex >= 0 && dragVelocity() != 0) {
+            handler.postDelayed(dragAutoScroll, 16);
+        }
+    }
+
+    /**
+     * Applique la plage de sélection jusqu'à la cellule sous le
+     * doigt. Doigt au-delà du bord haut/bas (par-dessus le panneau
+     * de sélection par exemple) : dernière cellule visible dans
+     * cette direction, pour que la sélection suive le défilement.
+     */
+    private void applyDragSelectionAt(View v, float rawX, float rawY) {
+        if (dragAnchorIndex < 0 || dragContext == null) return;
+        // Pagination Photos pendant le glisser : la liste affichée a
+        // été reconstruite plus longue, les indices restent valides.
+        if (v == photosList && !dragVault && displayedPhotos != null
+                && dragContext != displayedPhotos
+                && displayedPhotos.size() >= dragContext.size()) {
+            dragContext = displayedPhotos;
+        }
+        CellTag tag = cellTagAt(v, rawX, rawY);
+        if (tag == null && v instanceof AbsListView) {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            if (rawY >= loc[1] + v.getHeight() - dp(76)) {
+                tag = edgeCellTag(v, true);
+            } else if (rawY <= loc[1] + dp(76)) {
+                tag = edgeCellTag(v, false);
+            }
+        }
+        if (tag == null || tag.context != dragContext
+                || tag.vault != dragVault
+                || tag.index == dragLastIndex) {
+            return;
+        }
+        dragLastIndex = tag.index;
+        Set<String> target = dragVault ? vaultSelection : selection;
+        target.clear();
+        target.addAll(dragBaseSelection);
+        SelectionLogic.applyRange(target, dragContext,
+                dragAnchorIndex, tag.index, dragSelect);
+        updateSelectionBar();
+        if (dragVault) {
+            if (vaultAdapter != null) {
+                vaultAdapter.notifyDataSetChanged();
+            }
+            updateVaultSubtitle();
+        } else {
+            notifyCellAdapters();
+        }
+    }
+
+    /** Cellule visible extrême (plus grand ou plus petit index). */
+    private CellTag edgeCellTag(View root, boolean largest) {
+        CellTag best = null;
+        if (root.getTag() instanceof CellTag) {
+            CellTag tag = (CellTag) root.getTag();
+            if (tag.context == dragContext && tag.vault == dragVault) {
+                best = tag;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                CellTag found = edgeCellTag(group.getChildAt(i), largest);
+                if (found != null && (best == null
+                        || (largest ? found.index > best.index
+                                    : found.index < best.index))) {
+                    best = found;
+                }
+            }
+        }
+        return best;
     }
 
     /** Cellule visible sous le doigt (coordonnées écran), ou null. */
@@ -2519,6 +2733,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             List<MediaItem> page = MediaStoreHelper.queryPage(
                     this, false, 0, limit);
+            // Page complète (petite bibliothèque) : cache salutation
+            // rempli ici, en arrière-plan, jamais à l'ouverture.
+            if (page.size() < limit) updateGreetingCache(page);
             runOnUiThread(() -> {
                 loadingPage = false;
                 allMedia = page;
@@ -2590,6 +2807,9 @@ public class MainActivity extends Activity {
             List<MediaItem> trashed = Build.VERSION.SDK_INT >= 30
                     ? MediaStoreHelper.queryAll(this, true)
                     : new ArrayList<>();
+            // Bibliothèque complète déjà en main : cache salutation
+            // (total + souvenirs) pour les prochaines ouvertures.
+            updateGreetingCache(all);
             runOnUiThread(() -> {
                 loadingPage = false;
                 allMedia = all;
@@ -4361,13 +4581,33 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.8", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.9", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.8")
-                .setMessage("• Transitions fluides : "
+                .setTitle("Nouveautés 0.7.9")
+                .setMessage("• Salutation d'ouverture : "
+                        + "la pilule alterne à chaque "
+                        + "ouverture — salut selon l'heure "
+                        + "(Bonjour, Bel après-midi, "
+                        + "Bonsoir, Bonne nuit), souvenirs "
+                        + "du jour (±3 jours), lieu récent "
+                        + "(« Bonsoir depuis Cannes »), "
+                        + "nombre de souvenirs et phrases "
+                        + "courtes, sans jamais répéter "
+                        + "la précédente ni retarder "
+                        + "l'ouverture.\n"
+                        + "• Sélection par glisser : "
+                        + "doigt près du bord bas, la "
+                        + "grille défile automatiquement "
+                        + "en continuant de sélectionner ; "
+                        + "près du bord haut, elle remonte. "
+                        + "Vitesse selon la proximité du "
+                        + "bord, arrêt net au centre ou au "
+                        + "relâcher, pages suivantes "
+                        + "chargées pendant le défilement.\n"
+                        + "• Transitions fluides : "
                         + "ouvrir une photo et revenir "
                         + "ne saccade plus, sans double "
                         + "image, déformation ni flash ; "

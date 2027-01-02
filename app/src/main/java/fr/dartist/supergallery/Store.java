@@ -338,6 +338,53 @@ public final class Store {
         prefs.edit().putBoolean("swipe_video_sound", enabled).apply();
     }
 
+    /**
+     * Pilule de salutation (0.7.9) : dernière variante montrée, pour
+     * alterner à chaque ouverture sans répéter la précédente.
+     */
+    public int greetingLastVariant() {
+        return prefs.getInt("greeting_last_variant", -1);
+    }
+
+    public void setGreetingLastVariant(int variant) {
+        prefs.edit().putInt("greeting_last_variant", variant).apply();
+    }
+
+    /**
+     * Cache salutation, rempli uniquement quand la bibliothèque
+     * complète est déjà chargée (aucun scan au démarrage) : nombre
+     * total réel à ce moment-là et souvenirs du jour et du
+     * lendemain (fenêtre ±3 jours), datés en yyyyMMdd pour ne
+     * jamais afficher un compteur d'un autre jour.
+     */
+    public long greetingTotalCount() {
+        return prefs.getLong("greeting_total_count", 0L);
+    }
+
+    public int greetingMemoriesCount(int dayStamp) {
+        if (prefs.getInt("greeting_memories_day", 0) == dayStamp) {
+            return prefs.getInt("greeting_memories_count", 0);
+        }
+        if (prefs.getInt("greeting_memories_next_day", 0) == dayStamp) {
+            return prefs.getInt("greeting_memories_next_count", 0);
+        }
+        return 0;
+    }
+
+    public void setGreetingCache(long totalCount,
+                                 int dayStamp, int memoriesCount,
+                                 int nextDayStamp, int nextMemoriesCount) {
+        prefs.edit()
+                .putLong("greeting_total_count", Math.max(0L, totalCount))
+                .putInt("greeting_memories_day", dayStamp)
+                .putInt("greeting_memories_count",
+                        Math.max(0, memoriesCount))
+                .putInt("greeting_memories_next_day", nextDayStamp)
+                .putInt("greeting_memories_next_count",
+                        Math.max(0, nextMemoriesCount))
+                .apply();
+    }
+
     public long backgroundAt() {
         return prefs.getLong("background_at", 0L);
     }
