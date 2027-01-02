@@ -67,6 +67,28 @@ public final class SwipeVideoLogic {
         return decisionName + (ephemeralSession ? "-ephemeral" : "");
     }
 
+    /** Fraction bornée [0,1] d'une position dans la barre (0.7.7). */
+    public static float seekFraction(float x, float width, float padding) {
+        float usable = width - 2f * padding;
+        if (usable <= 0f) return 0f;
+        float f = (x - padding) / usable;
+        return Math.max(0f, Math.min(1f, f));
+    }
+
+    /** Position (ms) pour une fraction de la durée, bornée. */
+    public static long seekPositionMs(float fraction, long durationMs) {
+        if (durationMs <= 0) return 0L;
+        float f = Math.max(0f, Math.min(1f, fraction));
+        return Math.round(f * durationMs);
+    }
+
+    /** Fraction écoulée pour une position, bornée (boucle comprise). */
+    public static float playedFraction(long positionMs, long durationMs) {
+        if (durationMs <= 0) return 0f;
+        float f = (float) positionMs / (float) durationMs;
+        return Math.max(0f, Math.min(1f, f));
+    }
+
     /** Rotation normalisée en degrés, dans [0, 360). */
     public static int normalizeRotation(int rotation) {
         return ((rotation % 360) + 360) % 360;

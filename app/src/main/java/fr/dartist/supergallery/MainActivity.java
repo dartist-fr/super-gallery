@@ -8,6 +8,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -259,6 +262,22 @@ public class MainActivity extends Activity {
     private int swipeVideoRotation = 0;
     private int swipeVideoCodedW = 0;
     private int swipeVideoCodedH = 0;
+    // Son + lecteur de la carte vidéo (0.7.7).
+    private IconView swipeSoundIcon = null;
+    private View swipeSeekView = null;
+    private TextView swipeTimeText = null;
+    private long swipeDurationMs = 0;
+    private float swipeSeekFraction = 0f;
+    private boolean swipeScrubbing = false;
+    private boolean swipeWasPlayingBeforeScrub = false;
+    private AudioFocusRequest swipeAudioFocus = null;
+    private final Runnable swipeProgressTick = new Runnable() {
+        @Override public void run() {
+            if (swipePlayer == null || !swipeVideoPrepared) return;
+            updateSwipeVideoControls();
+            handler.postDelayed(this, 250);
+        }
+    };
     private boolean activityResumed = false;
     private int lastScreenForAnim = SCR_PHOTOS;
     private final IconView[] navIcons = new IconView[4];
@@ -402,7 +421,12 @@ public class MainActivity extends Activity {
         if (screen == SCR_SESSION && swipePlayer != null
                 && swipeVideoPrepared && !swipeVideoUserPaused
                 && !decisionInFlight) {
-            try { swipePlayer.start(); } catch (Exception ignored) { }
+            try {
+                swipePlayer.start();
+                applySwipeSound();
+                handler.removeCallbacks(swipeProgressTick);
+                handler.post(swipeProgressTick);
+            } catch (Exception ignored) { }
         }
         if (hasAnyMediaPermission() && !dataLoaded) {
             loadMedia();
@@ -426,6 +450,8 @@ public class MainActivity extends Activity {
                 if (swipePlayer.isPlaying()) swipePlayer.pause();
             } catch (Exception ignored) { }
         }
+        handler.removeCallbacks(swipeProgressTick);
+        abandonSwipeAudioFocus();
         scrollKeeper.captureAll();
         endDragSelection();
         // backgroundAt est écrit par PixelleApplication quand plus
@@ -4332,13 +4358,23 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.6", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.7", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.6")
-                .setMessage("• Lieux : les albums par lieu "
+                .setTitle("Nouveautés 0.7.7")
+                .setMessage("• Swipe & clean vidéo : "
+                        + "bouton son sur la carte (état "
+                        + "mémorisé, volume du téléphone, "
+                        + "coupé dès qu'on quitte la carte) "
+                        + "et lecteur en bas de la carte — "
+                        + "barre glissable pour avancer ou "
+                        + "reculer, temps écoulé/total, "
+                        + "pause pendant le glissement puis "
+                        + "reprise, boucle conservée. Même "
+                        + "chose dans Glisser et trier.\n"
+                        + "• Lieux : les albums par lieu "
                         + "affichent enfin un nom de ville "
                         + "(« Cannes », « Près de "
                         + "Carry-le-Rouet ») au lieu des seules "
@@ -4502,7 +4538,7 @@ public class MainActivity extends Activity {
                         + "• Pixelle : nouveau nom, nouveau logo — "
                         + "moulinet coloré sur fond blanc.\n"
                         + "• Swipe & clean : les vidéos se "
-                        + "lisent dans la carte (sans son, en boucle), "
+                        + "lisent dans la carte (son au choix, en boucle), "
                         + "touchez pour pause/lecture.\n"
                         + "• Posters vidéo corrigés partout, coffre "
                         + "compris.\n"
@@ -6812,12 +6848,16 @@ public class MainActivity extends Activity {
             swipePlayBadge = playBadge;
         }
 
+        if (item.isVideo && current) {
+            addSwipeVideoControls(card, item);
+        }
+
         String date = new SimpleDateFormat(store.datePattern(), Locale.FRENCH)
                 .format(new Date(item.dateMillis));
         TextView pill = text(date + " · " + MediaLogic.formatSize(item.sizeBytes)
                         + (item.isVideo
                         ? " · ▶ " + MediaLogic.formatDuration(item.durationMs)
-                                + (current ? " · sans son" : "") : ""),
+                                : ""),
                 13, Color.WHITE, false);
         pill.setBackground(rounded(0x99000000, 16));
         pill.setPadding(dp(13), dp(6), dp(13), dp(6));
@@ -6825,7 +6865,7 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
         pillParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        pillParams.setMargins(0, 0, 0, dp(18));
+        pillParams.setMargins(0, 0, 0, dp(item.isVideo && current ? 76 : 18));
         card.addView(pill, pillParams);
         return card;
     }
@@ -6905,7 +6945,15 @@ public class MainActivity extends Activity {
                             player.setDataSource(MainActivity.this,
                                     Uri.parse(item.uri));
                             player.setLooping(true);
-                            player.setVolume(0f, 0f); // muet, prudent
+                            player.setAudioAttributes(
+                                    new AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes
+                                                    .USAGE_MEDIA)
+                                            .setContentType(AudioAttributes
+                                                    .CONTENT_TYPE_MOVIE)
+                                            .build());
+                            float vol = store.swipeVideoSound() ? 1f : 0f;
+                            player.setVolume(vol, vol);
                             player.setOnVideoSizeChangedListener(
                                     (mp, w, h) -> fitSwipeTexture(w, h));
                             player.setOnInfoListener((mp, what, extra) -> {
@@ -6920,6 +6968,15 @@ public class MainActivity extends Activity {
                             player.setOnPreparedListener(mp -> {
                                 if (gen != swipeVideoGen) return;
                                 swipeVideoPrepared = true;
+                                try {
+                                    swipeDurationMs = Math.max(0,
+                                            mp.getDuration());
+                                } catch (Exception ignored) {
+                                    swipeDurationMs = item.durationMs;
+                                }
+                                updateSwipeVideoControls();
+                                handler.removeCallbacks(swipeProgressTick);
+                                handler.post(swipeProgressTick);
                                 fitSwipeTexture(mp.getVideoWidth(),
                                         mp.getVideoHeight());
                                 if (!swipeVideoUserPaused
@@ -6927,6 +6984,7 @@ public class MainActivity extends Activity {
                                         && screen == SCR_SESSION
                                         && !decisionInFlight) {
                                     mp.start();
+                                    applySwipeSound();
                                     // Filet si l'info de 1re image
                                     // n'arrive pas : révéler quand même.
                                     handler.postDelayed(() -> {
@@ -7015,6 +7073,8 @@ public class MainActivity extends Activity {
 
     /** Libère le lecteur de la carte ; sans effet s'il n'y en a pas. */
     private void releaseSwipeVideo() {
+        handler.removeCallbacks(swipeProgressTick);
+        abandonSwipeAudioFocus();
         swipeVideoGen++;
         MediaPlayer player = swipePlayer;
         swipePlayer = null;
@@ -7026,6 +7086,13 @@ public class MainActivity extends Activity {
         swipeVideoRotation = 0;
         swipeVideoCodedW = 0;
         swipeVideoCodedH = 0;
+        swipeSoundIcon = null;
+        swipeSeekView = null;
+        swipeTimeText = null;
+        swipeDurationMs = 0;
+        swipeSeekFraction = 0f;
+        swipeScrubbing = false;
+        swipeWasPlayingBeforeScrub = false;
         if (player != null) {
             try { player.stop(); } catch (Exception ignored) { }
             try { player.release(); } catch (Exception ignored) { }
@@ -7038,12 +7105,14 @@ public class MainActivity extends Activity {
         try {
             if (swipePlayer.isPlaying()) {
                 swipePlayer.pause();
+                abandonSwipeAudioFocus();
                 swipeVideoUserPaused = true;
                 if (swipePlayBadge != null) {
                     swipePlayBadge.setVisibility(View.VISIBLE);
                 }
             } else {
                 swipePlayer.start();
+                applySwipeSound();
                 swipeVideoUserPaused = false;
                 if (swipePlayBadge != null) {
                     swipePlayBadge.setVisibility(View.GONE);
@@ -7052,6 +7121,253 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
+    }
+
+
+    /**
+     * Contrôles de la carte vidéo courante (0.7.7, demande :
+     * « je ne peux pas écouter le son… j'aimerais bien aussi
+     * avoir un lecteur pour avancer la vidéo ») : bouton son
+     * haut-droit (état mémorisé), barre de progression glissable
+     * en bas avec temps écoulé/total. Enfants cliquables de la
+     * carte : ils consomment leurs touches, donc aucun conflit
+     * avec le swipe garder/supprimer/favori ni le tap pause.
+     * Carte suivante : aucun contrôle, aucun lecteur, aucun son.
+     * Même carte pour Glisser et trier (captures éphémères).
+     */
+    private void addSwipeVideoControls(FrameLayout card, MediaItem item) {
+        swipeDurationMs = Math.max(0, item.durationMs);
+        swipeSeekFraction = 0f;
+
+        FrameLayout sound = new FrameLayout(this);
+        GradientDrawable soundBg = new GradientDrawable();
+        soundBg.setShape(GradientDrawable.OVAL);
+        soundBg.setColor(0x99000000);
+        sound.setBackground(soundBg);
+        IconView soundIcon = new IconView(this,
+                store.swipeVideoSound()
+                        ? IconView.VOLUME : IconView.VOLUME_OFF,
+                Color.WHITE);
+        FrameLayout.LayoutParams iconParams =
+                new FrameLayout.LayoutParams(dp(36), dp(36));
+        iconParams.gravity = Gravity.CENTER;
+        sound.addView(soundIcon, iconParams);
+        sound.setContentDescription(store.swipeVideoSound()
+                ? "Couper le son de la vidéo"
+                : "Activer le son de la vidéo");
+        sound.setOnClickListener(v -> toggleSwipeSound(sound));
+        FrameLayout.LayoutParams soundParams =
+                new FrameLayout.LayoutParams(dp(52), dp(52));
+        soundParams.gravity = Gravity.TOP | Gravity.END;
+        soundParams.setMargins(0, dp(14), dp(14), 0);
+        card.addView(sound, soundParams);
+        swipeSoundIcon = soundIcon;
+
+        LinearLayout bar = row();
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(rounded(0x99000000, 20));
+        bar.setPadding(dp(14), dp(4), dp(14), dp(4));
+        TextView time = text("0:00 / "
+                + MediaLogic.formatDuration(swipeDurationMs),
+                12, Color.WHITE, false);
+        time.setSingleLine(true);
+        bar.addView(time);
+        swipeTimeText = time;
+
+        View seek = new View(this) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float pad = dp(10);
+                float cy = getHeight() / 2f;
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(dp(5));
+                paint.setColor(0x66FFFFFF);
+                canvas.drawLine(pad, cy, getWidth() - pad, cy, paint);
+                float x = pad + swipeSeekFraction
+                        * Math.max(0f, getWidth() - 2f * pad);
+                paint.setColor(theme.accent);
+                canvas.drawLine(pad, cy, x, cy, paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                canvas.drawCircle(x, cy, dp(9), paint);
+                paint.setColor(theme.accent);
+                canvas.drawCircle(x, cy, dp(5), paint);
+            }
+        };
+        seek.setContentDescription("Avancer ou reculer la vidéo");
+        seek.setOnTouchListener((view, event) -> {
+            float fraction = SwipeVideoLogic.seekFraction(
+                    event.getX(), view.getWidth(), dp(10));
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    swipeScrubbing = true;
+                    swipeWasPlayingBeforeScrub = swipePlayer != null
+                            && swipeVideoPrepared
+                            && isSwipePlaying();
+                    if (swipeWasPlayingBeforeScrub) {
+                        try { swipePlayer.pause(); }
+                        catch (Exception ignored) { }
+                    }
+                    scrubSwipeVideoTo(fraction);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (swipeScrubbing) scrubSwipeVideoTo(fraction);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (swipeScrubbing) scrubSwipeVideoTo(fraction);
+                    swipeScrubbing = false;
+                    if (swipeWasPlayingBeforeScrub
+                            && !swipeVideoUserPaused
+                            && swipePlayer != null
+                            && swipeVideoPrepared) {
+                        try {
+                            swipePlayer.start();
+                            applySwipeSound();
+                        } catch (Exception ignored) { }
+                    }
+                    swipeWasPlayingBeforeScrub = false;
+                    updateSwipeVideoControls();
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        LinearLayout.LayoutParams seekParams =
+                new LinearLayout.LayoutParams(0, dp(44), 1f);
+        seekParams.setMargins(dp(10), 0, 0, 0);
+        bar.addView(seek, seekParams);
+        swipeSeekView = seek;
+
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(52));
+        barParams.gravity = Gravity.BOTTOM;
+        barParams.setMargins(dp(14), 0, dp(14), dp(14));
+        card.addView(bar, barParams);
+    }
+
+    private boolean isSwipePlaying() {
+        try {
+            return swipePlayer != null && swipePlayer.isPlaying();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void scrubSwipeVideoTo(float fraction) {
+        swipeSeekFraction = fraction;
+        long target = SwipeVideoLogic.seekPositionMs(
+                fraction, swipeDurationMs);
+        if (swipePlayer != null && swipeVideoPrepared) {
+            try { swipePlayer.seekTo((int) target); }
+            catch (Exception ignored) { }
+        }
+        if (swipeTimeText != null) {
+            swipeTimeText.setText(MediaLogic.formatDuration(target)
+                    + " / " + MediaLogic.formatDuration(swipeDurationMs));
+        }
+        if (swipeSeekView != null) swipeSeekView.invalidate();
+        if (swipeTexture != null) swipeTexture.setAlpha(1f);
+    }
+
+    /** Barre + temps suivent la lecture (tick 250 ms). */
+    private void updateSwipeVideoControls() {
+        if (swipeScrubbing) return;
+        long position = 0;
+        if (swipePlayer != null && swipeVideoPrepared) {
+            try {
+                position = Math.max(0, swipePlayer.getCurrentPosition());
+                int duration = swipePlayer.getDuration();
+                if (duration > 0) swipeDurationMs = duration;
+            } catch (Exception ignored) { }
+        }
+        swipeSeekFraction = SwipeVideoLogic.playedFraction(
+                position, swipeDurationMs);
+        if (swipeTimeText != null) {
+            swipeTimeText.setText(MediaLogic.formatDuration(position)
+                    + " / " + MediaLogic.formatDuration(swipeDurationMs));
+        }
+        if (swipeSeekView != null) swipeSeekView.invalidate();
+    }
+
+    /** Bascule son on/off, état mémorisé entre les cartes. */
+    private void toggleSwipeSound(View button) {
+        boolean enabled = !store.swipeVideoSound();
+        store.setSwipeVideoSound(enabled);
+        if (swipeSoundIcon != null) {
+            swipeSoundIcon.setType(enabled
+                    ? IconView.VOLUME : IconView.VOLUME_OFF);
+        }
+        button.setContentDescription(enabled
+                ? "Couper le son de la vidéo"
+                : "Activer le son de la vidéo");
+        applySwipeSound();
+    }
+
+    /**
+     * Applique l'état son au lecteur courant : volume système
+     * respecté (1,0 = niveau du téléphone), focus audio demandé
+     * seulement si le son est actif et la vidéo en lecture,
+     * abandonné dès que le son est coupé.
+     */
+    private void applySwipeSound() {
+        boolean enabled = store.swipeVideoSound();
+        if (swipePlayer != null) {
+            float vol = enabled ? 1f : 0f;
+            try { swipePlayer.setVolume(vol, vol); }
+            catch (Exception ignored) { }
+        }
+        if (enabled && isSwipePlaying()) {
+            requestSwipeAudioFocus();
+        } else if (!enabled) {
+            abandonSwipeAudioFocus();
+        }
+    }
+
+    private void requestSwipeAudioFocus() {
+        try {
+            AudioManager audio = (AudioManager)
+                    getSystemService(AUDIO_SERVICE);
+            if (audio == null) return;
+            if (swipeAudioFocus == null) {
+                swipeAudioFocus = new AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(
+                                        AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build())
+                        .setOnAudioFocusChangeListener(change -> {
+                            if (change == AudioManager
+                                            .AUDIOFOCUS_LOSS
+                                    || change == AudioManager
+                                            .AUDIOFOCUS_LOSS_TRANSIENT) {
+                                if (swipePlayer != null) {
+                                    try { swipePlayer.setVolume(0f, 0f); }
+                                    catch (Exception ignored) { }
+                                }
+                            } else if (change == AudioManager
+                                    .AUDIOFOCUS_GAIN) {
+                                applySwipeSound();
+                            }
+                        })
+                        .build();
+            }
+            audio.requestAudioFocus(swipeAudioFocus);
+        } catch (Exception ignored) { }
+    }
+
+    private void abandonSwipeAudioFocus() {
+        if (swipeAudioFocus == null) return;
+        try {
+            AudioManager audio = (AudioManager)
+                    getSystemService(AUDIO_SERVICE);
+            if (audio != null) {
+                audio.abandonAudioFocusRequest(swipeAudioFocus);
+            }
+        } catch (Exception ignored) { }
     }
 
     private void setCardFeedback(FrameLayout card, SwipeSession.Decision decision,
@@ -7226,6 +7542,8 @@ public class MainActivity extends Activity {
                 if (swipePlayer.isPlaying()) swipePlayer.pause();
             } catch (Exception ignored) { }
         }
+        handler.removeCallbacks(swipeProgressTick);
+        abandonSwipeAudioFocus();
         if (decision == SwipeSession.Decision.DELETE) playDeleteSound();
         setCardFeedback(card, decision, 1f);
         float width = Math.max(card.getWidth(), dp(360));

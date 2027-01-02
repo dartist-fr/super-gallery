@@ -108,9 +108,12 @@ public final class IconView extends View {
     public static final int LAYERS = 81;
     public static final int HEART_PLUS = 82;
     public static final int SHIELD_CHECK = 83;
+    /** Son vidéo swipe & clean (0.7.7). */
+    public static final int VOLUME = 84;
+    public static final int VOLUME_OFF = 85;
 
     /** Nombre d'icônes du jeu (planche de présentation). */
-    public static final int COUNT = 84;
+    public static final int COUNT = 86;
 
     /**
      * Icônes verre (0.7.2) : les 12 actions principales fournies par
@@ -213,6 +216,8 @@ public final class IconView extends View {
             case LAYERS: return "layers";
             case HEART_PLUS: return "heart-plus";
             case SHIELD_CHECK: return "shield-check";
+            case VOLUME: return "volume";
+            case VOLUME_OFF: return "volume-off";
             default: return null;
         }
     }
@@ -1182,6 +1187,24 @@ public final class IconView extends View {
                 canvas.drawPath(shield, paint);
                 canvas.drawPath(path(8.8f, 11.8f, 11.2f, 14.2f, 15.4f, 9.6f),
                         paint);
+                break;
+            }
+            case VOLUME:
+            case VOLUME_OFF: {
+                stroke();
+                Path speaker = path(4.5f, 9.5f, 8f, 9.5f, 14f, 5f,
+                        14f, 19f, 8f, 14.5f, 4.5f, 14.5f);
+                speaker.close();
+                canvas.drawPath(speaker, paint);
+                if (type == VOLUME) {
+                    RectF arc1 = new RectF(13.5f, 8.5f, 20.5f, 15.5f);
+                    canvas.drawArc(arc1, -55f, 110f, false, paint);
+                    RectF arc2 = new RectF(11f, 5.5f, 23f, 18.5f);
+                    canvas.drawArc(arc2, -55f, 110f, false, paint);
+                } else {
+                    line(canvas, 16.5f, 9.5f, 21f, 14.5f);
+                    line(canvas, 21f, 9.5f, 16.5f, 14.5f);
+                }
                 break;
             }
             default:

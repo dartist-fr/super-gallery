@@ -329,6 +329,15 @@ public final class Store {
         prefs.edit().putBoolean("delete_sound", enabled).apply();
     }
 
+    /** Son des vidéos du swipe & clean (0.7.7), coupé par défaut. */
+    public boolean swipeVideoSound() {
+        return prefs.getBoolean("swipe_video_sound", false);
+    }
+
+    public void setSwipeVideoSound(boolean enabled) {
+        prefs.edit().putBoolean("swipe_video_sound", enabled).apply();
+    }
+
     public long backgroundAt() {
         return prefs.getLong("background_at", 0L);
     }
