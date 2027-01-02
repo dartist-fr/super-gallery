@@ -49,6 +49,33 @@ public final class TransitionLogic {
         return new float[]{(screenW - w) / 2f, (screenH - h) / 2f, w, h};
     }
 
+    /**
+     * Rectangle source centré {gauche, haut, largeur, hauteur} dans
+     * un bitmap pour remplir un cadre de ratio donné (CENTER_CROP),
+     * sans déformer l'image. Ratio cible <= 0 : bitmap entier.
+     */
+    public static float[] cropRect(int bitmapW, int bitmapH, float aspect) {
+        if (bitmapW <= 0 || bitmapH <= 0) return null;
+        if (aspect <= 0f || Float.isNaN(aspect)) {
+            return new float[]{0f, 0f, bitmapW, bitmapH};
+        }
+        float bitmapAspect = (float) bitmapW / bitmapH;
+        if (bitmapAspect > aspect) {
+            float w = bitmapH * aspect;
+            return new float[]{(bitmapW - w) / 2f, 0f, w, bitmapH};
+        }
+        float h = bitmapW / aspect;
+        return new float[]{0f, (bitmapH - h) / 2f, bitmapW, h};
+    }
+
+    /** Ratio largeur/hauteur d'un rectangle, 0 si inutilisable. */
+    public static float aspectOf(float[] rect) {
+        if (rect == null || rect.length < 4 || rect[2] <= 0 || rect[3] <= 0) {
+            return 0f;
+        }
+        return rect[2] / rect[3];
+    }
+
     public static boolean isUsableRect(float[] rect, float screenW,
                                        float screenH) {
         if (rect == null || rect.length < 4) return false;

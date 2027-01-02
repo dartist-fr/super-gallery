@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
     // (albums, recherche, Super Delete, tris non-date).
     private volatile boolean fullLoaded = false;
     private boolean openingViewer = false;
+    private final Runnable deferredReload = this::loadMedia;
     private boolean loadingPage = false;
     private boolean hasMorePages = true;
 
@@ -435,9 +436,11 @@ public class MainActivity extends Activity {
             // Retour caméra/visionneuse/éditeur/arrière-plan : relire
             // MediaStore en arrière-plan, sinon nouvelle photo, copie
             // éditée, renommage ou suppression externe restent invisibles
-            // jusqu'au redémarrage. L'affichage courant reste en place
-            // pendant la relecture.
-            loadMedia();
+            // jusqu'au redémarrage. Différé de 700 ms (0.7.8) : la
+            // reconstruction de la grille ne saccade plus la fin de la
+            // transition de retour, l'affichage reste en place.
+            handler.removeCallbacks(deferredReload);
+            handler.postDelayed(deferredReload, 700);
         }
     }
 
@@ -4358,13 +4361,20 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.7", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.8", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.7")
-                .setMessage("• Swipe & clean vidéo : "
+                .setTitle("Nouveautés 0.7.8")
+                .setMessage("• Transitions fluides : "
+                        + "ouvrir une photo et revenir "
+                        + "ne saccade plus, sans double "
+                        + "image, déformation ni flash ; "
+                        + "interface et miniatures en "
+                        + "fondu une fois la photo en "
+                        + "place, position conservée.\n"
+                        + "• Swipe & clean vidéo : "
                         + "bouton son sur la carte (état "
                         + "mémorisé, volume du téléphone, "
                         + "coupé dès qu'on quitte la carte) "

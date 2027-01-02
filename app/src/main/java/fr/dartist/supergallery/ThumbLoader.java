@@ -195,6 +195,20 @@ public final class ThumbLoader {
         }
     }
 
+    /**
+     * Meilleure miniature déjà en mémoire, sans décodage ni attente :
+     * la transition miniature -> visionneuse démarre dès la première
+     * image avec ce que la grille affichait déjà (0.7.8).
+     */
+    public Bitmap cachedPlaceholder(String uriString) {
+        if (uriString == null) return null;
+        for (int size : new int[]{720, 420, 360, 240, 180, 140}) {
+            Bitmap cached = cache.get(uriString + "@" + size);
+            if (cached != null) return cached;
+        }
+        return null;
+    }
+
     /** Miniature mémoire seule (coffre : jamais de cache disque en clair). */
     public void loadMemory(String uriString, ImageView imageView, int sizePx) {
         loadInternal(uriString, imageView, sizePx, false);

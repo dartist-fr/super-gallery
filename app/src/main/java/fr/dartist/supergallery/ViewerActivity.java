@@ -5,7 +5,13 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
@@ -124,6 +130,15 @@ public class ViewerActivity extends Activity {
     private boolean dismissFinishing = false;
     private boolean transitionClosing = false;
     private boolean transitionAllowFinish = false;
+    // Transition miniature fluide (0.7.8) : overlay plein écran dessiné
+    // en une passe, aucun relayout par image, chrome et photo masqués
+    // pendant l'animation (plus de double image ni d'en-tête superposé).
+    private boolean openTransitionPending = false;
+    private boolean transitionRunning = false;
+    private View transitionBackdrop;
+    private TransitionOverlayView transitionOverlay;
+    private ValueAnimator transitionAnimator;
+    private boolean filmstripBuilt = false;
     private long videoDownAt;
     private VelocityTracker videoVelocityTracker;
 
@@ -210,10 +225,21 @@ public class ViewerActivity extends Activity {
         applyBrightness();
         CrashLog.setScreen("visionneuse (ouverture)");
         ThumbLoader.get(this).trimForViewer();
+        // Décidé avant le premier dessin : si la photo grandit depuis
+        // sa cellule, l'écran démarre déjà dans l'état de transition
+        // (galerie visible, miniature en place), sans la photo pleine
+        // ni l'interface affichées une image puis recouvertes.
+        MediaItem opening = current();
+        openTransitionPending = opening != null && animationsEnabled()
+                && MediaHolder.sourceRect != null
+                && opening.uri.equals(MediaHolder.sourceUri);
         buildUi();
-        buildFilmstrip();
         showCurrent();
-        playOpenTransition();
+        if (openTransitionPending) {
+            playOpenTransition();
+        } else {
+            scheduleFilmstripAndPreload(120);
+        }
     }
 
     private void applyBrightness() {
@@ -239,6 +265,18 @@ public class ViewerActivity extends Activity {
 
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Fond noir de transition, entre la photo et l'interface :
+        // il fond depuis/vers la galerie translucide derrière, sans
+        // flash blanc ni fond gris (0.7.8).
+        transitionBackdrop = new View(this);
+        transitionBackdrop.setBackgroundColor(Color.BLACK);
+        transitionBackdrop.setAlpha(openTransitionPending ? 0f : 1f);
+        transitionBackdrop.setVisibility(
+                openTransitionPending ? View.VISIBLE : View.GONE);
+        root.addView(transitionBackdrop, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -311,7 +349,44 @@ public class ViewerActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         layoutChrome();
+        if (openTransitionPending) {
+            content.setAlpha(0f);
+            header.setAlpha(0f);
+            filmstripScroll.setAlpha(0f);
+            actionBar.setAlpha(0f);
+        }
         setContentView(root);
+    }
+
+    /** Bande de miniatures + voisins après la transition (0.7.8). */
+    private void scheduleFilmstripAndPreload(long delayMs) {
+        handler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (!filmstripBuilt) buildFilmstrip();
+            MediaItem item = current();
+            if (item != null && !item.isVideo) {
+                preloadNeighbors(displayWidth(), displayHeight());
+            }
+        }, delayMs);
+    }
+
+    /** Interface qui entre en fondu une fois la photo en place. */
+    private void revealChrome() {
+        if (!uiVisible || immersive) {
+            content.setAlpha(1f);
+            return;
+        }
+        header.setTranslationY(-dp(10));
+        filmstripScroll.setTranslationY(dp(10));
+        actionBar.setTranslationY(dp(10));
+        View[] chrome = {header, filmstripScroll, actionBar};
+        for (View view : chrome) {
+            view.setVisibility(View.VISIBLE);
+            view.animate().alpha(1f).translationY(0f)
+                    .setDuration(220)
+                    .setInterpolator(new DecelerateInterpolator(1.5f))
+                    .start();
+        }
     }
 
     private void layoutChrome() {
@@ -503,7 +578,8 @@ public class ViewerActivity extends Activity {
             currentPage.image.restoreZoom(savedZoom);
         }
         content.addView(currentPage.root, matchParent());
-        if (!item.isVideo) {
+        if (!item.isVideo && !openTransitionPending
+                && !transitionRunning) {
             preloadNeighbors(displayWidth(), displayHeight());
         }
     }
@@ -1007,6 +1083,7 @@ public class ViewerActivity extends Activity {
      * de son bord.
      */
     private void buildFilmstrip() {
+        filmstripBuilt = true;
         int[] window = PerfLogic.filmstripWindow(
                 MediaHolder.index, MediaHolder.items.size());
         filmstripStart = window[0];
@@ -1056,6 +1133,10 @@ public class ViewerActivity extends Activity {
     }
 
     private void updateFilmstripSelection() {
+        // Bande différée pendant la transition d'ouverture (0.7.8) :
+        // construire 81 vues + 81 miniatures dans onCreate retardait
+        // la première image et concurrençait le décodage net.
+        if (!filmstripBuilt) return;
         if (filmstrip == null || MediaHolder.items.isEmpty()) return;
         if (!PerfLogic.filmstripCovers(filmstripStart, filmstripEnd,
                 MediaHolder.index, MediaHolder.items.size())) {
@@ -2388,6 +2469,12 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (transitionAnimator != null) {
+            transitionAnimator.removeAllListeners();
+            transitionAnimator.removeAllUpdateListeners();
+            transitionAnimator.cancel();
+            transitionAnimator = null;
+        }
         if (dismissAnimator != null) {
             dismissAnimator.removeAllListeners();
             dismissAnimator.removeAllUpdateListeners();
@@ -2405,69 +2492,122 @@ public class ViewerActivity extends Activity {
         super.onDestroy();
     }
 
-    /** La photo grandit depuis sa cellule de galerie (0.5.0). */
+    /**
+     * La photo grandit depuis sa cellule (0.5.0), refaite fluide en
+     * 0.7.8. Avant : LayoutParams modifiés à chaque image, donc
+     * relayout complet de la racine (chrome + bande 81 miniatures)
+     * 60 fois par seconde, overlay posé après le premier dessin
+     * par-dessus la photo déjà pleine et l'interface visible :
+     * saccades, double image, en-tête superposé, miniature déformée.
+     * Maintenant : overlay plein écran en place dès onCreate avec la
+     * miniature déjà en cache, une seule vue redessinée par image
+     * (rectangles source/destination interpolés, recadrage sans
+     * déformation), fond noir en fondu, photo et interface révélées
+     * seulement à l'arrivée.
+     */
     private void playOpenTransition() {
         MediaItem item = current();
         float[] rect = MediaHolder.sourceRect;
-        if (item == null || rect == null || !animationsEnabled()
-                || !item.uri.equals(MediaHolder.sourceUri)) return;
+        int width = displayWidth();
+        int height = displayHeight();
+        float[] from = rect == null ? null : rect.clone();
+        float[] to = item == null ? null
+                : TransitionLogic.fitRect(item.width, item.height,
+                        width, height);
+        if (item == null || from == null || to == null
+                || !TransitionLogic.isUsableRect(from, width, height)) {
+            cancelOpenTransition();
+            return;
+        }
+        transitionOverlay = new TransitionOverlayView(this);
+        transitionOverlay.setFromTo(from, to, dp(14), 0f);
+        transitionOverlay.setProgress(0f);
+        transitionOverlay.setClickable(true);
+        loadTransitionBitmap(item, transitionOverlay);
+        root.addView(transitionOverlay, matchParent());
+        transitionRunning = true;
+        // Démarrer à la première image dessinée, overlay déjà en
+        // place : aucun saut entre galerie et visionneuse.
         root.post(() -> {
-            if (isFinishing() || root.getWidth() <= 0) return;
-            float[] from = localRect(rect);
-            if (!TransitionLogic.isUsableRect(from, root.getWidth(),
-                    root.getHeight())) return;
-            float[] to = TransitionLogic.fitRect(item.width, item.height,
-                    root.getWidth(), root.getHeight());
-            if (to == null) return;
-            ImageView overlay = transitionOverlay(item, from);
-            root.addView(overlay);
-            animateTransition(overlay, from, to, 300, () -> {
-                root.removeView(overlay);
+            if (isFinishing() || transitionOverlay == null) return;
+            animateTransition(true, 280, () -> {
+                openTransitionPending = false;
+                transitionRunning = false;
+                removeTransitionViews();
+                content.setAlpha(1f);
+                revealChrome();
+                scheduleFilmstripAndPreload(60);
             });
         });
     }
 
-    private float[] localRect(float[] screenRect) {
-        int[] location = new int[2];
-        root.getLocationOnScreen(location);
-        return new float[]{screenRect[0] - location[0],
-                screenRect[1] - location[1], screenRect[2], screenRect[3]};
+    private void cancelOpenTransition() {
+        openTransitionPending = false;
+        transitionRunning = false;
+        removeTransitionViews();
+        if (content != null) content.setAlpha(1f);
+        if (header != null) header.setAlpha(1f);
+        if (filmstripScroll != null) filmstripScroll.setAlpha(1f);
+        if (actionBar != null) actionBar.setAlpha(1f);
+        scheduleFilmstripAndPreload(60);
     }
 
-    private ImageView transitionOverlay(MediaItem item, float[] rect) {
-        ImageView overlay = new ImageView(this);
-        overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        overlay.setBackgroundColor(Color.BLACK);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                Math.round(rect[2]), Math.round(rect[3]));
-        overlay.setLayoutParams(params);
-        overlay.setTranslationX(rect[0]);
-        overlay.setTranslationY(rect[1]);
-        ThumbLoader.get(this).load(item.uri, overlay, 720);
-        return overlay;
+    private void removeTransitionViews() {
+        if (transitionOverlay != null && root != null) {
+            root.removeView(transitionOverlay);
+        }
+        transitionOverlay = null;
+        if (transitionBackdrop != null) {
+            transitionBackdrop.setVisibility(View.GONE);
+            transitionBackdrop.setAlpha(1f);
+        }
     }
 
-    private void animateTransition(ImageView overlay, float[] from, float[] to,
-                                   long duration, Runnable end) {
+    /** Miniature du cache d'abord, sinon chargement asynchrone. */
+    private void loadTransitionBitmap(MediaItem item,
+                                      TransitionOverlayView overlay) {
+        Bitmap cached = ThumbLoader.get(this).cachedPlaceholder(item.uri);
+        if (cached != null) {
+            overlay.setImageBitmap(cached);
+        } else {
+            ThumbLoader.get(this).load(item.uri, overlay, 720);
+        }
+    }
+
+    /**
+     * Une seule animation : progression de l'overlay + fondu du fond
+     * noir. Aucun changement de LayoutParams, donc aucun relayout.
+     */
+    private void animateTransition(boolean opening, long duration,
+                                   Runnable end) {
+        if (transitionAnimator != null) transitionAnimator.cancel();
+        final TransitionOverlayView overlay = transitionOverlay;
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        transitionAnimator = animator;
         animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
         animator.addUpdateListener(animation -> {
-            float t = TransitionLogic.easeOut(
-                    (Float) animation.getAnimatedValue());
-            float[] rect = TransitionLogic.lerpRect(from, to, t);
-            if (rect == null) return;
-            FrameLayout.LayoutParams params =
-                    (FrameLayout.LayoutParams) overlay.getLayoutParams();
-            params.width = Math.round(rect[2]);
-            params.height = Math.round(rect[3]);
-            overlay.setLayoutParams(params);
-            overlay.setTranslationX(rect[0]);
-            overlay.setTranslationY(rect[1]);
+            float t = (Float) animation.getAnimatedValue();
+            if (overlay != null) overlay.setProgress(t);
+            if (transitionBackdrop != null) {
+                transitionBackdrop.setVisibility(View.VISIBLE);
+                transitionBackdrop.setAlpha(opening ? t : 1f - t);
+            }
         });
         animator.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled = false;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                cancelled = true;
+            }
+
             @Override
             public void onAnimationEnd(Animator animation) {
-                end.run();
+                if (transitionAnimator == animator) {
+                    transitionAnimator = null;
+                }
+                if (!cancelled) end.run();
             }
         });
         animator.start();
@@ -2479,20 +2619,37 @@ public class ViewerActivity extends Activity {
         float[] rect = MediaHolder.sourceRect;
         if (item == null || rect == null || !animationsEnabled()
                 || dismissFinishing || transitionClosing
+                || transitionRunning
                 || !item.uri.equals(MediaHolder.sourceUri)
                 || root == null || root.getWidth() <= 0) return false;
-        float[] to = localRect(rect);
+        int[] location = new int[2];
+        root.getLocationOnScreen(location);
+        float[] to = new float[]{rect[0] - location[0],
+                rect[1] - location[1], rect[2], rect[3]};
         if (!TransitionLogic.isUsableRect(to, root.getWidth(),
                 root.getHeight())) return false;
         float[] from = TransitionLogic.fitRect(item.width, item.height,
                 root.getWidth(), root.getHeight());
         if (from == null) return false;
         transitionClosing = true;
+        transitionRunning = true;
         saveVideoPosition();
         safePause();
-        ImageView overlay = transitionOverlay(item, from);
-        root.addView(overlay);
-        animateTransition(overlay, from, to, 260, () -> {
+        // Photo et interface masquées dès le départ : seule la
+        // miniature animée reste, le fond noir fond vers la galerie.
+        content.setAlpha(0f);
+        header.setAlpha(0f);
+        filmstripScroll.setAlpha(0f);
+        actionBar.setAlpha(0f);
+        transitionBackdrop.setVisibility(View.VISIBLE);
+        transitionBackdrop.setAlpha(1f);
+        transitionOverlay = new TransitionOverlayView(this);
+        transitionOverlay.setFromTo(from, to, 0f, dp(14));
+        transitionOverlay.setProgress(0f);
+        transitionOverlay.setClickable(true);
+        loadTransitionBitmap(item, transitionOverlay);
+        root.addView(transitionOverlay, matchParent());
+        animateTransition(false, 240, () -> {
             transitionAllowFinish = true;
             dismissFinishing = true;
             finish();
@@ -2505,12 +2662,83 @@ public class ViewerActivity extends Activity {
         if (!transitionAllowFinish && playCloseTransition()) return;
         super.finish();
         if (dismissFinishing) {
-            // Le geste a déjà animé la sortie : pas de fondu système
-            // par-dessus, la galerie est déjà visible derrière.
+            // Le geste ou la transition a déjà animé la sortie :
+            // pas de fondu système par-dessus.
             overridePendingTransition(0, 0);
         } else if (animationsEnabled()) {
             overridePendingTransition(android.R.anim.fade_in,
                     android.R.anim.fade_out);
+        }
+    }
+
+    /**
+     * Overlay de transition : dessine la miniature dans le rectangle
+     * interpolé, recadrée au ratio du rectangle (cellule carrée ->
+     * photo entière) sans jamais déformer l'image. Plein écran,
+     * taille fixe : chaque image ne redessine que cette vue.
+     */
+    private static final class TransitionOverlayView extends ImageView {
+        private final Paint paint = new Paint(
+                Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Path clipPath = new Path();
+        private final RectF dst = new RectF();
+        private final android.graphics.Rect src =
+                new android.graphics.Rect();
+        private float[] from;
+        private float[] to;
+        private float radiusFrom;
+        private float radiusTo;
+        private float progress;
+
+        TransitionOverlayView(android.content.Context context) {
+            super(context);
+            setScaleType(ScaleType.FIT_XY);
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+        }
+
+        void setFromTo(float[] from, float[] to,
+                       float radiusFrom, float radiusTo) {
+            this.from = from;
+            this.to = to;
+            this.radiusFrom = radiusFrom;
+            this.radiusTo = radiusTo;
+        }
+
+        void setProgress(float progress) {
+            this.progress = TransitionLogic.clamp01(progress);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            Bitmap bitmap = null;
+            if (getDrawable() instanceof BitmapDrawable) {
+                bitmap = ((BitmapDrawable) getDrawable()).getBitmap();
+            }
+            if (bitmap == null || bitmap.isRecycled()
+                    || from == null || to == null) return;
+            float t = TransitionLogic.easeOut(progress);
+            float[] rect = TransitionLogic.lerpRect(from, to, t);
+            if (rect == null) return;
+            dst.set(rect[0], rect[1], rect[0] + rect[2],
+                    rect[1] + rect[3]);
+            float[] crop = TransitionLogic.cropRect(
+                    bitmap.getWidth(), bitmap.getHeight(),
+                    TransitionLogic.aspectOf(rect));
+            if (crop == null) return;
+            src.set(Math.round(crop[0]), Math.round(crop[1]),
+                    Math.round(crop[0] + crop[2]),
+                    Math.round(crop[1] + crop[3]));
+            float radius = TransitionLogic.lerp(radiusFrom, radiusTo, t);
+            canvas.save();
+            if (radius > 0.5f) {
+                clipPath.reset();
+                clipPath.addRoundRect(dst, radius, radius,
+                        Path.Direction.CW);
+                canvas.clipPath(clipPath);
+            }
+            canvas.drawBitmap(bitmap, src, dst, paint);
+            canvas.restore();
         }
     }
 
