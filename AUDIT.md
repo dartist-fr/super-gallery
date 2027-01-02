@@ -918,3 +918,22 @@ StickerLogic.composeSubjectPixels (pure, testée) ne garde que le
 sujet, alpha du masque, fond transparent même si le fond d'origine
 est blanc. Ombre écran inchangée, album Stickers inchangé. Non
 testé sur appareil.
+
+## 0.7.11 — Sélection en glissant, régression 0.7.10
+
+Retour terrain : une seule photo sélectionnée après appui long +
+glisser. Faiblesses prouvées du chemin 0.7.10 : (1) livraison
+des MOVE dépendante de la cellule cible et de la non-
+interception par l'AbsListView, un CANCEL d'interception
+terminant le glisser via le listener de cellule ; (2) rejet
+silencieux des cellules dont l'index porté ne désignait plus la
+même uri dans le contexte (tagMatchesContext strict) ; (3)
+coordonnées cellules décalées du left/top de la grille racine.
+Correction : capture du geste actif dans dispatchTouchEvent
+(avant toute vue, MOVE consommés, UP appliqué puis CANCEL de
+politesse vers la cible d'origine, pincement/nouveau geste
+terminent le glisser et suivent le chemin normal), résolution
+par uri pure et testée, offset racine annulé. Demandes récentes
+revérifiées présentes : auto-défilement bords 0.7.9/0.7.10,
+sticker sujet seul 0.7.10, salutations 0.7.9, son/lecteur
+swipe 0.7.7, transitions 0.7.8. Non testé sur appareil.

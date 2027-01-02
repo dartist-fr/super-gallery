@@ -1,7 +1,7 @@
 {
-  "version": "0.7.10",
-  "versionCode": 35,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.10/Pixelle-0_7_10.apk",
-  "sha256": "092340a290a66f69a90bcc01e3cf1bae77e11faece979d6ce7009cb7eb1045af",
-  "notes": "Sélection en glissant réparée. Appui long puis glisser sélectionne maintenant en continu dans toutes les directions, y compris en traversant une rangée, sans caler sur les en-têtes de jour. Près du bas visible de la grille, au-dessus du panneau de sélection, elle défile automatiquement en continuant de sélectionner ; près du haut, elle remonte ; tenir le doigt au bord suffit, vitesse selon la proximité, arrêt net au centre ou au relâcher. Le compteur suit sans saccade, les pages suivantes se chargent pendant le défilement et la sélection s'y étend. Même correction dans les albums, Favoris, Vidéos, Corbeille, Recherche et le Coffre. Sticker : l'enregistrement et le partage contiennent uniquement le sujet détouré sur transparence, sans bandes blanches autour, bord propre antialiasé, comme l'aperçu. Tout reste débloqué, sans publicité."
+  "version": "0.7.11",
+  "versionCode": 36,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.11/Pixelle-0_7_11.apk",
+  "sha256": "2c05e4e3b78fbca5fe7da866f7365e693870c3c2ad96e953144be180173eb9c3",
+  "notes": "Sélection en glissant, vraiment réparée. Appui long puis glisser sélectionne maintenant en continu toutes les photos traversées, dans toutes les directions, sans devoir toucher chaque photo une par une : le geste est suivi au niveau de l'écran entier, il ne peut plus être coupé en route par la grille. Près du bas visible, au-dessus du panneau de sélection, la grille défile automatiquement en continuant de sélectionner ; près du haut, elle remonte ; tenir le doigt au bord suffit, arrêt net au centre ou au relâcher, compteur à jour et pages suivantes chargées pendant le défilement. Même correction dans les albums, Favoris, Vidéos, Corbeille, Recherche et le Coffre. Sticker sans bandes blanches, salutations alternées, son et lecteur vidéo du swipe & clean et transitions fluides conservés. Tout reste débloqué, sans publicité."
 }

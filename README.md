@@ -14,6 +14,30 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.11 — Sélection en glissant captée à l'activité
+
+Retour sur la 0.7.10 : « quand je reste appuyé sur une photo, ça
+la sélectionne et que je glisse mon doigt, je peux aussi
+sélectionner d'autres photos. Une seule sélectionnée, je dois
+faire un clic par photo touchée, ce qui n'était pas le cas
+avant. » Le chemin 0.7.10 dépendait de la cellule d'origine
+restant la cible tactile du geste et de l'AbsListView
+n'interceptant pas les MOVE : une interception envoie un CANCEL
+à la cellule, qui terminait le glisser, et plus aucun MOVE ne
+sélectionnait. En plus, une cellule dont l'index porté ne
+désignait plus la même uri dans le contexte était rejetée en
+silence, et les coordonnées des cellules étaient décalées si la
+grille n'était pas à 0,0 dans son parent. Correction par
+construction : le geste actif est capté dans
+`dispatchTouchEvent` à l'activité, avant toute vue, donc aucune
+interception ni aucun CANCEL de parent ne peut le couper ;
+cellule et ancre résolues par uri (`SelectionLogic.
+resolveTagIndex`, testée) ; offset de racine corrigé. Hors
+glisser, tap, appui long, défilement et pincement inchangés ;
+auto-défilement aux bords, panneau et pagination conservés.
+Surfaces : Photos, album ouvert, Favoris, Vidéos, Corbeille,
+Recherche, Coffre.
+
 ## Version 0.7.10 — Sélection en glissant réparée, sticker sans bandes blanches
 
 Retour de l'utilisateur sur la 0.7.9 : « Ça ne marche quasiment

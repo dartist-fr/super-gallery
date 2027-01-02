@@ -457,3 +457,13 @@ mises à jour légères (panneau en place, adaptateur du geste seul,
 rebind léger), contexte pagination stable, cellule proche sur
 en-tête. Sticker sans contour blanc : sujet seul sur transparence
 aperçu/enregistrement/partage, deux moteurs. Tests 575/575.
+
+## 0.7.11 (local, non publiée)
+
+Sélection en glissant captée à l'activité (dispatchTouchEvent)
+après retour « une seule sélectionnée » sur la 0.7.10 : le geste
+ne dépend plus de la cellule cible ni de l'interception
+AbsListView, cellule/ancre résolues par uri, offset de racine
+corrigé. Auto-défilement bords, sticker sans bandes blanches,
+salutations alternées, son/lecteur swipe et transitions
+inchangés et revérifiés. Tests 578/578.

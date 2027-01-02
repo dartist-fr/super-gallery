@@ -723,3 +723,12 @@ dilatation retirés avec la fonctionnalité. Le chemin tactile
 Android (interception, cellule cible, panneau) n'est pas
 reproductible en JVM : correction par construction, geste réel,
 vitesse au doigt et rendu sticker à valider sur le Pixel.
+
+## 0.7.11 — Sélection en glissant résolue par uri
+
+3 nouveaux tests JVM (578/578) : index réel retrouvé par uri
+quand l'index porté est périmé ou hors bornes, uri absente/
+invalide = -1, plage continue depuis une ancre résolue par uri
+dans le sens inverse. Le chemin tactile Android n'est pas
+reproductible en JVM : capture à l'activité par construction,
+geste réel à valider sur le Pixel.
