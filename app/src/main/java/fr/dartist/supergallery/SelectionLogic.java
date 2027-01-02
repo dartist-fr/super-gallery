@@ -225,6 +225,31 @@ public final class SelectionLogic {
         return true;
     }
 
+    /** Index d'une uri dans le contexte, ou -1 si absente. */
+    public static int indexOfUri(List<MediaItem> context, String uri) {
+        if (context == null || uri == null) return -1;
+        for (int i = 0; i < context.size(); i++) {
+            MediaItem item = context.get(i);
+            if (item != null && uri.equals(item.uri)) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Index réel de la cellule sous le doigt (0.7.11). En 0.7.10,
+     * une cellule dont l'index porté ne désignait plus la même uri
+     * dans le contexte (regroupement par jour, liste reconstruite,
+     * cellule recyclée) était rejetée en silence : le glisser
+     * restait sur la seule photo de l'appui long. Ici, l'uri fait
+     * foi : index porté s'il correspond, sinon recherche de l'uri
+     * dans le contexte, -1 seulement si la photo n'y est plus.
+     */
+    public static int resolveTagIndex(List<MediaItem> context,
+                                      int tagIndex, String uri) {
+        if (tagMatchesContext(context, tagIndex, uri)) return tagIndex;
+        return indexOfUri(context, uri);
+    }
+
     /**
      * Cellule la plus proche du doigt quand il est sur un en-tête de
      * jour ou un interstice (0.7.10) : distance verticale d'abord

@@ -312,6 +312,7 @@ public class MainActivity extends Activity {
     // du bord haut/bas de la grille = défilement continu, sélection
     // qui suit les cellules traversées, arrêt au centre/relâcher.
     private AbsListView dragScrollView = null;
+    private View dragSourceView = null;
     private float dragFingerRawX = 0f;
     private float dragFingerRawY = 0f;
     private final Runnable dragAutoScroll = new Runnable() {
@@ -494,6 +495,63 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(deferredReload);
             handler.postDelayed(deferredReload, 700);
         }
+    }
+
+    /**
+     * Glisser de sélection capté à l'activité (0.7.11). Retour
+     * terrain sur la 0.7.10 : appui long sélectionne une photo,
+     * puis glisser ne sélectionne rien d'autre, il faut toucher
+     * chaque photo. Le chemin 0.7.10 dépendait de la cellule
+     * d'origine restant la cible tactile du geste et de
+     * l'AbsListView n'interceptant pas les MOVE : une
+     * interception envoie un CANCEL à la cellule, qui terminait
+     * le glisser, et plus aucun MOVE ne sélectionnait. Ici,
+     * chaque événement du geste passe d'abord par l'activité,
+     * avant toute vue : tant qu'un glisser est actif, MOVE est
+     * traité et consommé ici, aucune interception ni aucun
+     * CANCEL de parent ne peut le couper. Hors glisser, tout
+     * passe inchangé (tap, appui long, défilement, pincement).
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (dragAnchorIndex >= 0) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN
+                    || action == MotionEvent.ACTION_POINTER_DOWN
+                    || event.getPointerCount() > 1) {
+                // Nouveau geste ou pincement : le glisser se
+                // termine, l'événement suit son chemin normal.
+                endDragSelection();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                dragFingerRawX = event.getRawX();
+                dragFingerRawY = event.getRawY();
+                if (dragScrollView != null) {
+                    applyDragSelectionAt(dragScrollView,
+                            dragFingerRawX, dragFingerRawY);
+                }
+                updateDragAutoScroll();
+                return true;
+            } else if (action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_UP
+                        && dragScrollView != null) {
+                    dragFingerRawX = event.getRawX();
+                    dragFingerRawY = event.getRawY();
+                    applyDragSelectionAt(dragScrollView,
+                            dragFingerRawX, dragFingerRawY);
+                }
+                endDragSelection();
+                // CANCEL de politesse vers la cible d'origine :
+                // états pressé/appui long et mode tactile de la
+                // grille sont remis à zéro, aucun clic ne part.
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
@@ -1777,6 +1835,9 @@ public class MainActivity extends Activity {
      * selon l'état de la première cellule) toute la plage traversée.
      * Hors glisser, le défilement et le pincement restent inchangés.
      *
+     * Depuis la 0.7.11, le geste actif est capté en premier par
+     * dispatchTouchEvent à l'activité (voir là-bas) ; ces
+     * listeners restent le filet et le chemin du coffre.
      * Chemin tactile refait en 0.7.10. Avant, seul le listener de la
      * grille recevait les MOVE, et seulement après interception par
      * l'AbsListView, qui n'intercepte que sur déplacement vertical
@@ -1878,12 +1939,18 @@ public class MainActivity extends Activity {
     }
 
     private void beginDragSelection(List<MediaItem> context, int index,
+                                    String anchorUri,
                                     boolean vault, boolean select,
                                     Set<String> baseSelection,
                                     View source) {
         dragContext = context;
-        dragAnchorIndex = index;
-        dragLastIndex = index;
+        // L'uri de l'ancre fait foi si l'index porté par la
+        // cellule ne désigne plus la même photo (0.7.11).
+        int resolved = SelectionLogic.resolveTagIndex(
+                context, index, anchorUri);
+        dragAnchorIndex = resolved >= 0 ? resolved : index;
+        dragLastIndex = dragAnchorIndex;
+        dragSourceView = source;
         dragVault = vault;
         dragSelect = select;
         dragBaseSelection = new LinkedHashSet<>(baseSelection);
@@ -1929,6 +1996,8 @@ public class MainActivity extends Activity {
             }
             updateSelectionBar();
         }
+        if (dragSourceView != null) dragSourceView.setPressed(false);
+        dragSourceView = null;
         dragScrollView = null;
         dragAnchorIndex = -1;
         dragLastIndex = -1;
@@ -2026,49 +2095,46 @@ public class MainActivity extends Activity {
         if (dragAnchorIndex < 0 || dragContext == null) return;
         adoptPhotosContextIfSafe();
         CellTag tag = cellTagAt(v, rawX, rawY);
-        if (tag == null && v instanceof AbsListView) {
+        int index = tag == null ? -1
+                : SelectionLogic.resolveTagIndex(
+                        dragContext, tag.index, tag.uri);
+        if (index < 0 && v instanceof AbsListView) {
             int[] loc = new int[2];
             v.getLocationOnScreen(loc);
             int direction = SelectionLogic.edgeDirection(
                     rawY - loc[1], dragViewportHeight(), dp(84));
             if (direction != 0) {
-                tag = edgeCellTag(v, direction > 0);
+                index = edgeCellIndex(v, direction > 0);
             }
         }
-        if (tag == null || tag.vault != dragVault
-                || tag.index == dragLastIndex
-                || !SelectionLogic.tagMatchesContext(
-                        dragContext, tag.index, tag.uri)) {
-            return;
-        }
-        dragLastIndex = tag.index;
+        if (index < 0 || index == dragLastIndex) return;
+        dragLastIndex = index;
         Set<String> target = dragVault ? vaultSelection : selection;
         target.clear();
         target.addAll(dragBaseSelection);
         SelectionLogic.applyRange(target, dragContext,
-                dragAnchorIndex, tag.index, dragSelect);
+                dragAnchorIndex, index, dragSelect);
         updateSelectionBar();
         notifyDragAdapter();
     }
 
-    /** Cellule visible extrême (plus grand ou plus petit index). */
-    private CellTag edgeCellTag(View root, boolean largest) {
-        CellTag best = null;
-        if (root.getTag() instanceof CellTag) {
+    /** Index résolu de la cellule visible extrême, ou -1. */
+    private int edgeCellIndex(View root, boolean largest) {
+        int best = -1;
+        if (root.getVisibility() == View.VISIBLE
+                && root.getTag() instanceof CellTag) {
             CellTag tag = (CellTag) root.getTag();
-            if (tag.vault == dragVault
-                    && SelectionLogic.tagMatchesContext(
-                            dragContext, tag.index, tag.uri)) {
-                best = tag;
+            if (tag.vault == dragVault) {
+                best = SelectionLogic.resolveTagIndex(
+                        dragContext, tag.index, tag.uri);
             }
         }
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
-                CellTag found = edgeCellTag(group.getChildAt(i), largest);
-                if (found != null && (best == null
-                        || (largest ? found.index > best.index
-                                    : found.index < best.index))) {
+                int found = edgeCellIndex(group.getChildAt(i), largest);
+                if (found >= 0 && (best < 0
+                        || (largest ? found > best : found < best))) {
                     best = found;
                 }
             }
@@ -2089,7 +2155,12 @@ public class MainActivity extends Activity {
         float y = rawY - loc[1];
         CellTag[] nearest = new CellTag[1];
         int[] best = new int[]{-1, -1};
-        CellTag exact = cellTagAt(root, x, y, 0, 0, nearest, best);
+        // Coordonnées relatives à la grille : l'offset de départ
+        // annule le left/top propre de la racine, que la récursion
+        // rajoute ; sans cela, une grille qui n'est pas à 0,0 dans
+        // son parent décalait toutes les cellules (0.7.11).
+        CellTag exact = cellTagAt(root, x, y,
+                -root.getLeft(), -root.getTop(), nearest, best);
         if (exact != null) return exact;
         // Hors de la grille : pas de cellule proche, l'appelant
         // décidera via la cellule extrême (bord).
@@ -2108,9 +2179,10 @@ public class MainActivity extends Activity {
         int top = offsetY + view.getTop();
         if (view.getTag() instanceof CellTag) {
             CellTag tag = (CellTag) view.getTag();
-            if (tag.vault == dragVault
-                    && SelectionLogic.tagMatchesContext(
-                            dragContext, tag.index, tag.uri)) {
+            // Géométrie d'abord : l'index réel est résolu par uri
+            // dans applyDragSelectionAt, une cellule dont l'index
+            // porté est périmé n'est plus rejetée (0.7.11).
+            if (tag.vault == dragVault && tag.uri != null) {
                 int dy = y < top ? (int) (top - y)
                         : y >= top + view.getHeight()
                                 ? (int) (y - (top + view.getHeight()) + 1)
@@ -2234,8 +2306,8 @@ public class MainActivity extends Activity {
             Set<String> base = new LinkedHashSet<>(selection);
             toggleSelection(item);
             if (pickingCoverForAlbumId == null) {
-                beginDragSelection(context, indexInContext, false,
-                        selection.contains(item.uri), base, v);
+                beginDragSelection(context, indexInContext, item.uri,
+                        false, selection.contains(item.uri), base, v);
             }
             return true;
         });
@@ -4853,13 +4925,27 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.10", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.11", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.10")
-                .setMessage("• Sticker sans bandes blanches : "
+                .setTitle("Nouveautés 0.7.11")
+                .setMessage("• Sélection en glissant, "
+                        + "vraiment réparée : appui long "
+                        + "puis glisser sélectionne en "
+                        + "continu toutes les photos "
+                        + "traversées, dans toutes les "
+                        + "directions, sans devoir "
+                        + "toucher chaque photo. Le geste "
+                        + "est suivi au niveau de "
+                        + "l'écran entier, il ne peut "
+                        + "plus être coupé en route. "
+                        + "Bords haut/bas : défilement "
+                        + "automatique en sélectionnant, "
+                        + "arrêt net au centre ou au "
+                        + "relâcher.\n"
+                        + "• Sticker sans bandes blanches : "
                         + "l'enregistrement et le partage "
                         + "contiennent uniquement le sujet "
                         + "détouré sur transparence, bord "
@@ -9738,7 +9824,7 @@ public class MainActivity extends Activity {
                     MediaItem item = items.get(position);
                     Set<String> base = new LinkedHashSet<>(vaultSelection);
                     toggleVaultSelection(item);
-                    beginDragSelection(items, position, true,
+                    beginDragSelection(items, position, item.uri, true,
                             vaultSelection.contains(item.uri), base, view);
                 } else {
                     vaultOpenError("position invalide");
