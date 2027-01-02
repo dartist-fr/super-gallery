@@ -210,6 +210,19 @@ public final class EphemeralStore {
         return null;
     }
 
+    /** Index OCR complet en une passe (recherche principale, 0.7.12). */
+    public synchronized java.util.Map<String, String> ocrIndexMap() {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        String raw = prefs.getString("ocr_index", "");
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            int tab = line.indexOf('\t');
+            if (tab > 0) out.put(line.substring(0, tab),
+                    line.substring(tab + 1));
+        }
+        return out;
+    }
+
     public synchronized boolean hasOcr(String uri) {
         return ocrText(uri) != null;
     }

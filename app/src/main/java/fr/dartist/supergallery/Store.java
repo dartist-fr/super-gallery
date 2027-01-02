@@ -193,6 +193,24 @@ public final class Store {
         prefs.edit().putBoolean("autoplay_video", enabled).apply();
     }
 
+    /** Vitesse du lecteur vidéo (index du cycle, 0.7.12). */
+    public int videoSpeedIndex() {
+        return prefs.getInt("video_speed_index", 1);
+    }
+
+    public void setVideoSpeedIndex(int index) {
+        prefs.edit().putInt("video_speed_index", index).apply();
+    }
+
+    /** Son coupé dans le lecteur vidéo (0.7.12). */
+    public boolean muteVideo() {
+        return prefs.getBoolean("mute_video", false);
+    }
+
+    public void setMuteVideo(boolean muted) {
+        prefs.edit().putBoolean("mute_video", muted).apply();
+    }
+
     public boolean repeatVideo() {
         return prefs.getBoolean("repeat_video", false);
     }

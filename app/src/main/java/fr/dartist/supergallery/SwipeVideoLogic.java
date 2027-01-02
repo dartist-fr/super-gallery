@@ -89,6 +89,29 @@ public final class SwipeVideoLogic {
         return Math.max(0f, Math.min(1f, f));
     }
 
+    /** Vitesses du lecteur vidéo (0.7.12), cycle au toucher. */
+    public static final float[] PLAYBACK_SPEEDS = {0.5f, 1f, 1.5f, 2f};
+
+    /** Index suivant dans le cycle des vitesses, borné. */
+    public static int nextSpeedIndex(int index) {
+        int i = ((index % PLAYBACK_SPEEDS.length)
+                + PLAYBACK_SPEEDS.length) % PLAYBACK_SPEEDS.length;
+        return (i + 1) % PLAYBACK_SPEEDS.length;
+    }
+
+    /** Vitesse pour un index quelconque, bornée au cycle. */
+    public static float speedAt(int index) {
+        int i = ((index % PLAYBACK_SPEEDS.length)
+                + PLAYBACK_SPEEDS.length) % PLAYBACK_SPEEDS.length;
+        return PLAYBACK_SPEEDS[i];
+    }
+
+    /** Libellé français d'une vitesse : « 0,5× », « 1× », « 1,5× », « 2× ». */
+    public static String speedLabel(float speed) {
+        if (speed == Math.round(speed)) return Math.round(speed) + "×";
+        return String.valueOf(speed).replace('.', ',') + "×";
+    }
+
     /** Rotation normalisée en degrés, dans [0, 360). */
     public static int normalizeRotation(int rotation) {
         return ((rotation % 360) + 360) % 360;

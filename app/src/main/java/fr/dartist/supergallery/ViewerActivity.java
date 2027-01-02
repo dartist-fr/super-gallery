@@ -14,6 +14,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.ExifInterface;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -95,6 +97,11 @@ public class ViewerActivity extends Activity {
     private SeekBar seekBar;
     private TextView timeView;
     private IconView playIcon;
+    // Lecteur vidéo 0.7.12 : vitesse et muet, appliqués au
+    // MediaPlayer préparé, mémorisés dans Store.
+    private MediaPlayer videoPlayer = null;
+    private TextView speedView = null;
+    private IconView muteIcon = null;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean videoPlaying = false;
     private boolean pendingMoveOriginal = false;
@@ -1285,6 +1292,36 @@ public class ViewerActivity extends Activity {
         controls.addView(seekBar);
         timeView = text("", 12, Color.WHITE, false);
         controls.addView(timeView);
+        // Vitesse (cycle 0,5× → 1× → 1,5× → 2×) et muet (0.7.12).
+        speedView = text(SwipeVideoLogic.speedLabel(
+                SwipeVideoLogic.speedAt(store.videoSpeedIndex())),
+                13, Color.WHITE, true);
+        speedView.setGravity(Gravity.CENTER);
+        speedView.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        speedView.setContentDescription("Vitesse de lecture");
+        speedView.setOnClickListener(v -> {
+            store.setVideoSpeedIndex(SwipeVideoLogic.nextSpeedIndex(
+                    store.videoSpeedIndex()));
+            applyVideoSpeedMute();
+            toast("Vitesse " + SwipeVideoLogic.speedLabel(
+                    SwipeVideoLogic.speedAt(store.videoSpeedIndex())));
+        });
+        controls.addView(speedView);
+        FrameLayout muteBox = new FrameLayout(this);
+        muteIcon = new IconView(this, store.muteVideo()
+                ? IconView.VOLUME_OFF : IconView.VOLUME, Color.WHITE);
+        FrameLayout.LayoutParams muteParams =
+                new FrameLayout.LayoutParams(dp(24), dp(24));
+        muteParams.gravity = Gravity.CENTER;
+        muteBox.addView(muteIcon, muteParams);
+        muteBox.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        muteBox.setContentDescription("Couper ou rétablir le son");
+        muteBox.setOnClickListener(v -> {
+            store.setMuteVideo(!store.muteVideo());
+            applyVideoSpeedMute();
+            toast(store.muteVideo() ? "Son coupé" : "Son rétabli");
+        });
+        controls.addView(muteBox);
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -1300,6 +1337,8 @@ public class ViewerActivity extends Activity {
         // pendant la préparation).
         player.setOnPreparedListener(mp -> {
             if (videoView != player || isFinishing() || isDestroyed()) return;
+            videoPlayer = mp;
+            applyVideoSpeedMute();
             if (poster.getParent() != null) {
                 if (animationsEnabled()) {
                     poster.animate().alpha(0f).setDuration(180)
@@ -1536,6 +1575,47 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    /** Applique vitesse et muet mémorisés au lecteur préparé (0.7.12). */
+    private void applyVideoSpeedMute() {
+        if (speedView != null) {
+            speedView.setText(SwipeVideoLogic.speedLabel(
+                    SwipeVideoLogic.speedAt(store.videoSpeedIndex())));
+        }
+        if (muteIcon != null) {
+            muteIcon.setType(store.muteVideo()
+                    ? IconView.VOLUME_OFF : IconView.VOLUME);
+        }
+        MediaPlayer mp = videoPlayer;
+        if (mp == null) return;
+        try {
+            float volume = store.muteVideo() ? 0f : 1f;
+            mp.setVolume(volume, volume);
+        } catch (Exception ignored) {
+        }
+        try {
+            // PlaybackParams : API 23+, minSdk 26. Vitesse ≠ 1 peut
+            // être refusée par certains codecs : repli silencieux 1×.
+            mp.setPlaybackParams(new PlaybackParams().setSpeed(
+                    SwipeVideoLogic.speedAt(store.videoSpeedIndex())));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Écran partagé (0.7.12) : pause propre, position sauvée. */
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        if (isInMultiWindowMode && videoView != null && videoPlaying) {
+            saveVideoPosition();
+            try {
+                videoView.pause();
+            } catch (Exception ignored) {
+            }
+            videoPlaying = false;
+            updatePlayIcon();
+        }
+    }
+
     private void stopVideo() {
         handler.removeCallbacks(seekUpdater);
         videoLayout = null;
@@ -1543,6 +1623,9 @@ public class ViewerActivity extends Activity {
         VideoView player = videoView;
         videoView = null; // les rappels tardifs se reconnaissent périmés
         videoItem = null;
+        videoPlayer = null;
+        speedView = null;
+        muteIcon = null;
         videoPlaying = false;
         if (player != null) {
             try {
@@ -2255,6 +2338,17 @@ public class ViewerActivity extends Activity {
     }
 
     private void confirmPermanentDelete(MediaItem item) {
+        // Suppression demandée une seule fois (0.7.12) : sur
+        // Android 11+, la demande système suffit, pas de second
+        // encadré avant elle.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            pendingTrashUri = item.uri;
+            if (!MediaOps.requestDelete(this,
+                    Collections.singletonList(item), REQ_DELETE)) {
+                toast("Suppression impossible");
+            }
+            return;
+        }
         new NiceDialog.Builder(this)
                 .setTitle("Supprimer définitivement ?")
                 .setMessage("« " + item.name + " » sera effacé pour de bon.")

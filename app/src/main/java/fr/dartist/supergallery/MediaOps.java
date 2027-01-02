@@ -310,7 +310,7 @@ public final class MediaOps {
         boolean ok = false;
         try (OutputStream out = resolver.openOutputStream(newUri)) {
             if (out != null) {
-                ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out);
+                ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 98, out);
             }
         } catch (Exception ignored) {
         }
@@ -405,7 +405,7 @@ public final class MediaOps {
                 "replace-" + System.nanoTime() + ".jpg");
         try {
             try (OutputStream out = new java.io.FileOutputStream(tmp)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 98, out)) {
                     return false;
                 }
                 out.flush();

@@ -3379,6 +3379,26 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        // Texte dans les photos (0.7.12) : l'index OCR local des
+        // captures alimente aussi la recherche principale, en une
+        // passe, insensible aux accents. Rien n'est envoyé.
+        if (!searchQuery.trim().isEmpty() && fullLoaded) {
+            java.util.Map<String, String> ocr = ephemeral.ocrIndexMap();
+            if (!ocr.isEmpty()) {
+                String normalizedQuery =
+                        MediaLogic.normalize(searchQuery.trim());
+                Set<String> seen = new HashSet<>();
+                for (MediaItem item : displayedSearch) seen.add(item.uri);
+                for (MediaItem item : applyFilter(allMedia)) {
+                    String text = ocr.get(item.uri);
+                    if (!seen.contains(item.uri) && text != null
+                            && MediaLogic.normalize(text)
+                                    .contains(normalizedQuery)) {
+                        displayedSearch.add(item);
+                    }
+                }
+            }
+        }
         if (store.placesEnabled() && !searchQuery.trim().isEmpty()
                 && fullLoaded) {
             placeNamesByUri();
@@ -3871,6 +3891,14 @@ public class MainActivity extends Activity {
     private void deleteSelectionPermanently() {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;
+        // Demandée une seule fois (0.7.12) : Android 11+ demande
+        // déjà confirmation, pas de second encadré avant.
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!MediaOps.requestDelete(this, items, REQ_DELETE)) {
+                toast("Suppression impossible");
+            }
+            return;
+        }
         new NiceDialog.Builder(this)
                 .setTitle("Supprimer définitivement ?")
                 .setMessage(items.size() + " élément(s) seront effacés pour de bon.")
@@ -4191,7 +4219,7 @@ public class MainActivity extends Activity {
         layout.addView(searchHeader);
 
         EditText search = new EditText(this);
-        search.setHint("Rechercher ici : nom, album, mois…");
+        search.setHint("Rechercher ici : nom, album, mois, texte…");
         search.setText(searchQuery);
         search.setSelection(searchQuery.length());
         search.setTextColor(theme.text);
@@ -4925,13 +4953,25 @@ public class MainActivity extends Activity {
         newsTexts.setPadding(dp(14), 0, 0, 0);
         newsTexts.setLayoutParams(weight(1f));
         newsTexts.addView(text("Nouveautés", 15, theme.text, true));
-        newsTexts.addView(text("Tout ce qui change dans la 0.7.11", 12, theme.muted, false));
+        newsTexts.addView(text("Tout ce qui change dans la 0.7.12", 12, theme.muted, false));
         news.addView(newsTexts);
         news.addView(new IconView(this, IconView.CHEVRON, theme.muted),
                 new LinearLayout.LayoutParams(dp(18), dp(18)));
         news.setOnClickListener(v -> new NiceDialog.Builder(this)
-                .setTitle("Nouveautés 0.7.11")
-                .setMessage("• Sélection en glissant, "
+                .setTitle("Nouveautés 0.7.12")
+                .setMessage("• Liste 2.1 vérifiée point par "
+                        + "point : lecteur vidéo avec "
+                        + "vitesse (0,5× à 2×) et bouton "
+                        + "muet mémorisés, recherche du "
+                        + "texte dans les captures depuis "
+                        + "la recherche principale, "
+                        + "suppression définitive demandée "
+                        + "une seule fois, écran partagé "
+                        + "et plein écran corrects, photos "
+                        + "éditées en meilleure qualité "
+                        + "(JPEG 98), cache vidé en "
+                        + "arrière-plan sans bloquer.\n"
+                        + "• Sélection en glissant, "
                         + "vraiment réparée : appui long "
                         + "puis glisser sélectionne en "
                         + "continu toutes les photos "
@@ -5601,10 +5641,20 @@ public class MainActivity extends Activity {
     }
 
     private void clearCaches() {
+        // Arrière-plan (0.7.12) : vider le cache ne bloque plus
+        // l'écran, les photos et index ne sont pas touchés.
         ThumbLoader.get(this).clearCache();
-        deleteRecursive(getCacheDir());
-        toast("Cache vidé — les photos n'ont pas été touchées");
-        showScreen(SCR_SETTINGS, false);
+        toast("Vidage du cache…");
+        new Thread(() -> {
+            deleteRecursive(getCacheDir());
+            java.io.File external = getExternalCacheDir();
+            if (external != null) deleteRecursive(external);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                toast("Cache vidé — les photos n'ont pas été touchées");
+                if (screen == SCR_SETTINGS) showScreen(SCR_SETTINGS, false);
+            });
+        }, "pixelle-clear-cache").start();
     }
 
     private void deleteRecursive(File file) {
@@ -10292,6 +10342,13 @@ public class MainActivity extends Activity {
         intent.setDataAndType(ApkProvider.uriFor(apk), ApkProvider.MIME_APK);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(intent);
+    }
+
+    /** Écran partagé (0.7.12) : état et position conservés. */
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        if (isInMultiWindowMode) scrollKeeper.captureAll();
     }
 
     @Override
