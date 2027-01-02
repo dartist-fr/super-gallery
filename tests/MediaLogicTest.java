@@ -1181,6 +1181,23 @@ public class MediaLogicTest {
         check(!SwipeVideoLogic.isTap(2f, 2f, 900L, 36f),
                 "tap vidéo : appui long pas un tap");
 
+        // ---- 0.7.12 : vitesses du lecteur vidéo -------------------------
+        check(SwipeVideoLogic.speedAt(1) == 1f
+                && SwipeVideoLogic.speedAt(0) == 0.5f
+                && SwipeVideoLogic.speedAt(3) == 2f
+                && SwipeVideoLogic.speedAt(4) == 0.5f
+                && SwipeVideoLogic.speedAt(-1) == 2f,
+                "vitesse vidéo : cycle borné 0,5/1/1,5/2");
+        check(SwipeVideoLogic.nextSpeedIndex(1) == 2
+                && SwipeVideoLogic.nextSpeedIndex(3) == 0
+                && SwipeVideoLogic.nextSpeedIndex(-1) == 0,
+                "vitesse vidéo : index suivant cyclique");
+        check("0,5×".equals(SwipeVideoLogic.speedLabel(0.5f))
+                && "1×".equals(SwipeVideoLogic.speedLabel(1f))
+                && "1,5×".equals(SwipeVideoLogic.speedLabel(1.5f))
+                && "2×".equals(SwipeVideoLogic.speedLabel(2f)),
+                "vitesse vidéo : libellés français");
+
         // ---- 0.7.4 : rotation vidéo swipe-and-clean ----------------------
         // MediaPlayer applique déjà la rotation métadonnée et
         // rapporte les dimensions pivotées : aucune re-rotation.
