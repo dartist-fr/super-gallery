@@ -45,8 +45,9 @@ import java.util.List;
  * automatique si ML Kit échoue, ne trouve rien ou meurt en natif
  * (crash terrain 0.6.4 sur photo d'objet). La photo n'est jamais
  * envoyée. Le sujet se soulève sur la photo assombrie/floutée,
- * contour blanc, Enregistrer (PNG transparent dans l'album
- * Stickers) et Partager.
+ * sans contour blanc (0.7.10 : uniquement le sujet détouré sur
+ * transparence, aperçu et fichier alignés), Enregistrer (PNG
+ * transparent dans l'album Stickers) et Partager.
  */
 public class StickerActivity extends Activity {
 
@@ -664,7 +665,12 @@ public class StickerActivity extends Activity {
 
     // ---- Composition du sticker ----------------------------------------------
 
-    /** Sticker complet : sujet + contour blanc, fond transparent, recadré. */
+    /**
+     * Sticker complet : sujet seul sur transparence, recadré,
+     * sans contour blanc (0.7.10). Même bitmap pour l'aperçu,
+     * l'enregistrement et le partage, quel que soit le moteur :
+     * seul le masque diffère entre ML Kit et U²-Netp.
+     */
     private Bitmap composeSticker(SubjectData subject) {
         int width = source.getWidth();
         int height = source.getHeight();
@@ -672,40 +678,15 @@ public class StickerActivity extends Activity {
         for (int i = 0; i < alpha.length; i++) {
             alpha[i] = StickerLogic.alphaForConfidence(subject.confidence[i]);
         }
-        int radius = StickerLogic.outlineRadius(width, height);
-        int[] outline = StickerLogic.dilateOutline(alpha, width, height,
-                radius);
-        int[] bounds = StickerLogic.bounds(outline, width, height, 2);
+        int[] bounds = StickerLogic.bounds(alpha, width, height, 2);
         if (bounds == null) return null;
-        int outW = bounds[2] - bounds[0];
-        int outH = bounds[3] - bounds[1];
-        int[] pixels = new int[outW * outH];
         int[] sourcePixels = new int[width * height];
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height);
-        for (int y = 0; y < outH; y++) {
-            for (int x = 0; x < outW; x++) {
-                int i = (bounds[1] + y) * width + (bounds[0] + x);
-                int subjectAlpha = alpha[i];
-                int outlineAlpha = outline[i];
-                if (outlineAlpha == 0 && subjectAlpha == 0) continue;
-                int resultAlpha = subjectAlpha
-                        + outlineAlpha * (255 - subjectAlpha) / 255;
-                if (resultAlpha == 0) continue;
-                int original = sourcePixels[i];
-                int whiteWeight = outlineAlpha * (255 - subjectAlpha) / 255;
-                int r = (Color.red(original) * subjectAlpha
-                        + 255 * whiteWeight) / resultAlpha;
-                int g = (Color.green(original) * subjectAlpha
-                        + 255 * whiteWeight) / resultAlpha;
-                int b = (Color.blue(original) * subjectAlpha
-                        + 255 * whiteWeight) / resultAlpha;
-                pixels[y * outW + x] = Color.argb(resultAlpha,
-                        Math.min(255, r), Math.min(255, g),
-                        Math.min(255, b));
-            }
-        }
-        return Bitmap.createBitmap(pixels, outW, outH,
-                Bitmap.Config.ARGB_8888);
+        int[] pixels = StickerLogic.composeSubjectPixels(
+                sourcePixels, alpha, width, height, bounds);
+        if (pixels.length == 0) return null;
+        return Bitmap.createBitmap(pixels, bounds[2] - bounds[0],
+                bounds[3] - bounds[1], Bitmap.Config.ARGB_8888);
     }
 
     /** Silhouette noire floutée pour l'ombre portée à l'écran. */

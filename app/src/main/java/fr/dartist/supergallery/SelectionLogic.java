@@ -104,39 +104,139 @@ public final class SelectionLogic {
     }
 
     /**
+     * Hauteur réellement visible de la grille pendant la sélection
+     * (0.7.10) : le panneau de sélection flotte par-dessus le bas de
+     * la grille, donc la zone de bord basse doit être mesurée
+     * au-dessus de lui, pas au bas physique de la grille. Avant, les
+     * 76 dp du bas étaient entièrement cachés sous le panneau :
+     * doigt au bas visible de la grille = vitesse nulle, il fallait
+     * glisser par-dessus le panneau jusqu'au bord de l'écran.
+     *
+     * @param listHeight hauteur de la grille
+     * @param panelTopRelative haut du panneau relatif au haut de la
+     *        grille, ou valeur hors bornes si aucun panneau
+     * @param margin marge gardée entre grille visible et panneau
+     */
+    public static int effectiveViewportHeight(int listHeight,
+                                              int panelTopRelative,
+                                              int margin) {
+        if (listHeight <= 0) return 0;
+        if (panelTopRelative <= 0 || panelTopRelative >= listHeight) {
+            return listHeight;
+        }
+        int visible = panelTopRelative - Math.max(0, margin);
+        // Panneau très haut (petit écran) : garder au moins la
+        // moitié de la grille comme zone utile plutôt que rien.
+        return Math.max(listHeight / 2, Math.min(listHeight, visible));
+    }
+
+    /**
+     * Direction d'auto-défilement : -1 bord haut, +1 bord bas,
+     * 0 au centre ou dimensions invalides. fingerY est relatif au
+     * haut de la zone visible (voir effectiveViewportHeight).
+     */
+    public static int edgeDirection(float fingerY, int viewportHeight,
+                                    int edgeZonePx) {
+        if (viewportHeight <= 0 || edgeZonePx <= 0) return 0;
+        int edge = Math.min(edgeZonePx, viewportHeight / 2);
+        if (edge <= 0) return 0;
+        if (fingerY < edge) return -1;
+        if (fingerY > viewportHeight - edge) return 1;
+        return 0;
+    }
+
+    /**
      * Défilement automatique pendant le glisser de sélection
-     * (0.7.9) : doigt dans la zone de bord haute = vitesse
-     * négative (remonter), zone basse = positive (descendre),
-     * proportionnelle à la proximité du bord, bornée à
-     * maxVelocity au bord et au-delà, nulle au centre. fingerY est
-     * relatif au haut de la grille visible.
+     * (0.7.9, zone visible corrigée en 0.7.10) : doigt dans la zone
+     * de bord haute = vitesse négative (remonter), zone basse =
+     * positive (descendre), proportionnelle à la proximité du bord,
+     * bornée à maxVelocity au bord et au-delà, nulle au centre.
+     * fingerY est relatif au haut de la grille visible. Le signe est
+     * celui attendu par AbsListView.scrollListBy : positif = vers
+     * les éléments suivants (bas de liste), négatif = vers les
+     * précédents (vérifié dans le code source Android :
+     * scrollListBy(y) appelle trackMotionScroll(-y, -y)).
      */
     public static int autoScrollVelocity(float fingerY,
                                          int viewportHeight,
                                          int edgeZonePx,
                                          int maxVelocityPx) {
-        if (viewportHeight <= 0 || edgeZonePx <= 0
-                || maxVelocityPx <= 0) {
-            return 0;
-        }
+        if (maxVelocityPx <= 0) return 0;
+        int sign = edgeDirection(fingerY, viewportHeight, edgeZonePx);
+        if (sign == 0) return 0;
         int edge = Math.min(edgeZonePx, viewportHeight / 2);
-        if (edge <= 0) return 0;
-        float proximity;
-        int sign;
-        if (fingerY < edge) {
-            proximity = (edge - fingerY) / edge;
-            sign = -1;
-        } else if (fingerY > viewportHeight - edge) {
-            proximity = (fingerY - (viewportHeight - edge)) / edge;
-            sign = 1;
-        } else {
-            return 0;
-        }
+        float proximity = sign < 0
+                ? (edge - fingerY) / edge
+                : (fingerY - (viewportHeight - edge)) / edge;
         proximity = Math.max(0f, Math.min(1f, proximity));
         // Démarrage doux dès l'entrée dans la zone, plein régime
-        // au bord : 20 % à 100 % de la vitesse maximale.
-        float factor = 0.2f + 0.8f * proximity;
+        // au bord : 15 % à 100 % de la vitesse maximale.
+        float factor = 0.15f + 0.85f * proximity;
         return sign * Math.max(1, Math.round(maxVelocityPx * factor));
+    }
+
+    /**
+     * Une cellule visible correspond-elle à l'index attendu dans le
+     * contexte de sélection ? Comparaison par identité d'élément
+     * (uri à l'index), pas par identité de liste : la pagination
+     * reconstruit displayedPhotos (nouvel objet) pendant le geste,
+     * les cellules déjà visibles portent encore l'ancienne liste et
+     * étaient rejetées en silence (0.7.10).
+     */
+    public static boolean tagMatchesContext(List<MediaItem> context,
+                                            int index, String uri) {
+        if (context == null || uri == null) return false;
+        if (index < 0 || index >= context.size()) return false;
+        MediaItem item = context.get(index);
+        return item != null && uri.equals(item.uri);
+    }
+
+    /**
+     * Peut-on adopter la liste reconstruite (pagination) comme
+     * nouveau contexte sans perdre l'ancre ? Seulement si elle est
+     * au moins aussi longue et que l'ancre (et le dernier index
+     * atteint, s'il était dans l'ancienne liste) désigne toujours
+     * le même élément : les indices restent alors valides et la
+     * plage peut s'étendre aux pages nouvellement chargées.
+     */
+    public static boolean canAdoptContext(List<MediaItem> oldContext,
+                                          List<MediaItem> newContext,
+                                          int anchorIndex,
+                                          int lastIndex) {
+        if (oldContext == null || newContext == null) return false;
+        if (newContext.size() < oldContext.size()) return false;
+        if (anchorIndex < 0 || anchorIndex >= oldContext.size()) {
+            return false;
+        }
+        MediaItem anchor = oldContext.get(anchorIndex);
+        if (anchor == null
+                || !tagMatchesContext(newContext, anchorIndex,
+                        anchor.uri)) {
+            return false;
+        }
+        if (lastIndex >= 0 && lastIndex < oldContext.size()) {
+            MediaItem last = oldContext.get(lastIndex);
+            if (last == null
+                    || !tagMatchesContext(newContext, lastIndex,
+                            last.uri)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Cellule la plus proche du doigt quand il est sur un en-tête de
+     * jour ou un interstice (0.7.10) : distance verticale d'abord
+     * (rangée), horizontale ensuite (colonne). Égalité = garder la
+     * première trouvée, pour un choix stable d'un événement à
+     * l'autre.
+     */
+    public static boolean isCloserCell(int dy, int dx,
+                                       int bestDy, int bestDx) {
+        if (bestDy < 0) return true;
+        if (dy != bestDy) return dy < bestDy;
+        return dx < bestDx;
     }
 
     private static int clamp(int index, int size) {

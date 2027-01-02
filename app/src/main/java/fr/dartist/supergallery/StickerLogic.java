@@ -10,9 +10,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Logique pure du sticker (0.6.0) : masque de confiance ML Kit ->
- * alpha du sujet, contour blanc par dilatation du masque, bornes de
- * recadrage, nom de fichier. Aucune dépendance Android : testée en JVM.
+ * Logique pure du sticker (0.6.0) : masque de confiance (ML Kit ou
+ * U²-Netp) -> alpha du sujet, composition du sujet seul sur
+ * transparence, bornes de recadrage, nom de fichier. Aucune
+ * dépendance Android : testée en JVM.
  */
 public final class StickerLogic {
 
@@ -136,79 +137,52 @@ public final class StickerLogic {
         return Math.round(t * 255f);
     }
 
-    /** Rayon du contour blanc, proportionnel à la taille de l'image. */
-    public static int outlineRadius(int width, int height) {
-        int max = Math.max(width, height);
-        int radius = Math.round(max * 0.008f);
-        return Math.max(3, Math.min(18, radius));
-    }
-
     /**
-     * Dilatation d'un masque alpha par transformée de distance en
-     * chanfrein (deux passes) : chaque pixel reçoit l'alpha du contour
-     * selon sa distance au sujet, avec fondu sur les 2 derniers pixels
-     * pour un bord lisse. Retourne un nouveau tableau w*h (0..255).
+     * Pixels du sticker recadré (0.7.10) : uniquement le sujet
+     * détouré sur transparence, bord antialiasé par l'alpha du
+     * masque. Aucun contour blanc dilaté (retour utilisateur :
+     * « uniquement la photo détourée, pas les bandes blanches
+     * autour ») : un pixel hors sujet est transparent même si le
+     * fond d'origine est blanc, un pixel de bord garde la couleur
+     * d'origine avec son alpha partiel, sans mélange de blanc.
+     * Même composition pour l'aperçu, l'enregistrement et le
+     * partage, quel que soit le moteur (ML Kit ou U²-Netp) : seul
+     * le masque diffère. L'ombre de soulèvement reste un effet
+     * d'écran, jamais dans le fichier.
+     *
+     * @param sourceArgb pixels ARGB de la photo, width*height
+     * @param alpha alpha du sujet 0..255, width*height
+     * @param bounds bornes [gauche, haut, droite, bas) dans la photo
+     * @return pixels ARGB recadrés, ou tableau vide si invalide
      */
-    public static int[] dilateOutline(int[] alpha, int width, int height,
-                                      int radius) {
-        int n = width * height;
-        int[] out = new int[n];
-        if (radius <= 0) {
-            System.arraycopy(alpha, 0, out, 0, Math.min(n, alpha.length));
-            return out;
+    public static int[] composeSubjectPixels(int[] sourceArgb,
+                                             int[] alpha,
+                                             int width, int height,
+                                             int[] bounds) {
+        if (sourceArgb == null || alpha == null || bounds == null
+                || bounds.length < 4 || width <= 0 || height <= 0
+                || sourceArgb.length < width * height
+                || alpha.length < width * height) {
+            return new int[0];
         }
-        final float inf = 1e9f;
-        float[] dist = new float[n];
-        for (int i = 0; i < n; i++) {
-            dist[i] = alpha[i] > 0 ? 0f : inf;
-        }
-        final float diag = 1.41421356f;
-        // Passe avant (haut-gauche -> bas-droite).
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int i = y * width + x;
-                float d = dist[i];
-                if (x > 0) d = Math.min(d, dist[i - 1] + 1f);
-                if (y > 0) {
-                    d = Math.min(d, dist[i - width] + 1f);
-                    if (x > 0) d = Math.min(d, dist[i - width - 1] + diag);
-                    if (x < width - 1) {
-                        d = Math.min(d, dist[i - width + 1] + diag);
-                    }
-                }
-                dist[i] = d;
+        int left = Math.max(0, Math.min(width, bounds[0]));
+        int top = Math.max(0, Math.min(height, bounds[1]));
+        int right = Math.max(left, Math.min(width, bounds[2]));
+        int bottom = Math.max(top, Math.min(height, bounds[3]));
+        int outW = right - left;
+        int outH = bottom - top;
+        if (outW <= 0 || outH <= 0) return new int[0];
+        int[] pixels = new int[outW * outH];
+        for (int y = 0; y < outH; y++) {
+            for (int x = 0; x < outW; x++) {
+                int i = (top + y) * width + (left + x);
+                int a = Math.max(0, Math.min(255, alpha[i]));
+                if (a == 0) continue; // transparent, jamais blanc
+                pixels[y * outW + x] = (a << 24)
+                        | (sourceArgb[i] & 0x00FFFFFF);
             }
         }
-        // Passe arrière (bas-droite -> haut-gauche).
-        for (int y = height - 1; y >= 0; y--) {
-            for (int x = width - 1; x >= 0; x--) {
-                int i = y * width + x;
-                float d = dist[i];
-                if (x < width - 1) d = Math.min(d, dist[i + 1] + 1f);
-                if (y < height - 1) {
-                    d = Math.min(d, dist[i + width] + 1f);
-                    if (x < width - 1) {
-                        d = Math.min(d, dist[i + width + 1] + diag);
-                    }
-                    if (x > 0) d = Math.min(d, dist[i + width - 1] + diag);
-                }
-                dist[i] = d;
-            }
-        }
-        for (int i = 0; i < n; i++) {
-            float d = dist[i];
-            if (d <= radius - 1f) {
-                out[i] = 255;
-            } else if (d < radius + 1f) {
-                float t = (radius + 1f - d) / 2f;
-                out[i] = Math.round(t * t * (3f - 2f * t) * 255f);
-            } else {
-                out[i] = 0;
-            }
-            // Le sujet lui-même garde au moins son alpha propre.
-            if (alpha[i] > out[i]) out[i] = alpha[i];
-        }
-        return out;
+        return pixels;
     }
 
     /**
