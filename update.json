@@ -1,7 +1,7 @@
 {
-  "version": "0.7.8",
-  "versionCode": 33,
-  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.8/Pixelle-0_7_8.apk",
-  "sha256": "363f0c9d386192c49df0fbcf2e76bbc03d13eef57a6a2b949462b80e36502200",
-  "notes": "Transitions fluides entre la galerie et la photo. Ouvrir une photo depuis la grille et revenir ne saccade plus : la miniature grandit et retourne dans sa cellule en une animation nette, sans double image, sans déformation, sans flash blanc ou gris et sans en-tête superposé ; l'interface et la bande de miniatures entrent en fondu une fois la photo en place, la photo nette se charge en arrière-plan avec la miniature en attendant. Le retour dans la galerie ne reconstruit plus la grille pendant la transition, et votre position est conservée. Glisser vers le bas et balayage entre photos inchangés. Tout reste débloqué, sans publicité."
+  "version": "0.7.9",
+  "versionCode": 34,
+  "apkUrl": "https://github.com/dartist-fr/super-gallery/releases/download/v0.7.9/Pixelle-0_7_9.apk",
+  "sha256": "432bcdb67b85f952e8f4d4e50136eb3e25faea2b0860ed99d68efc62042d59e7",
+  "notes": "Salutation alternée et sélection qui défile toute seule. La pilule d'ouverture alterne à chaque fois, sans répéter la précédente : salut selon l'heure (Bonjour, Bel après-midi, Bonsoir, Bonne nuit), souvenirs du jour (±3 jours), lieu récent (« Bonsoir depuis Cannes », si les lieux sont activés), nombre de souvenirs et phrases courtes (Salut !, Belle journée !, Bonne soirée !). Aucun retard d'ouverture : que des données déjà en mémoire ou en cache, variante sans donnée sautée. Sélection par glisser : doigt près du bord bas, la grille défile automatiquement en continuant de sélectionner, près du bord haut elle remonte, vitesse proportionnelle à la proximité du bord, arrêt net au centre ou au relâcher, compteur à jour et pages suivantes chargées pendant le défilement dans Photos. Tout reste débloqué, sans publicité."
 }

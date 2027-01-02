@@ -14,6 +14,31 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.9 — Salutation alternée et sélection qui défile
+
+Demandes de l'utilisateur : « alterne avec un peu de tout » pour la
+pilule Bonjour/Bonsoir, et défilement automatique pendant la
+sélection par glisser, vidéo à l'appui. Pilule d'ouverture en
+rotation sans répétition : salut selon l'heure (Bonjour, Bel
+après-midi, Bonsoir, Bonne nuit), souvenirs du jour (±3 jours,
+fenêtre dite), lieu récent (« Bonsoir depuis Cannes », lieux
+activés et base des villes déjà chargée seulement), nombre de
+souvenirs, phrases courtes. Que des données déjà en mémoire ou en
+cache : première page pour le lieu, cache rempli lors d'un
+chargement complet précédent pour total et souvenirs (jour et
+lendemain datés), variante sans donnée sautée, aucun scan ni
+retard d'ouverture, animation inchangée. Sélection par glisser :
+doigt dans les 76 dp du bord bas/haut de la grille = défilement
+automatique proportionnel à la proximité du bord, sélection qui
+suit les cellules traversées (dernière cellule visible si le doigt
+dépasse), compteur à jour, arrêt net au centre, au relâcher, au
+pincement et au changement d'écran ; pagination Photos demandée
+pendant l'auto-défilement et contexte rattaché à la liste
+reconstruite. Même mécanisme sur Photos, album ouvert, Favoris,
+Vidéos, Corbeille, Recherche et Coffre ; captures éphémères non
+concernées (grille manuelle reconstruite à chaque bascule, pas le
+même mécanisme).
+
 ## Version 0.7.8 — Transitions fluides galerie ↔ photo
 
 Retour de l'utilisateur, vidéo d'écran à l'appui : « Ce n'est pas très

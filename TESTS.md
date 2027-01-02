@@ -697,3 +697,14 @@ scrub au doigt et reprise non testés sur appareil.
 ## 0.7.8 — Transitions miniature
 
 4 nouveaux tests JVM TransitionLogic cropRect/aspectOf, 556/556 (recadrage carré centré paysage et portrait, ratio natif sans recadrage, bornes). Fluidité réelle, absence de flash et de double image au doigt non testées sur appareil.
+
+## 0.7.9 — Salutation et auto-défilement de sélection
+
+14 nouveaux tests JVM (9 GreetingLogic : salut et phrases aux
+bornes d'heures, rotation complète, variantes sautées, repli,
+souvenirs/lieu/compteur, coordonnées rejetées ; 5
+SelectionLogic.autoScrollVelocity : centre, sens, proportion,
+bornes, invalides), 570/570. Rendu réel de la pilule, rotation
+d'une ouverture à l'autre, lieu récent, vitesse au doigt,
+pagination pendant l'auto-défilement et arrêt net non testés sur
+appareil.

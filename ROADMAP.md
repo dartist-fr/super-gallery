@@ -437,3 +437,13 @@ Glisser et trier. Icônes verre volume/volume-off (86 par thème).
 ## 0.7.8 (local, non publiée)
 
 Transitions galerie ↔ visionneuse fluides : overlay plein écran dessiné en une passe (aucun relayout par image), miniature du cache dès la première image, recadrage interpolé sans déformation, fond noir en fondu, chrome/photo masqués pendant l'animation puis fondu, bande de miniatures et voisins différés, relecture au retour différée. Tests 556/556.
+
+## 0.7.9 (local, non publiée)
+
+Salutation d'ouverture en alternance (heure, souvenirs ±3 jours,
+lieu récent, compteur, phrases courtes ; rotation persistée sans
+répétition, données mémoire/cache seulement, cache total +
+souvenirs jour/lendemain rempli aux chargements complets) +
+défilement automatique de la sélection par glisser (bords 76 dp,
+vitesse proportionnelle bornée, sélection suit, pagination Photos
+pendant l'auto-défilement). Tests 570/570.
