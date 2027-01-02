@@ -62,6 +62,7 @@ jobs:
             app/src/main/java/fr/dartist/supergallery/EphemeralLogic.java \
             app/src/main/java/fr/dartist/supergallery/AppLockLogic.java \
             app/src/main/java/fr/dartist/supergallery/ThemeLogic.java \
+            app/src/main/java/fr/dartist/supergallery/GreetingLogic.java \
             tests/MediaLogicTest.java
           java -cp /tmp/sg-test MediaLogicTest
 
@@ -74,5 +75,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Pixelle-APK
-          path: build/Pixelle-0_7_8.apk
+          path: build/Pixelle-0_7_9.apk
           if-no-files-found: error
