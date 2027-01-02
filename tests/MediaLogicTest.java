@@ -1331,26 +1331,43 @@ public class MediaLogicTest {
         int midAlpha = StickerLogic.alphaForConfidence(0.5f);
         check(midAlpha > 100 && midAlpha < 155,
                 "sticker : bord doux à mi-confiance");
-        check(StickerLogic.outlineRadius(400, 300) == 3,
-                "sticker : contour minimal petite image");
-        check(StickerLogic.outlineRadius(2048, 1536) == 16,
-                "sticker : contour proportionnel");
-        check(StickerLogic.outlineRadius(8000, 8000) == 18,
-                "sticker : contour plafonné");
-        // Dilatation : un pixel sujet au centre d'un 9x9, rayon 2.
-        int[] dot = new int[81];
-        dot[4 * 9 + 4] = 255;
-        int[] dilated = StickerLogic.dilateOutline(dot, 9, 9, 2);
-        check(dilated[4 * 9 + 4] == 255, "sticker : centre conservé");
-        check(dilated[4 * 9 + 5] == 255, "sticker : contour plein à 1 px");
-        check(dilated[4 * 9 + 6] > 0 && dilated[4 * 9 + 6] < 255,
-                "sticker : fondu du contour à 2 px");
-        check(dilated[4 * 9 + 7] == 0, "sticker : rien au-delà du rayon");
-        check(dilated[0] == 0, "sticker : coin vide");
-        int[] bounds = StickerLogic.bounds(dilated, 9, 9, 1);
-        check(bounds != null && bounds[0] == 1 && bounds[1] == 1
-                && bounds[2] == 8 && bounds[3] == 8,
-                "sticker : bornes recadrage + marge");
+        // 0.7.10 : sticker = sujet seul, aucune bande blanche.
+        // Fond blanc hors sujet -> transparent ; bord partiel ->
+        // couleur d'origine, alpha partiel, aucun mélange de blanc.
+        int[] stickerSource = new int[81];
+        java.util.Arrays.fill(stickerSource, 0xFFFFFFFF);
+        stickerSource[4 * 9 + 4] = 0xFF204060;
+        stickerSource[4 * 9 + 5] = 0xFF204060;
+        int[] stickerAlpha = new int[81];
+        stickerAlpha[4 * 9 + 4] = 255;
+        stickerAlpha[4 * 9 + 5] = 128;
+        int[] bounds = StickerLogic.bounds(stickerAlpha, 9, 9, 1);
+        check(bounds != null && bounds[0] == 3 && bounds[1] == 3
+                && bounds[2] == 7 && bounds[3] == 6,
+                "0.7.10 : bornes du sujet seul + marge");
+        int[] composed = StickerLogic.composeSubjectPixels(
+                stickerSource, stickerAlpha, 9, 9, bounds);
+        check(composed.length == 12
+                && composed[1 * 4 + 1] == 0xFF204060
+                && composed[1 * 4 + 2] == 0x80204060,
+                "0.7.10 : sujet et bord antialiasé sans blanc ajouté");
+        boolean onlySubject = true;
+        for (int px : composed) {
+            if (px != 0 && px != 0xFF204060 && px != 0x80204060) {
+                onlySubject = false;
+            }
+        }
+        check(onlySubject,
+                "0.7.10 : fond blanc devenu transparent, zéro bande");
+        check(StickerLogic.composeSubjectPixels(null, stickerAlpha,
+                        9, 9, bounds).length == 0
+                && StickerLogic.composeSubjectPixels(stickerSource,
+                        null, 9, 9, bounds).length == 0
+                && StickerLogic.composeSubjectPixels(stickerSource,
+                        stickerAlpha, 9, 9, null).length == 0
+                && StickerLogic.composeSubjectPixels(stickerSource,
+                        stickerAlpha, 0, 9, bounds).length == 0,
+                "0.7.10 : composition invalide = vide, pas de crash");
         check(StickerLogic.bounds(new int[9], 3, 3, 0) == null,
                 "sticker : masque vide sans bornes");
         float[] halfMask = new float[100];
@@ -1914,6 +1931,91 @@ public class MediaLogicTest {
                 && SelectionLogic.autoScrollVelocity(0, 800, 0, 40) == 0
                 && SelectionLogic.autoScrollVelocity(0, 800, 100, 0) == 0,
                 "0.7.9 : dimensions invalides = pas de défilement");
+
+        // 0.7.10 : zone visible au-dessus du panneau de sélection.
+        // Grille 2000 px, panneau dont le haut est à 1700 px :
+        // zone utile 1690 px, le bas visible (1600) est dans la
+        // zone de bord alors qu'il était au centre avant.
+        check(SelectionLogic.effectiveViewportHeight(2000, 1700, 10)
+                        == 1690
+                && SelectionLogic.autoScrollVelocity(1600, 1690, 252, 45)
+                        > 0
+                && SelectionLogic.autoScrollVelocity(1600, 2000, 252, 45)
+                        == 0,
+                "0.7.10 : bord bas mesuré au-dessus du panneau");
+        check(SelectionLogic.effectiveViewportHeight(2000, -1, 10)
+                        == 2000
+                && SelectionLogic.effectiveViewportHeight(2000, 2000, 10)
+                        == 2000
+                && SelectionLogic.effectiveViewportHeight(2000, 2500, 10)
+                        == 2000
+                && SelectionLogic.effectiveViewportHeight(0, 100, 10) == 0
+                && SelectionLogic.effectiveViewportHeight(-5, 100, 10)
+                        == 0,
+                "0.7.10 : sans panneau, hauteur pleine ; invalide = 0");
+        check(SelectionLogic.effectiveViewportHeight(2000, 300, 10)
+                        == 1000,
+                "0.7.10 : panneau très haut, au moins moitié utile");
+        check(SelectionLogic.edgeDirection(10, 800, 100) == -1
+                && SelectionLogic.edgeDirection(790, 800, 100) == 1
+                && SelectionLogic.edgeDirection(400, 800, 100) == 0
+                && SelectionLogic.edgeDirection(100, 800, 100) == 0
+                && SelectionLogic.edgeDirection(700, 800, 100) == 0
+                && SelectionLogic.edgeDirection(10, 0, 100) == 0
+                && SelectionLogic.edgeDirection(10, 800, 0) == 0,
+                "0.7.10 : direction de bord, limites exclues");
+        // Petit viewport : zone bornée à la moitié, pas de
+        // chevauchement haut/bas.
+        check(SelectionLogic.autoScrollVelocity(60, 120, 252, 45) == 0
+                && SelectionLogic.autoScrollVelocity(119, 120, 252, 45)
+                        > 0
+                && SelectionLogic.autoScrollVelocity(1, 120, 252, 45) < 0,
+                "0.7.10 : petit viewport, zones sans chevauchement");
+
+        // 0.7.10 : cellule reconnue par uri à l'index, pas par
+        // identité de liste (pagination pendant le geste).
+        List<MediaItem> ctxOld = new ArrayList<>();
+        ctxOld.add(item("a.jpg", "Camera", 2026, Calendar.JUNE, 1, false));
+        ctxOld.add(item("b.jpg", "Camera", 2026, Calendar.JUNE, 1, false));
+        List<MediaItem> ctxNew = new ArrayList<>(ctxOld);
+        ctxNew.add(item("c.jpg", "Camera", 2026, Calendar.JUNE, 1, false));
+        check(SelectionLogic.tagMatchesContext(ctxNew, 1,
+                        ctxOld.get(1).uri)
+                && !SelectionLogic.tagMatchesContext(ctxNew, 1,
+                        ctxOld.get(0).uri)
+                && !SelectionLogic.tagMatchesContext(ctxNew, 5,
+                        ctxOld.get(0).uri)
+                && !SelectionLogic.tagMatchesContext(ctxNew, -1,
+                        ctxOld.get(0).uri)
+                && !SelectionLogic.tagMatchesContext(null, 0, "x")
+                && !SelectionLogic.tagMatchesContext(ctxNew, 0, null),
+                "0.7.10 : cellule validée par uri à l'index");
+        check(SelectionLogic.canAdoptContext(ctxOld, ctxNew, 0, 1)
+                && SelectionLogic.canAdoptContext(ctxOld, ctxNew, 1, 1)
+                && !SelectionLogic.canAdoptContext(ctxNew, ctxOld, 0, 1),
+                "0.7.10 : adoption pagination si ancre stable");
+        List<MediaItem> ctxShifted = new ArrayList<>();
+        ctxShifted.add(item("z.jpg", "Camera", 2026, Calendar.JUNE, 1,
+                false));
+        ctxShifted.addAll(ctxOld);
+        check(!SelectionLogic.canAdoptContext(ctxOld, ctxShifted, 0, 1)
+                && !SelectionLogic.canAdoptContext(ctxOld, ctxNew, 9, 1)
+                && !SelectionLogic.canAdoptContext(null, ctxNew, 0, 1)
+                && !SelectionLogic.canAdoptContext(ctxOld, null, 0, 1),
+                "0.7.10 : adoption refusée si indices décalés");
+        // Plage étendue aux pages adoptées.
+        Set<String> dragExtended = new LinkedHashSet<>();
+        SelectionLogic.applyRange(dragExtended, ctxNew, 0, 2, true);
+        check(dragExtended.size() == 3,
+                "0.7.10 : plage étendue aux éléments paginés");
+
+        // 0.7.10 : cellule la plus proche (en-tête de jour).
+        check(SelectionLogic.isCloserCell(10, 0, -1, -1)
+                && SelectionLogic.isCloserCell(5, 100, 10, 0)
+                && !SelectionLogic.isCloserCell(10, 0, 5, 100)
+                && SelectionLogic.isCloserCell(0, 3, 0, 9)
+                && !SelectionLogic.isCloserCell(0, 9, 0, 9),
+                "0.7.10 : plus proche, verticale puis horizontale");
 
         System.out.println("OK — " + checks + " vérifications réussies");
     }
