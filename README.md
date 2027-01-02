@@ -14,6 +14,24 @@ détourage du sticker (dépendances épinglées et vérifiées, voir
 `libs/README.md`). Interface en français.
 Package : `fr.dartist.supergallery` — Android 8.0 (API 26) et plus.
 
+## Version 0.7.7 — Son et lecteur vidéo dans le swipe & clean
+
+Demande de l'utilisateur : « Quand je suis sur le swipe and clean et
+qu'une vidéo passe, je ne peux pas écouter le son de celle-ci. Et
+j'aimerais bien aussi avoir un lecteur pour avancer la vidéo. »
+Carte vidéo courante : bouton haut-parleur haut-droit (icônes verre
+`volume`/`volume-off` sombre/clair créées dans le style, glyphe de
+repli), état mémorisé (`swipe_video_sound`, coupé par défaut),
+volume système respecté, focus audio transitoire demandé seulement
+son actif + lecture, abandonné à la coupure, à la décision, à la
+sortie de session et en arrière-plan ; carte suivante préchargée
+sans lecteur ni son. Barre de lecture bas de carte : glissable
+(seek), temps écoulé/total, suit la lecture (tick 250 ms), pause
+pendant le scrub puis reprise selon l'état, boucle conservée,
+touches consommées par les contrôles donc aucun conflit avec le
+swipe ni le tap pause. Même carte pour Glisser et trier captures.
+Visionneuse vidéo déjà complète (barre + son système), inchangée.
+
 ## Version 0.7.6 — Noms de villes et sélection des doublons
 
 Retour de l'utilisateur, capture Recherche à l'appui : « il ne dit

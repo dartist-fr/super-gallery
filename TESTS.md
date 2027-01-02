@@ -687,3 +687,9 @@ Carry-le-Rouet et non Marseille, 43,55/7,02 = Cannes,
 ville proche / « Près d'Embrun », nom personnalisé prioritaire,
 recherche par nom de ville. Chargement asset et rendu réel sur le
 Pixel non testés côté développement.
+
+## 0.7.7 — Lecteur vidéo swipe & clean
+
+4 nouveaux tests JVM SwipeVideoLogic seek, 552/552 (fraction début/
+milieu/fin, bornes, position seek, fraction écoulée). Son, focus audio,
+scrub au doigt et reprise non testés sur appareil.

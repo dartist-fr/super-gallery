@@ -426,3 +426,10 @@ Voiles rouge/vert du swipe & clean réparés : la clé d'icône écrasait l'éti
 
 Sélection visible dans Doublons/Similaires/Rafales (même écran groupes) : copie sélectionnée voile rouge + bordure + badge « À supprimer » + croix, bouton du groupe rouge « ✓ Sélectionné pour suppression », état partiel chiffré, bascule copie/bouton sans encadré « Déjà dans la vérification », appui long ouvre la copie, favoris gardés dits, position conservée. Logique pure CleanLogic testée.
 Noms de lieux : base GeoNames cities5000 embarquée (70 272 villes, asset gzip ~1,0 Mo, CC BY 4.0), chargement paresseux, plus proche voisin haversine, « Ville » < 5 km sinon « Près de Ville », coordonnées secondaires, nom personnalisé prioritaire, recherche par ville, bulle défilement et infos photo. Aucun réseau, aucune permission nouvelle.
+
+## 0.7.7 (local, non publiée)
+
+Son + lecteur vidéo swipe & clean : bouton haut-parleur mémorisé,
+focus audio transitoire, barre glissable seek temps écoulé/total,
+pause pendant scrub puis reprise, boucle conservée, même carte
+Glisser et trier. Icônes verre volume/volume-off (86 par thème).

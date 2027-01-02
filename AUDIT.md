@@ -844,3 +844,20 @@ capture : 43,33/5,13 = Près de Carry-le-Rouet (1,8 km, pas
 Marseille), 43,55/7,02 = Cannes, 44,66/6,65 = Près d'Embrun,
 38,11/13,37 = Palermo (nom local GeoNames). Aucun réseau, aucune
 permission nouvelle, aucun Geocoder. Non testé sur appareil.
+
+## 0.7.7 — Son et lecteur vidéo du swipe & clean
+
+Demande utilisateur : écouter le son des vidéos du swipe & clean et
+pouvoir avancer la vidéo. Avant : lecture muette forcée
+(`setVolume(0,0)`), badge « sans son », aucun seek. Correction :
+état son mémorisé coupé par défaut, bouton haut-parleur verre
+sombre/clair, `AudioAttributes` média/film, focus audio transitoire
+demandé seulement son actif + lecture et abandonné coupure/
+décision/sortie/arrière-plan (perte de focus = volume 0, gain =
+réapplication), barre de progression enfant cliquable de la carte
+(touches consommées, aucun conflit swipe/tap), seek borné par
+logique pure SwipeVideoLogic testée, pause pendant scrub puis
+reprise si lecture avant, tick 250 ms arrêté à la libération.
+Carte suivante : poster seul, aucun lecteur. Glisser et trier :
+même carte. Visionneuse déjà complète, vérifiée, inchangée.
+Non testé sur appareil.
